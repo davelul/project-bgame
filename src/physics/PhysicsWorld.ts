@@ -1,0 +1,80 @@
+import RAPIER from '@dimforge/rapier3d-compat';
+import * as THREE from 'three';
+
+/**
+ * Rapier-verdenen pluss koblingen mellom fysikklegemer og Three.js-mesher.
+ * Posisjoner interpoleres mellom forrige og nåværende fysikk-steg, så
+ * bevegelser ser glatte ut selv om skjermen har høyere Hz enn fysikken.
+ */
+interface Link {
+  body: RAPIER.RigidBody;
+  object: THREE.Object3D;
+  prevPos: THREE.Vector3;
+  prevRot: THREE.Quaternion;
+  currPos: THREE.Vector3;
+  currRot: THREE.Quaternion;
+}
+
+export class PhysicsWorld {
+  readonly world: RAPIER.World;
+  private links: Link[] = [];
+
+  private constructor() {
+    this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  }
+
+  /** Rapier er WebAssembly og må lastes før bruk. */
+  static async create(): Promise<PhysicsWorld> {
+    await RAPIER.init();
+    return new PhysicsWorld();
+  }
+
+  get rapier(): typeof RAPIER {
+    return RAPIER;
+  }
+
+  get bodyCount(): number {
+    return this.world.bodies.len();
+  }
+
+  /** Kobler et fysikklegeme til et 3D-objekt som skal følge det. */
+  link(body: RAPIER.RigidBody, object: THREE.Object3D): void {
+    const t = body.translation();
+    const r = body.rotation();
+    const pos = new THREE.Vector3(t.x, t.y, t.z);
+    const rot = new THREE.Quaternion(r.x, r.y, r.z, r.w);
+    object.position.copy(pos);
+    object.quaternion.copy(rot);
+    this.links.push({
+      body,
+      object,
+      prevPos: pos.clone(),
+      prevRot: rot.clone(),
+      currPos: pos.clone(),
+      currRot: rot.clone(),
+    });
+  }
+
+  step(dt: number): void {
+    this.world.timestep = dt;
+    for (const l of this.links) {
+      l.prevPos.copy(l.currPos);
+      l.prevRot.copy(l.currRot);
+    }
+    this.world.step();
+    for (const l of this.links) {
+      const t = l.body.translation();
+      const r = l.body.rotation();
+      l.currPos.set(t.x, t.y, t.z);
+      l.currRot.set(r.x, r.y, r.z, r.w);
+    }
+  }
+
+  /** Oppdaterer 3D-objektene. `alpha` = hvor langt vi er mot neste fysikk-steg. */
+  sync(alpha: number): void {
+    for (const l of this.links) {
+      l.object.position.lerpVectors(l.prevPos, l.currPos, alpha);
+      l.object.quaternion.slerpQuaternions(l.prevRot, l.currRot, alpha);
+    }
+  }
+}
