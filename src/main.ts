@@ -1,67 +1,48 @@
-import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { EventBus, type GameEvents } from './core/EventBus';
 import { FixedStepLoop } from './core/FixedStepLoop';
 import { PhysicsWorld } from './physics/PhysicsWorld';
+import { FreeFlyCamera } from './player/FreeFlyCamera';
 import { Renderer } from './render/Renderer';
 import { FpsCounter } from './ui/FpsCounter';
+import { Forest } from './world/Forest';
 
 /**
- * PR 1.1: Oppsett. En tom himmel, en bakke og noen fargerike klosser som
- * faller med ekte fysikk, for å vise at Three.js, Rapier og spill-løkka
- * virker sammen. Skogen kommer i PR 1.2.
+ * PR 1.2: Skoglysningen. En fargerik lysning med høye magiske trær, dam,
+ * steiner, gress som svaier og svevende magisk lys. Du flyr rundt med et
+ * fritt kamera. Ekte spillerbevegelse kommer i PR 1.3.
  */
 async function main(): Promise<void> {
   const container = document.getElementById('app')!;
   const bus = new EventBus<GameEvents>();
   const gfx = new Renderer(container);
   const physics = await PhysicsWorld.create();
-  const R = physics.rapier;
 
-  // Bakke: et flatt grønt område med en statisk fysikk-kollider.
-  const groundSize = 400;
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(groundSize, groundSize),
-    new THREE.MeshStandardMaterial({ color: '#7cc85a', roughness: 1 }),
-  );
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  gfx.scene.add(ground);
-  physics.world.createCollider(R.ColliderDesc.cuboid(groundSize / 2, 0.1, groundSize / 2).setTranslation(0, -0.1, 0));
+  const forest = new Forest(gfx.scene, gfx.sunDirection);
+  forest.createColliders(physics.world, physics.rapier);
 
-  // Fargerike klosser som faller ned og velter, for å teste fysikken.
-  const colors = ['#ff6b9a', '#ffd166', '#6ee7b7', '#7aa2ff', '#c084fc', '#ff9f5a'];
-  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
-  for (let i = 0; i < 24; i++) {
-    const mesh = new THREE.Mesh(
-      boxGeo,
-      new THREE.MeshStandardMaterial({ color: colors[i % colors.length], flatShading: true }),
-    );
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    gfx.scene.add(mesh);
+  // Startutsikt: fra kanten av lysningen mot dammen og trærne.
+  gfx.camera.position.set(-11, 3.6, 10);
+  gfx.camera.lookAt(6, 2.5, -6);
 
-    const body = physics.world.createRigidBody(
-      R.RigidBodyDesc.dynamic()
-        .setTranslation((Math.random() - 0.5) * 4, 3 + i * 1.2, (Math.random() - 0.5) * 4)
-        .setRotation(new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random(), Math.random(), Math.random()))),
-    );
-    physics.world.createCollider(R.ColliderDesc.cuboid(0.5, 0.5, 0.5).setRestitution(0.2), body);
-    physics.link(body, mesh);
-  }
+  const hint = document.createElement('div');
+  hint.className = 'hint';
+  hint.innerHTML = '<b>Klikk</b> for å fly rundt · <b>WASD</b> flytt · <b>Q/E</b> ned/opp · <b>Shift</b> raskere · <b>Esc</b> slipp musa';
+  document.body.appendChild(hint);
+  const flyCam = new FreeFlyCamera(gfx.camera, gfx.renderer.domElement, hint);
 
-  const controls = new OrbitControls(gfx.camera, gfx.renderer.domElement);
-  controls.target.set(0, 1, 0);
-  controls.enableDamping = true;
-  controls.maxPolarAngle = Math.PI / 2 - 0.05;
+  const fps = new FpsCounter(() => {
+    const p = gfx.camera.position;
+    return `${physics.world.colliders.len()} kollidere\nx ${p.x.toFixed(0)} y ${p.y.toFixed(0)} z ${p.z.toFixed(0)}`;
+  });
 
-  const fps = new FpsCounter(() => `${physics.bodyCount} fysikklegemer`);
-
+  let time = 0;
   const loop = new FixedStepLoop({
     fixedUpdate: (dt) => physics.step(dt),
     render: (alpha, frameDt) => {
+      time += frameDt;
       physics.sync(alpha);
-      controls.update();
+      flyCam.update(frameDt);
+      forest.update(time);
       gfx.render();
       fps.update(frameDt);
     },
@@ -72,7 +53,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, ready: true };
 }
 
 main().catch((err) => {

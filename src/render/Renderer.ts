@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 
-/** Oppretter renderer, scene, kamera og grunnlys. */
+/** Oppretter renderer, scene, kamera og lys. */
 export class Renderer {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
   readonly camera: THREE.PerspectiveCamera;
+  readonly sun: THREE.DirectionalLight;
+  readonly sunDirection = new THREE.Vector3(0.55, 0.75, 0.35).normalize();
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -14,18 +16,26 @@ export class Renderer {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    const sky = new THREE.Color('#9fd3ff');
-    this.scene.background = sky;
-    this.scene.fog = new THREE.Fog(sky, 60, 180);
+    this.scene.fog = new THREE.Fog('#cde6f5', 55, 160);
 
-    this.camera = new THREE.PerspectiveCamera(65, container.clientWidth / container.clientHeight, 0.1, 500);
-    this.camera.position.set(12, 9, 14);
-    this.camera.lookAt(0, 1, 0);
+    this.camera = new THREE.PerspectiveCamera(65, container.clientWidth / container.clientHeight, 0.1, 900);
 
-    this.addLights();
+    const hemi = new THREE.HemisphereLight('#d6ecff', '#5d8a45', 1.25);
+    this.scene.add(hemi);
+
+    this.sun = new THREE.DirectionalLight('#fff0d0', 2.6);
+    this.sun.position.copy(this.sunDirection).multiplyScalar(60);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    const s = 48;
+    Object.assign(this.sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 160 });
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.04;
+    this.scene.add(this.sun, this.sun.target);
 
     window.addEventListener('resize', () => {
       const w = container.clientWidth;
@@ -34,22 +44,6 @@ export class Renderer {
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
     });
-  }
-
-  private addLights(): void {
-    const hemi = new THREE.HemisphereLight('#cfe8ff', '#6a8f4e', 1.1);
-    this.scene.add(hemi);
-
-    const sun = new THREE.DirectionalLight('#fff3d6', 2.4);
-    sun.position.set(20, 30, 10);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.left = -30;
-    sun.shadow.camera.right = 30;
-    sun.shadow.camera.top = 30;
-    sun.shadow.camera.bottom = -30;
-    sun.shadow.bias = -0.0005;
-    this.scene.add(sun);
   }
 
   render(): void {
