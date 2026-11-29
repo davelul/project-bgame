@@ -33,6 +33,14 @@ export const DEBRIS = {
   maxSpeed: 14,
 } as const;
 
+/** Når et støt er hardt nok til å lage lyd. */
+const HIT = {
+  /** m/s */
+  minSpeed: 0.9,
+  /** Kraft delt på masse (m/s²). Å hvile på bakken er ca. 15. */
+  minAccel: 70,
+} as const;
+
 interface Debris {
   body: RAPIER.RigidBody;
   collider: RAPIER.Collider;
@@ -141,7 +149,7 @@ export class Destruction {
         }
         const dmg = impactDamage(force, mass);
         if (dmg > 0) this.pending.set(prop, (this.pending.get(prop) ?? 0) + dmg);
-        if (this.time - prop.lastSound >= 0.12 && !prop.body.isFixed()) {
+        if (this.time - prop.lastSound >= 0.12 && !prop.body.isFixed() && this.isHit(prop.body, force)) {
           prop.lastSound = this.time;
           const t = prop.body.translation();
           this.knocks.woodKnock(t.x, t.y, t.z, (force - 900) / 8000, prop.kind === 'barrel');
@@ -149,7 +157,7 @@ export class Destruction {
         continue;
       }
       const d = this.debrisByCollider.get(a);
-      if (d && this.time - d.lastSound > 0.15 && this.soundsThisStep < 3) {
+      if (d && this.time - d.lastSound > 0.15 && this.soundsThisStep < 3 && this.isHit(d.body, force)) {
         d.lastSound = this.time;
         this.soundsThisStep++;
         const t = d.body.translation();
@@ -157,6 +165,17 @@ export class Destruction {
         this.sounds.clatter(t.x, t.y, t.z, strength, soundMaterial(d.spec.material));
       }
     }
+  }
+
+  /**
+   * Et ekte treff, ikke bare noe som ligger og hviler (eller dirrer litt)
+   * på bakken: tingen må være i fart, og støtet mye sterkere enn sin egen vekt.
+   */
+  private isHit(body: RAPIER.RigidBody, force: number): boolean {
+    const v = body.linvel();
+    const w = body.angvel();
+    const speed = Math.hypot(v.x, v.y, v.z) + 0.15 * Math.hypot(w.x, w.y, w.z);
+    return speed > HIT.minSpeed && force > body.mass() * HIT.minAccel;
   }
 
   /** Fysikk-steg: gi oppsamlet støtskade og la gamle biter forsvinne. */
@@ -283,6 +302,8 @@ export class Destruction {
       .setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS)
       .setContactForceEventThreshold(40);
     const collider = world.createCollider(desc, body);
+    // Ingen hendelser for at biten bare ligger der: terskel etter vekten
+    collider.setContactForceEventThreshold(body.mass() * HIT.minAccel);
     const mesh = pieceMesh(spec);
     this.group.add(mesh);
     this.physics.link(body, mesh);
