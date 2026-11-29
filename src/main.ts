@@ -32,7 +32,11 @@ import { TeleportSounds } from './audio/TeleportSounds';
 import { SHIELD } from './magic/shieldMath';
 import { ShieldSounds } from './audio/ShieldSounds';
 import { HouseSounds } from './audio/HouseSounds';
-import { FIRE_EXPLOSION, FORCE_EXPLOSION, type Explosion } from './magic/blast';
+import { FIRE_EXPLOSION, FORCE_EXPLOSION, METEOR, METEOR_EXPLOSION, shakeAt, type Explosion } from './magic/blast';
+import { Meteor } from './magic/Meteor';
+import { MeteorSounds } from './audio/MeteorSounds';
+import { pushBodies } from './magic/push';
+import { CRATER } from './world/crater';
 import { RadialPicker } from './magic/radial';
 import { SpellBook, SPELLS } from './magic/spells';
 import { SpellWheel } from './ui/SpellWheel';
@@ -357,6 +361,9 @@ async function main(): Promise<void> {
         } else teleport.fizzle(tip);
         break;
       }
+      case 'meteor':
+        cast = meteor.call(player.feet);
+        break;
       case 'cut':
         // Klikk med Kutt valgt: tegnemodus (selve kuttet skjer når streken slippes)
         cutMagic.enter();
@@ -469,6 +476,31 @@ async function main(): Promise<void> {
       });
     }
   };
+  // Meteor: faller fra himmelen, river opp alt rundt seg og graver et krater
+  const meteor = new Meteor(physics, fireFlames, fireSmoke, dust, new MeteorSounds(audio), player.collider, (x, z) => forest.terrain.heightAt(x, z));
+  gfx.scene.add(meteor.group);
+  const biteQ = new THREE.Quaternion();
+  meteor.onImpact = (point) => {
+    // Biter av alt rundt treffet (trær, hus, steiner); bitene blåses ut
+    biteQ.setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6));
+    worldCutter.cut(point.clone().setY(point.y + 0.3), METEOR.bite, biteQ);
+    // Krater i bakken (hvis den traff bakken eller noe som står på den)
+    const terrain = forest.terrain;
+    if (point.y - terrain.heightAt(point.x, point.z) < 4) {
+      const faces = terrain.dig(point.x, point.z);
+      terrain.rebuildCollider(physics.world, R);
+      wildfire.groundChanged(faces, point.x, point.z, CRATER.radius * 0.85, CRATER.radius * CRATER.reach * 1.2, (x, z) => terrain.heightAt(x, z));
+    }
+    pushBodies(physics, point, METEOR_EXPLOSION);
+    destruction.blast(point, METEOR_EXPLOSION);
+    wildfire.igniteAt(point, 4.5);
+    const c = player.feet;
+    const dist = Math.hypot(point.x - c.x, point.y - (c.y + 0.9), point.z - c.z);
+    rig.shake(shakeAt(dist));
+    const dmg = selfBlastDamage(dist, METEOR_EXPLOSION);
+    if (dmg > 0 && shield.absorb(point, dmg)) return;
+    hurt(dmg, point, METEOR_EXPLOSION);
+  };
   physics.onContactForce = (h1, h2, force) => {
     destruction.contact(h1, h2, force);
     chunks.contact(h1, h2, force);
@@ -552,6 +584,7 @@ async function main(): Promise<void> {
       input.endFrame();
 
       blast.fixedUpdate(dt);
+      meteor.fixedUpdate(dt);
       fireball.fixedUpdate(dt);
       shield.fixedUpdate(dt, player.feet);
       area.fixedUpdate(dt);
@@ -629,6 +662,14 @@ async function main(): Promise<void> {
       forest.update(time);
       blast.update(frameDt, alpha);
       fireball.update(frameDt, alpha);
+      // Ringen som viser hvor meteoren treffer
+      const meteorAim = playing && faintT < 0 && !wheel.open && spells.current.id === 'meteor';
+      if (meteorAim) {
+        gfx.camera.getWorldPosition(aimFrom);
+        gfx.camera.getWorldDirection(aimDir);
+      }
+      meteor.aim(aimFrom, aimDir, meteorAim);
+      meteor.update(frameDt, alpha);
       wildfire.update(frameDt, playing);
       shield.update(frameDt, alpha, gfx.camera);
       // Markør der du havner hvis du teleporterer nå
@@ -681,7 +722,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, meteor, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {

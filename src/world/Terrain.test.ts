@@ -38,7 +38,8 @@ describe('terreng', () => {
     });
 
     it('fysikk-bakken ligger der den synlige bakken er', () => {
-      const points = [[0, 0], [9, -7], [25, 12], [-30, -20], [40, 35], [-12.3, 7.7]];
+      // (Ikke akkurat på et hjørne i den flate dammen: der kan en loddrett stråle gli mellom trekantene)
+      const points = [[0, 0], [9.2, -6.9], [25, 12], [-30, -20], [40, 35], [-12.3, 7.7]];
       for (const [x, z] of points) {
         const ray = new RAPIER.Ray({ x: x!, y: 100, z: z! }, { x: 0, y: -1, z: 0 });
         const hit = world.castRay(ray, 200, true);
@@ -47,5 +48,29 @@ describe('terreng', () => {
         expect(y).toBeCloseTo(terrain.heightAt(x!, z!), 2);
       }
     });
+  });
+});
+
+describe('krater i bakken', () => {
+  it('senker bakken i midten og hever volden, og trekantene følger med', () => {
+    const t = new Terrain();
+    const x = 20.3;
+    const z = -14.6;
+    const before = t.heightAt(x, z);
+    const rimBefore = t.heightAt(x + 4.4, z);
+    const far = t.heightAt(x + 20, z);
+    const faces = t.dig(x, z, 4.2, 1.7, 0);
+    expect(faces.length).toBeGreaterThan(0);
+    expect(t.heightAt(x, z)).toBeLessThan(before - 1.2);
+    expect(t.heightAt(x + 4.4, z)).toBeGreaterThan(rimBefore);
+    expect(t.heightAt(x + 20, z)).toBe(far);
+    // Den synlige bakken er der høydene sier
+    const pos = t.mesh.geometry.getAttribute('position');
+    for (const f of faces.slice(0, 200)) {
+      for (let k = 0; k < 3; k++) {
+        const i = f * 3 + k;
+        expect(pos.getY(i)).toBeCloseTo(t.heightAt(pos.getX(i), pos.getZ(i)), 4);
+      }
+    }
   });
 });

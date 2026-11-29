@@ -1,6 +1,7 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { smoothstep, valueNoise2D } from '../core/random';
+import { CRATER, craterDelta, craterTint, craterWobble } from './crater';
 import { WORLD } from './layout';
 import { baseHeight } from './terrainHeight';
 
@@ -15,6 +16,8 @@ export class Terrain {
   readonly heights: Float32Array;
   readonly mesh: THREE.Mesh;
   readonly step: number;
+  /** Fysikken til bakken (byttes ut når det graves et krater). */
+  collider: RAPIER.Collider | null = null;
 
   constructor() {
     this.size = WORLD.size;
@@ -132,6 +135,81 @@ export class Terrain {
       y: 1,
       z: this.size,
     }).setFriction(0.9);
-    return world.createCollider(desc);
+    this.collider = world.createCollider(desc);
+    return this.collider;
+  }
+
+  /** Bygger fysikken på nytt etter at høydene er endret. */
+  rebuildCollider(world: RAPIER.World, R: typeof RAPIER): RAPIER.Collider {
+    if (this.collider) world.removeCollider(this.collider, true);
+    return this.createCollider(world, R);
+  }
+
+  /**
+   * Graver et krater med midten i (x, z): senker bakken i en skål og legger
+   * en jordvold rundt. Oppdaterer trekantene og fargene der det er gravd
+   * (men ikke fysikken; se `rebuildCollider`). Returnerer trekantene som er
+   * endret (indekser i geometrien).
+   */
+  dig(x: number, z: number, radius: number = CRATER.radius, depth: number = CRATER.depth, seed = Math.random() * 100): number[] {
+    const n = this.segments + 1;
+    const reach = radius * CRATER.reach * 1.2;
+    const lo = (v: number) => Math.max(0, Math.floor((v - reach + this.size / 2) / this.step));
+    const hi = (v: number) => Math.min(this.segments, Math.ceil((v + reach + this.size / 2) / this.step));
+    const x0 = lo(x);
+    const x1 = hi(x);
+    const z0 = lo(z);
+    const z1 = hi(z);
+    for (let iz = z0; iz <= z1; iz++) {
+      for (let ix = x0; ix <= x1; ix++) {
+        const p = this.gridToWorld(ix, iz);
+        const dx = p.x - x;
+        const dz = p.z - z;
+        const d = Math.hypot(dx, dz);
+        const delta = craterDelta(d, radius, depth, craterWobble(Math.atan2(dz, dx), seed));
+        if (delta !== 0) this.heights[iz * n + ix] += delta;
+      }
+    }
+    // Trekantene i rutene som er endret
+    const geo = this.mesh.geometry;
+    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+    const col = geo.getAttribute('color') as THREE.BufferAttribute;
+    const faces: number[] = [];
+    const inner = new THREE.Color('#4e3b2b');
+    const outer = new THREE.Color('#86663f');
+    const c = new THREE.Color();
+    const mix = new THREE.Color();
+    for (let iz = Math.max(0, z0 - 1); iz < Math.min(this.segments, z1 + 1); iz++) {
+      for (let ix = Math.max(0, x0 - 1); ix < Math.min(this.segments, x1 + 1); ix++) {
+        const h00 = this.h(ix, iz);
+        const h10 = this.h(ix + 1, iz);
+        const h01 = this.h(ix, iz + 1);
+        const h11 = this.h(ix + 1, iz + 1);
+        const v = (iz * this.segments + ix) * 6;
+        // Samme rekkefølge som i buildGeometry
+        const ys = [h00, h11, h10, h00, h01, h11];
+        for (let k = 0; k < 6; k++) pos.setY(v + k, ys[k]);
+        for (let t = 0; t < 2; t++) {
+          const f = v / 3 + t;
+          const cx = (pos.getX(f * 3) + pos.getX(f * 3 + 1) + pos.getX(f * 3 + 2)) / 3;
+          const cz = (pos.getZ(f * 3) + pos.getZ(f * 3 + 1) + pos.getZ(f * 3 + 2)) / 3;
+          const d = Math.hypot(cx - x, cz - z);
+          const k = craterTint(d, radius);
+          faces.push(f);
+          if (k <= 0) continue;
+          // Mørk, svidd jord i skåla, lysere jord på volden
+          mix.copy(inner).lerp(outer, Math.min(1, Math.max(0, (d / radius - 0.5) * 1.4)));
+          const jitter = 0.9 + Math.random() * 0.18;
+          for (let i = 0; i < 3; i++) {
+            c.fromBufferAttribute(col, f * 3 + i).lerp(mix, k);
+            col.setXYZ(f * 3 + i, c.r * jitter, c.g * jitter, c.b * jitter);
+          }
+        }
+      }
+    }
+    pos.needsUpdate = true;
+    col.needsUpdate = true;
+    geo.computeBoundingSphere();
+    return faces;
   }
 }

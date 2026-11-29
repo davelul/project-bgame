@@ -287,6 +287,47 @@ export class Wildfire {
     this.applyChanges();
   }
 
+  /**
+   * Et krater er gravd: bakken har fått ny form og farge (`faces`), gresset
+   * innenfor `reach` følger bakken, og i skåla (`clear`) er alt gress blåst
+   * bort og ingenting kan brenne.
+   */
+  groundChanged(faces: number[], x: number, z: number, clear: number, reach: number, heightAt: (x: number, z: number) => number): void {
+    const live = this.groundColors.array as Float32Array;
+    for (const f of faces) for (let k = f * 9; k < f * 9 + 9; k++) this.baseGround[k] = live[k];
+    const m4 = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    const sc = new THREE.Vector3();
+    this.meshes.forEach((mesh, mi) => {
+      const base = this.baseMatrices[mi];
+      let dirty = false;
+      for (let i = 0; i < mesh.instanceMatrix.count; i++) {
+        const px = base[i * 16 + 12];
+        const pz = base[i * 16 + 14];
+        const d = Math.hypot(px - x, pz - z);
+        if (d > reach) continue;
+        m4.fromArray(base, i * 16).decompose(pos, q, sc);
+        pos.y = heightAt(px, pz) - 0.03;
+        if (d < clear) sc.setScalar(0.001);
+        m4.compose(pos, q, sc);
+        m4.toArray(base, i * 16);
+        mesh.setMatrixAt(i, m4);
+        dirty = true;
+      }
+      if (dirty) mesh.instanceMatrix.needsUpdate = true;
+    });
+    // Bar jord i skåla: ingenting å brenne
+    const step = FIRE_GRID.cell * 0.5;
+    for (let gz = z - clear; gz <= z + clear; gz += step) {
+      for (let gx = x - clear; gx <= x + clear; gx += step) {
+        if (Math.hypot(gx - x, gz - z) > clear) continue;
+        const cell = this.grid.index(gx, gz);
+        if (cell >= 0) this.grid.fuel[cell] = 0;
+      }
+    }
+  }
+
   /** Oppdaterer gress og bakke der brannen har endret noe. */
   private applyChanges(): void {
     const changes = this.grid.takeChanges();
