@@ -5,16 +5,104 @@
 export const WORLD = {
   seed: 1337,
   /** Kartets bredde og dybde i meter. */
-  size: 160,
-  /** Antall ruter i terrenget langs hver side. */
-  segments: 160,
+  size: 320,
+  /** Antall ruter i terrenget langs hver side (én meter per rute). */
+  segments: 320,
   clearing: { x: 0, z: 0, radius: 17 },
   pond: { x: 9, z: -7, radius: 5.5, depth: 1.6, waterLevel: -0.3 },
   /** Sone der de store trærne rundt lysningen står. */
   innerForest: { min: 19, max: 32 },
-  /** Bakgrunnsskog. */
+  /** Skogen rundt. */
   outerForest: { min: 32, max: 72 },
+  /** Den store skogen ut mot åsene. */
+  deepForest: { min: 72, max: 138 },
+  /** Bratte åser rundt hele kartet begynner her (m fra midten)… */
+  rimStart: 112,
+  /** …og så langt kan du gå. */
+  playRadius: 146,
+  /** Den andre lysningen, med den gamle ruinen. */
+  ruinGlade: { x: -80, z: 66, radius: 13 },
 } as const;
+
+/** Et punkt på kartet (x, z). */
+export type MapPoint = readonly [number, number];
+
+/**
+ * Bekken: renner fra en kilde oppe i åsene i nordøst, ned gjennom skogen
+ * og ut i dammen i lysningen. Punktene går fra kilden til dammen.
+ */
+export const BROOK = {
+  points: [
+    [84, -114],
+    [74, -96],
+    [66, -80],
+    [52, -66],
+    [44, -50],
+    [30, -38],
+    [22, -24],
+    [12, -10],
+  ] as MapPoint[],
+  /** Bredden på vannet og hvor dypt bekkefaret er (m). */
+  width: 1.8,
+  depth: 0.75,
+  /** Vannet står så høyt over bunnen (m). */
+  water: 0.32,
+} as const;
+
+/** Stien fra lysningen (ved hytta) til ruinlysningen. */
+export const PATH = {
+  points: [
+    [-10, 12],
+    [-22, 22],
+    [-34, 28],
+    [-48, 40],
+    [-58, 52],
+    [-70, 60],
+  ] as MapPoint[],
+  width: 1.6,
+} as const;
+
+/**
+ * Nærmeste avstand fra (x, z) til en strek gjennom punktene, og hvor langt
+ * langs streken (0 = første punkt, 1 = siste) det nærmeste stedet er.
+ */
+export function nearestOnLine(x: number, z: number, pts: readonly MapPoint[]): { d: number; t: number; x: number; z: number } {
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]);
+  let best = Infinity;
+  let bestT = 0;
+  let bx = pts[0]![0];
+  let bz = pts[0]![1];
+  let run = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1]!;
+    const [cx, cz] = pts[i]!;
+    const sx = cx - ax;
+    const sz = cz - az;
+    const len2 = sx * sx + sz * sz;
+    const len = Math.sqrt(len2);
+    const k = len2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * sx + (z - az) * sz) / len2)) : 0;
+    const px = ax + sx * k;
+    const pz = az + sz * k;
+    const d = Math.hypot(x - px, z - pz);
+    if (d < best) {
+      best = d;
+      bestT = (run + k * len) / total;
+      bx = px;
+      bz = pz;
+    }
+    run += len;
+  }
+  return { d: best, t: bestT, x: bx, z: bz };
+}
+
+/** Er punktet i bekken, på stien eller i en lysning, så det ikke skal stå trær eller steiner der? */
+export function isOpenGround(x: number, z: number, margin = 0): boolean {
+  if (nearestOnLine(x, z, BROOK.points).d < BROOK.width + margin) return true;
+  if (nearestOnLine(x, z, PATH.points).d < PATH.width + margin) return true;
+  const g = WORLD.ruinGlade;
+  return Math.hypot(x - g.x, z - g.z) < g.radius + margin;
+}
 
 /** Hvilken type bygning. */
 export type BuildingType = 'cottage' | 'hut';

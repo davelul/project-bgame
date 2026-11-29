@@ -48,6 +48,30 @@ export class Renderer {
     });
   }
 
+  /**
+   * Skyggeboksen følger spilleren, så det er skygger der du er, også langt
+   * ute i skogen. Den flyttes i hele piksler i skyggekartet, så kantene
+   * ikke flimrer når du går.
+   */
+  followShadow(x: number, y: number, z: number): void {
+    const cam = this.sun.shadow.camera;
+    const texel = (cam.right - cam.left) / this.sun.shadow.mapSize.x;
+    const fwd = this.tmpA.copy(this.sunDirection).negate();
+    const right = this.tmpB.crossVectors(fwd, Renderer.UP).normalize();
+    const up = this.tmpC.crossVectors(right, fwd);
+    const p = this.tmpD.set(x, y, z);
+    const r = p.dot(right);
+    const u = p.dot(up);
+    p.addScaledVector(right, Math.round(r / texel) * texel - r).addScaledVector(up, Math.round(u / texel) * texel - u);
+    this.sun.target.position.copy(p);
+    this.sun.position.copy(p).addScaledVector(this.sunDirection, 60);
+  }
+  private static readonly UP = new THREE.Vector3(0, 1, 0);
+  private readonly tmpA = new THREE.Vector3();
+  private readonly tmpB = new THREE.Vector3();
+  private readonly tmpC = new THREE.Vector3();
+  private readonly tmpD = new THREE.Vector3();
+
   /** Bytter grafikkvalitet mens spillet kjører. */
   applyQuality(q: QualityPreset): void {
     this.renderer.setPixelRatio(pixelRatioFor(q, window.devicePixelRatio || 1));

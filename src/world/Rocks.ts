@@ -1,7 +1,7 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { createRng, range } from '../core/random';
-import { isInBuilding, WORLD } from './layout';
+import { BROOK, isInBuilding, isOpenGround, WORLD } from './layout';
 import type { Terrain } from './Terrain';
 import { isInPond } from './terrainHeight';
 
@@ -66,6 +66,34 @@ export class Rocks {
       const a = (i / 9) * Math.PI * 2 + rng() * 0.4;
       const r = pond.radius * range(rng, 1.05, 1.25);
       add(pond.x + Math.cos(a) * r, pond.z + Math.sin(a) * r, range(rng, 0.25, 0.55), false);
+    }
+    // Kampesteiner inne i skogen og oppe i åsene
+    placed = 0;
+    let tries = 0;
+    while (placed < 46 && tries++ < 2000) {
+      const a = rng() * Math.PI * 2;
+      const r = range(rng, WORLD.outerForest.min, WORLD.playRadius + 4);
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      if (isOpenGround(x, z, 2)) continue;
+      const big = r > WORLD.rimStart ? range(rng, 1.4, 3.2) : range(rng, 0.7, 2.2);
+      add(x, z, big, rng() < 0.7);
+      placed++;
+    }
+    // Rundslipte steiner langs bekken
+    for (let i = 0; i < 30; i++) {
+      const pts = BROOK.points;
+      const j = Math.floor(rng() * (pts.length - 1));
+      const k = rng();
+      const [ax, az] = pts[j]!;
+      const [bx, bz] = pts[j + 1]!;
+      const len = Math.hypot(bx - ax, bz - az) || 1;
+      const side = rng() < 0.5 ? -1 : 1;
+      const off = side * range(rng, BROOK.width * 0.9, BROOK.width * 1.6);
+      const x = ax + (bx - ax) * k + (-(bz - az) / len) * off;
+      const z = az + (bz - az) * k + ((bx - ax) / len) * off;
+      if (Math.hypot(x, z) < WORLD.clearing.radius + 2) continue;
+      add(x, z, range(rng, 0.3, 0.7), rng() < 0.5);
     }
     this.group.name = 'rocks';
   }

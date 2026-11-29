@@ -103,8 +103,10 @@ export const MONSTERS = {
   maxSlimes: 5,
   /** Monstre dukker opp så langt unna magikeren (m)… */
   spawnMin: 24,
-  /** …og ikke lenger ut enn dette fra midten av lysningen. */
-  spawnMax: 48,
+  /** …men ikke lenger unna enn dette… */
+  spawnMax: 46,
+  /** …og aldri oppe i åsene ytterst (m fra midten av kartet). */
+  worldRadius: 128,
   /** Tid mellom hver gang et nytt monster dukker opp (s). */
   spawnEvery: 18,
   /** Tid mellom to angrep fra samme monster (s). */
@@ -197,16 +199,17 @@ export function splitInto(size: SlimeSize): SlimeSize[] {
 
 /**
  * Et sted et monster kan dukke opp: et stykke unna magikeren (så det ikke
- * popper opp foran nesa på deg), men innenfor skogen. `ok` sier om stedet
- * er lov (ikke i vann, ikke i et hus). Gir null hvis ingen plass ble funnet.
+ * popper opp foran nesa på deg), men ikke for langt unna, og inne i skogen
+ * (ikke oppe i åsene). `ok` sier om stedet er lov (ikke i vann, ikke i et
+ * hus). Gir null hvis ingen plass ble funnet.
  */
 export function pickSpawn(rng: Rng, player: Vec3, ok: (x: number, z: number) => boolean, tries = 30): { x: number; z: number } | null {
   for (let i = 0; i < tries; i++) {
     const a = rng() * Math.PI * 2;
-    const r = 14 + Math.sqrt(rng()) * (MONSTERS.spawnMax - 14);
-    const x = Math.cos(a) * r;
-    const z = Math.sin(a) * r;
-    if (Math.hypot(x - player.x, z - player.z) < MONSTERS.spawnMin) continue;
+    const r = MONSTERS.spawnMin + Math.sqrt(rng()) * (MONSTERS.spawnMax - MONSTERS.spawnMin);
+    const x = player.x + Math.cos(a) * r;
+    const z = player.z + Math.sin(a) * r;
+    if (Math.hypot(x, z) > MONSTERS.worldRadius) continue;
     if (!ok(x, z)) continue;
     return { x, z };
   }

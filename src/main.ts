@@ -68,7 +68,8 @@ import { ThunderSounds } from './audio/ThunderSounds';
 import { WaterSounds } from './audio/WaterSounds';
 import { Water, type FloatInfo } from './world/water/Water';
 import { wadeFactor } from './world/water/waterMath';
-import { WORLD } from './world/layout';
+import { BROOK, nearestOnLine, WORLD } from './world/layout';
+import { brookBed } from './world/terrainHeight';
 import { Monsters } from './enemies/Monsters';
 import type { MonsterWorld } from './enemies/Monster';
 import { SlimeSounds } from './audio/SlimeSounds';
@@ -528,6 +529,8 @@ async function main(): Promise<void> {
   wildfire.wetAt = (x, y, z) => water.isWet(x, y, z);
   wildfire.onDoused = (x, y, z) => water.steam(x, y, z, 0.8);
   let wadeT = 0;
+  let cullT = 0;
+  let brookNear = nearestOnLine(0, 0, BROOK.points);
   let wasWading = false;
   // Monstre: slim, troll og edderkopper som dukker opp i skogen
   const spawnBall = new R.Ball(0.9);
@@ -776,6 +779,13 @@ async function main(): Promise<void> {
         player.drift.x += weather.wind.x * push;
         player.drift.z += weather.wind.z * push;
       }
+      // Kanten av verden: åsene blir for bratte, og et mildt dytt holder deg inne
+      const edge = Math.hypot(player.feet.x, player.feet.z) - WORLD.playRadius;
+      if (edge > 0) {
+        const k = (-Math.min(edge, 4) * 4) / Math.hypot(player.feet.x, player.feet.z);
+        player.drift.x += player.feet.x * k;
+        player.drift.z += player.feet.z * k;
+      }
       // Et monster traff deg: du dyttes bakover en liten stund
       if (knock.lengthSq() > 0.01) {
         player.drift.add(knock);
@@ -904,6 +914,16 @@ async function main(): Promise<void> {
       wizard.update(feet, playing ? player.velocity : still, player.grounded || inMenu, visibility, frameDt);
       viewmodel.update(frameDt, player.speed, player.grounded, m.dx, m.dy, visibility < 0.35);
       forest.update(time);
+      // Den store skogen: skyggene følger deg, og trær langt inne i tåka tegnes ikke
+      gfx.followShadow(feet.x, feet.y, feet.z);
+      cullT -= frameDt;
+      if (cullT <= 0) {
+        cullT = 0.25;
+        forest.trees.cull(gfx.camera.position.x, gfx.camera.position.z, (gfx.scene.fog as THREE.Fog).far * 0.85);
+      }
+      brookNear = nearestOnLine(feet.x, feet.z, BROOK.points);
+      ambience.setBrook(brookNear.x, brookBed(brookNear.t) + BROOK.water, brookNear.z);
+      ambience.setListener(feet.x, feet.z);
       blast.update(frameDt, alpha);
       fireball.update(frameDt, alpha);
       // Ringen som viser hvor meteoren treffer

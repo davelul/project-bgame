@@ -2,8 +2,21 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { smoothstep, valueNoise2D } from '../core/random';
 import { CRATER, craterDelta, craterTint, craterWobble } from './crater';
-import { WORLD } from './layout';
+import { BROOK, nearestOnLine, PATH, WORLD } from './layout';
 import { baseHeight } from './terrainHeight';
+
+/** Fargene på bakken. */
+const GROUND = {
+  grass: new THREE.Color('#78c850'),
+  lush: new THREE.Color('#4fae4a'),
+  dry: new THREE.Color('#a9d45a'),
+  moss: new THREE.Color('#3f8f52'),
+  sand: new THREE.Color('#e3cf8f'),
+  mud: new THREE.Color('#8a7a5a'),
+  dirt: new THREE.Color('#b8956a'),
+  pebble: new THREE.Color('#8f9196'),
+  heath: new THREE.Color('#8a8f6a'),
+};
 
 /**
  * Terreng basert på et høydekart. Høydene lagres i en tabell, slik at vi
@@ -70,12 +83,7 @@ export class Terrain {
 
   private colorAt(x: number, z: number, y: number, out: THREE.Color): THREE.Color {
     const { pond, clearing } = WORLD;
-    const grass = new THREE.Color('#78c850');
-    const lush = new THREE.Color('#4fae4a');
-    const dry = new THREE.Color('#a9d45a');
-    const moss = new THREE.Color('#3f8f52');
-    const sand = new THREE.Color('#e3cf8f');
-    const mud = new THREE.Color('#8a7a5a');
+    const { grass, lush, dry, moss, sand, mud, dirt, pebble, heath } = GROUND;
 
     const n = valueNoise2D(x * 0.12, z * 0.12, 5);
     out.copy(grass).lerp(lush, n * 0.8);
@@ -83,6 +91,23 @@ export class Terrain {
 
     const dc = Math.hypot(x - clearing.x, z - clearing.z);
     out.lerp(moss, smoothstep(clearing.radius, clearing.radius * 2.5, dc) * 0.6);
+
+    // Ruinlysningen er lys og blomstrende som den store lysningen
+    const g = WORLD.ruinGlade;
+    out.lerp(dry, (1 - smoothstep(g.radius * 0.6, g.radius * 1.4, Math.hypot(x - g.x, z - g.z))) * 0.35);
+
+    // Stien: tråkket jord med gress i kantene
+    const path = nearestOnLine(x, z, PATH.points);
+    const wob = valueNoise2D(x * 0.6, z * 0.6, 17) * 0.5;
+    out.lerp(dirt, (1 - smoothstep(PATH.width * 0.35, PATH.width * 0.8 + wob, path.d)) * 0.85);
+
+    // Bekken: grå småstein i bunnen og fuktig mose langs breddene
+    const brook = nearestOnLine(x, z, BROOK.points);
+    out.lerp(moss, (1 - smoothstep(BROOK.width * 0.8, BROOK.width * 2.2, brook.d)) * 0.5);
+    out.lerp(pebble, 1 - smoothstep(BROOK.width * 0.4, BROOK.width * 0.9, brook.d));
+
+    // Høyt oppe i åsene: mer stein og lyng
+    out.lerp(heath, smoothstep(WORLD.rimStart + 8, WORLD.playRadius + 10, Math.hypot(x, z)) * 0.6);
 
     const dp = Math.hypot(x - pond.x, z - pond.z);
     out.lerp(sand, 1 - smoothstep(pond.radius * 0.9, pond.radius * 1.5, dp));

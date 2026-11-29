@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createRng, range } from '../core/random';
 import { WORLD } from './layout';
+import { baseHeight } from './terrainHeight';
 
 /** Små glødende magiske lyspartikler som svever rolig rundt i lysningen. */
 export class MagicMotes {
@@ -8,7 +9,7 @@ export class MagicMotes {
   private readonly uniforms = { uTime: { value: 0 } };
   private readonly full: number;
 
-  constructor(count = 220) {
+  constructor(count = 280) {
     this.full = count;
     const rng = createRng(WORLD.seed + 4);
     const positions = new Float32Array(count * 3);
@@ -16,11 +17,16 @@ export class MagicMotes {
     const colors = new Float32Array(count * 3);
     const palette = [new THREE.Color('#fff3a0'), new THREE.Color('#a8f0ff'), new THREE.Color('#ffb3e6'), new THREE.Color('#c9b3ff')];
     for (let i = 0; i < count; i++) {
+      // Hver fjerde svever i ruinlysningen, rundt steinene
+      const ruin = i % 4 === 3;
+      const g = WORLD.ruinGlade;
       const a = rng() * Math.PI * 2;
-      const r = Math.sqrt(rng()) * 34;
-      positions[i * 3] = Math.cos(a) * r;
-      positions[i * 3 + 1] = range(rng, 0.4, 6);
-      positions[i * 3 + 2] = Math.sin(a) * r;
+      const r = Math.sqrt(rng()) * (ruin ? g.radius * 1.1 : 34);
+      const x = (ruin ? g.x : 0) + Math.cos(a) * r;
+      const z = (ruin ? g.z : 0) + Math.sin(a) * r;
+      positions[i * 3] = x;
+      positions[i * 3 + 1] = (ruin ? baseHeight(x, z) : 0) + range(rng, 0.4, 6);
+      positions[i * 3 + 2] = z;
       seeds[i] = rng() * 100;
       palette[Math.floor(rng() * palette.length)]!.toArray(colors, i * 3);
     }
