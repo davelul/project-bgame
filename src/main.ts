@@ -73,6 +73,7 @@ import { Monsters } from './enemies/Monsters';
 import type { MonsterWorld } from './enemies/Monster';
 import { SlimeSounds } from './audio/SlimeSounds';
 import { TrollSounds } from './audio/TrollSounds';
+import { SpiderSounds } from './audio/SpiderSounds';
 import { blastListeners, blastResist } from './magic/push';
 import type { PieceMaterial } from './world/destruction/pieces';
 import { CUT, rayThrough, strokeWedge } from './magic/cutMath';
@@ -528,9 +529,9 @@ async function main(): Promise<void> {
   wildfire.onDoused = (x, y, z) => water.steam(x, y, z, 0.8);
   let wadeT = 0;
   let wasWading = false;
-  // Monstre: slim og troll (og senere edderkopper) som dukker opp i skogen
+  // Monstre: slim, troll og edderkopper som dukker opp i skogen
   const spawnBall = new R.Ball(0.9);
-  const monsters = new Monsters(physics, new SlimeSounds(audio), new TrollSounds(audio), (x, z) => {
+  const monsters = new Monsters(physics, new SlimeSounds(audio), new TrollSounds(audio), new SpiderSounds(audio), (x, z) => {
     if (water.depthAt(x, z) > 0) return false;
     // Ingen trær, steiner eller hus der det skal stå
     const y = forest.terrain.heightAt(x, z) + 1.3;
@@ -974,9 +975,10 @@ async function main(): Promise<void> {
   // kutting), så spillet ikke hakker første gang noe nytt kommer i bildet.
   // Skjulte ting (portaler, kupler, skjoldet) vises et øyeblikk mens det bygges.
   // Lys røres ikke: antallet lys må være det samme som når spillet kjører.
-  // Et usynlig slim og troll langt under bakken, så materialene deres bygges nå
+  // Et usynlig slim, troll og edderkopp langt under bakken, så materialene deres bygges nå
   monsters.spawnSlime(1, '#6fd36a', new THREE.Vector3(0, -60, 0), Math.random).body.setEnabled(false);
   monsters.spawnTroll('#7f9a5a', new THREE.Vector3(4, -60, 0), Math.random).body.setEnabled(false);
+  monsters.spawnSpider(['#3e3352', '#ff9f43'], new THREE.Vector3(8, -60, 0), Math.random).body.setEnabled(false);
   chunks.warmup(true);
   const hidden: THREE.Object3D[] = [];
   gfx.scene.traverse((o) => {

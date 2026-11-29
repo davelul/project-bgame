@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../core/random';
-import { blastDamage, decideMode, inStroke, MONSTERS, pickSpawn, SLIME, SLIME_SENSES, slamHits, splitInto, steer, TROLL, TROLL_SENSES, turnToward } from './monsterMath';
+import { blastDamage, decideMode, inStroke, MONSTERS, pickSpawn, SLIME, SLIME_SENSES, pounceVelocity, slamHits, SPIDER, SPIDER_SENSES, splitInto, steer, TROLL, TROLL_SENSES, turnToward } from './monsterMath';
 
 describe('monstre', () => {
   it('vandrer, oppdager deg, jager og angriper', () => {
@@ -91,5 +91,28 @@ describe('monstre', () => {
     expect(turnToward(0, 0.1, 0.2)).toBeCloseTo(0.1);
     // Fra nesten +π til nesten -π er bare et lite stykke
     expect(turnToward(3, -3, 0.5)).toBeCloseTo(3 + 0.28, 1);
+  });
+
+  it('edderkoppens hopp lander der du står', () => {
+    const g = 9.81 * SPIDER.gravityScale;
+    for (const to of [
+      { x: 5, y: 0.7, z: 0 },
+      { x: -2, y: 0.7, z: 3 },
+      { x: 1, y: -3, z: 6 }, // ned fra en vegg
+    ]) {
+      const from = { x: 0, y: 0, z: 0 };
+      const v = pounceVelocity(from, to, g, SPIDER.pounceSpeed);
+      // Følg hoppet til det er like langt bortover som målet
+      const t = Math.abs(to.x) > 1e-6 ? to.x / v.x : to.z / v.z;
+      expect(v.z * t).toBeCloseTo(to.z, 5);
+      expect(v.y * t - 0.5 * g * t * t).toBeCloseTo(to.y, 5);
+    }
+  });
+
+  it('edderkoppen er rask, men du kan løpe fra den', () => {
+    expect(SPIDER.run).toBeGreaterThan(4.6);
+    expect(SPIDER.run).toBeLessThan(8.2);
+    expect(SPIDER.hp).toBeLessThan(TROLL.hp / 4);
+    expect(SPIDER.pounceMax).toBeLessThan(SPIDER_SENSES.notice);
   });
 });
