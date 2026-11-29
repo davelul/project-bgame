@@ -14,6 +14,18 @@ npm run dev
 
 Åpne adressen som vises (vanligvis http://localhost:5173).
 
+## Kontroller
+
+| Tast | Handling |
+| --- | --- |
+| Klikk | Lås musa for å se rundt |
+| W A S D | Gå |
+| Shift | Løp |
+| Space | Hopp (hold for høyere hopp) |
+| V | Bytt mellom første- og tredjeperson |
+| Musehjul | Zoom i tredjeperson |
+| Esc | Slipp musa |
+
 ## Kommandoer
 
 | Kommando | Hva den gjør |
@@ -31,6 +43,8 @@ src/
   core/      spill-løkke, hendelsesbuss
   render/    renderer, scene, kamera, lys
   physics/   Rapier-oppsett og kobling til 3D-objekter
+  player/    spillerbevegelse, kamera og figur
+  world/     terreng, trær, dam, gress, himmel
   ui/        HUD og menyer
 ```
 
