@@ -26,6 +26,8 @@ export class Monsters {
   autoSpawn = true;
   /** Hvor mange monstre du har beseiret. */
   defeated = 0;
+  /** Kalles når et monster dør (ikke når det svarte hullet spiser det). */
+  onDeath?: (m: Monster, x: number, y: number, z: number) => void;
   private spawnT = 3;
   private readonly byCollider = new Map<number, Monster>();
 
@@ -209,6 +211,7 @@ export class Monsters {
     this.defeated++;
     const c = m.centre();
     const at = new THREE.Vector3(c.x, c.y, c.z);
+    this.onDeath?.(m, c.x, c.y, c.z);
     if (m instanceof Slime) {
       this.goo(at, m.color, m.size, w);
       this.slimeSounds.pop(c.x, c.y, c.z, m.size);

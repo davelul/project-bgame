@@ -83,6 +83,12 @@ import { blastListeners, blastResist } from './magic/push';
 import type { PieceMaterial } from './world/destruction/pieces';
 import { CUT, rayThrough, strokeWedge } from './magic/cutMath';
 import { CutSounds } from './audio/CutSounds';
+import { ExpSounds } from './audio/ExpSounds';
+import { ExpOrbs, type OrbWorld } from './game/ExpOrbs';
+import { Slime } from './enemies/Slime';
+import { Leveling } from './game/Leveling';
+import { MONSTER_EXP } from './game/expMath';
+import { SWARM } from './enemies/swarmMath';
 
 /**
  * Skoglysning og magiker, med startmeny (velg magiker og våpen) og
@@ -252,6 +258,7 @@ async function main(): Promise<void> {
     fps.setVisible(settings.showFps && to !== 'menu');
     hud.setVisible(to !== 'menu');
     survival.setVisible(to !== 'menu');
+    leveling.setVisible(to !== 'menu' && survival.active);
     wheel.setVisible(to !== 'menu');
     input.clickToLock = to === 'playing';
     input.releaseAll();
@@ -635,6 +642,66 @@ async function main(): Promise<void> {
   const survivalSpot = (x: number, z: number) => water.depthAt(x, z) <= 0 && !swarmWorld.blockedAt(x, z);
   fireball.targets = swarm;
   blast.targets = swarm;
+
+  // Exp: kuler som faller når monstre dør, og nivåene du går opp
+  const orbs = new ExpOrbs(sparks);
+  gfx.scene.add(orbs.group);
+  const expSounds = new ExpSounds(audio);
+  const leveling = new Leveling();
+  const orbWorld: OrbWorld = {
+    player: player.feet,
+    canCollect: true,
+    groundAt: (x, z) => forest.terrain.heightAt(x, z),
+  };
+  orbs.onCollect = (value, tier) => {
+    leveling.add(value);
+    expSounds.pickup(tier);
+  };
+  const levelColor = new THREE.Color();
+  leveling.onLevelUp = () => {
+    expSounds.levelUp();
+    // En ring av glitter rundt magikeren, og svermen dyttes litt unna
+    const f = player.feet;
+    for (let i = 0; i < 60; i++) {
+      const a = (i / 60) * Math.PI * 2;
+      const s = 5 + Math.random() * 2;
+      levelColor.setHSL(0.42 + Math.random() * 0.12, 0.9, 0.65);
+      sparks.spawn({
+        x: f.x + Math.cos(a) * 0.4,
+        y: f.y + 0.3 + Math.random() * 0.4,
+        z: f.z + Math.sin(a) * 0.4,
+        vx: Math.cos(a) * s,
+        vy: 1.5 + Math.random() * 2.5,
+        vz: Math.sin(a) * s,
+        color: levelColor,
+        life: 0.7 + Math.random() * 0.4,
+        size: 0.18,
+        drag: 2.2,
+        gravity: 2,
+      });
+    }
+    swarm.blast(levelPushAt.set(f.x, f.y + 0.5, f.z), LEVEL_PUSH);
+  };
+  const levelPushAt = new THREE.Vector3();
+  const LEVEL_PUSH: Explosion = { radius: 4.5, strength: 9, lift: 0.6, damage: 0, damageReach: 0, selfDamage: 0, selfReach: 0 };
+  swarm.onDeath = (kind, x, y, z) => {
+    if (survival.active) orbs.drop(x, y, z, SWARM[kind].exp, player.feet, monsterRng);
+  };
+  monsters.onDeath = (m, x, y, z) => {
+    if (!survival.active) return;
+    const v = m instanceof Slime ? (MONSTER_EXP.slime[m.size] ?? 2) : m.kind === 'troll' ? MONSTER_EXP.troll : MONSTER_EXP.spider;
+    orbs.drop(x, y, z, v, player.feet, monsterRng);
+  };
+  survival.onStart = () => {
+    orbs.clear();
+    leveling.reset();
+    leveling.setVisible(state.state !== 'menu');
+  };
+  survival.onStop = () => {
+    orbs.clear();
+    leveling.reset();
+    leveling.setVisible(false);
+  };
 
   const worldCutter = new WorldCutter(physics, props, destruction, chunks, forest.trees, forest.rocks, player.collider);
   area.cutter = (centre, radius, rotation) => worldCutter.cut(centre, radius, rotation);
@@ -1062,7 +1129,13 @@ async function main(): Promise<void> {
         } else swarmWorld.shield = null;
         swarm.update(frameDt, swarmWorld);
         if (faintT < 0) survival.update(frameDt, monsterWorld, survivalSpot);
+        orbWorld.canCollect = faintT < 0 && !health.dead;
+        orbs.update(frameDt, orbWorld);
+        expSounds.update(frameDt);
+        leveling.update(frameDt);
       }
+      orbs.setViewportHeight(h, gfx.camera.fov);
+      orbs.draw();
       forest.grass.uniforms.uWind.value = 0.7 + weather.strength * 1.5 + ambience.gust * 0.25;
       forest.grass.uniforms.uLean.value.set(weather.wind.x, weather.wind.z).multiplyScalar(0.12);
       audio.updateListener(gfx.camera);
@@ -1079,6 +1152,7 @@ async function main(): Promise<void> {
   monsters.spawnTroll('#7f9a5a', new THREE.Vector3(4, -60, 0), Math.random).body.setEnabled(false);
   monsters.spawnSpider(['#3e3352', '#ff9f43'], new THREE.Vector3(8, -60, 0), Math.random).body.setEnabled(false);
   swarm.warmup();
+  orbs.warmup();
   chunks.warmup(true);
   const hidden: THREE.Object3D[] = [];
   gfx.scene.traverse((o) => {
@@ -1095,13 +1169,14 @@ async function main(): Promise<void> {
   chunks.warmup(false);
   monsters.clear();
   swarm.clear();
+  orbs.clear();
   loop.start();
 
   document.getElementById('loading')?.remove();
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {

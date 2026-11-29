@@ -1,0 +1,116 @@
+/**
+ * Regnestykkene bak exp og nivåer: hvor mye exp hvert nivå krever, hvilken
+ * farge en exp-kule får etter hvor mye den er verdt, og hvordan kulene
+ * flyr mot deg når du kommer nær. Ingen grafikk her, så det kan testes.
+ */
+
+export const EXP = {
+  /** Kulene innenfor denne avstanden flyr mot deg (m). */
+  pickupRadius: 3.2,
+  /** Så nær må en kule være for å bli tatt (m). */
+  collectRadius: 0.65,
+  /** Høyden kula svever over bakken (m). */
+  hover: 0.55,
+  /** Høyden på deg som kulene sikter mot (m over føttene). */
+  aimHeight: 0.95,
+  /** Flest kuler på bakken samtidig. Kommer det flere, slås de sammen. */
+  capacity: 700,
+  /** Tyngdekraft mens kula spretter ut fra monsteret (m/s²). */
+  gravity: 22,
+  /** Fart rett etter at kula «kjenner» deg: et lite hopp bakover (m/s). */
+  recoil: 3.2,
+  /** Hvor fort kulene øker farten mot deg (m/s²), og høyeste fart (m/s). */
+  pull: 46,
+  maxSpeed: 26,
+} as const;
+
+/** Exp fra de store monstrene. Svermen har sin egen verdi i `SWARM`. */
+export const MONSTER_EXP = {
+  slime: [0, 2, 4, 8] as readonly number[],
+  troll: 40,
+  spider: 18,
+} as const;
+
+/** Exp som trengs for å gå fra `level` til neste. Litt mer for hvert nivå. */
+export function expForLevel(level: number): number {
+  const n = Math.max(0, Math.floor(level) - 1);
+  return Math.round(5 + 7 * n + 0.35 * n * n);
+}
+
+export interface LevelState {
+  level: number;
+  /** Exp samlet mot neste nivå. */
+  exp: number;
+  /** Alt du har samlet i runden. */
+  total: number;
+}
+
+export function newLevelState(): LevelState {
+  return { level: 1, exp: 0, total: 0 };
+}
+
+/** Legger til exp, og gir hvor mange nivåer du gikk opp. */
+export function addExp(s: LevelState, amount: number): number {
+  if (!(amount > 0)) return 0;
+  s.exp += amount;
+  s.total += amount;
+  let ups = 0;
+  for (let need = expForLevel(s.level); s.exp >= need; need = expForLevel(s.level)) {
+    s.exp -= need;
+    s.level++;
+    ups++;
+  }
+  return ups;
+}
+
+/** Andel av veien til neste nivå (0–1). */
+export function levelProgress(s: LevelState): number {
+  return Math.min(1, s.exp / expForLevel(s.level));
+}
+
+/** Kulene endrer farge og størrelse etter hvor mye de er verdt. */
+export interface OrbTier {
+  /** Minste verdi for denne fargen. */
+  min: number;
+  color: number;
+  /** Størrelse (m). */
+  size: number;
+}
+
+export const ORB_TIERS: readonly OrbTier[] = [
+  { min: 0, color: 0x5fe8b0, size: 0.18 },
+  { min: 3, color: 0x58b8ff, size: 0.22 },
+  { min: 10, color: 0xb67bff, size: 0.27 },
+  { min: 30, color: 0xff6fae, size: 0.32 },
+  { min: 100, color: 0xffd166, size: 0.38 },
+];
+
+export function tierOf(value: number): number {
+  let t = 0;
+  for (let i = 0; i < ORB_TIERS.length; i++) if (value >= ORB_TIERS[i]!.min) t = i;
+  return t;
+}
+
+/**
+ * Ett steg for en kule som flyr mot deg. Farten peker mot målet og øker
+ * hele tiden, så den til slutt tar deg igjen selv om du løper.
+ * Endrer `v` (fart x, y, z) og gir ny fart.
+ */
+export function homingStep(
+  v: Float32Array | number[],
+  k: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  speed: number,
+  dt: number,
+): number {
+  const d = Math.hypot(dx, dy, dz) || 1;
+  const s = Math.min(EXP.maxSpeed, speed + EXP.pull * dt);
+  // Styrer mot målet: gammel fart blandes raskt bort, så den ikke går i bane rundt deg
+  const turn = Math.min(1, dt * 10);
+  v[k] = v[k]! + ((dx / d) * s - v[k]!) * turn;
+  v[k + 1] = v[k + 1]! + ((dy / d) * s - v[k + 1]!) * turn;
+  v[k + 2] = v[k + 2]! + ((dz / d) * s - v[k + 2]!) * turn;
+  return s;
+}

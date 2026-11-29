@@ -24,6 +24,9 @@ export class Survival {
   private readonly killEl: HTMLSpanElement;
   private shownSecond = -1;
   private shownKills = -1;
+  /** Kalles når en ny runde starter, og når du går tilbake til sandkassen. */
+  onStart?: () => void;
+  onStop?: () => void;
 
   constructor(
     private readonly swarm: Swarm,
@@ -49,6 +52,7 @@ export class Survival {
     this.monstersBase = this.monsters.defeated;
     this.monsters.autoSpawn = false;
     this.shownSecond = -1;
+    this.onStart?.();
   }
 
   /** Tilbake til sandkassen: svermen forsvinner, og de vanlige monstrene kommer som før. */
@@ -57,6 +61,7 @@ export class Survival {
     this.swarm.clear();
     this.monsters.clear();
     this.monsters.autoSpawn = true;
+    this.onStop?.();
   }
 
   /** Monstre du har beseiret denne runden (sverm og store monstre). */
