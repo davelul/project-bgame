@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../core/random';
-import { blastDamage, decideMode, inStroke, MONSTERS, pickSpawn, SLIME, SLIME_SENSES, pounceVelocity, slamHits, SPIDER, SPIDER_SENSES, splitInto, steer, TROLL, TROLL_SENSES, turnToward } from './monsterMath';
+import { blastDamage, decideMode, inStroke, MONSTERS, pickSpawn, SLIME, SLIME_SENSES, pounceVelocity, roomFor, slamHits, SPIDER, SPIDER_SENSES, splitInto, steer, TROLL, TROLL_SENSES, threatOf, turnToward } from './monsterMath';
 
 describe('monstre', () => {
   it('vandrer, oppdager deg, jager og angriper', () => {
@@ -114,5 +114,26 @@ describe('monstre', () => {
     expect(SPIDER.run).toBeLessThan(8.2);
     expect(SPIDER.hp).toBeLessThan(TROLL.hp / 4);
     expect(SPIDER.pounceMax).toBeLessThan(SPIDER_SENSES.notice);
+  });
+});
+
+describe('trussel og tak på monstre', () => {
+  it('et troll teller som to store slim, en edderkopp som ett', () => {
+    expect(threatOf('troll')).toBe(2);
+    expect(threatOf('spider')).toBe(1);
+    expect(threatOf('slime', 2)).toBe(1);
+    expect(threatOf('slime', 1)).toBe(0.5);
+    expect(threatOf('slime', 0)).toBe(0.25);
+  });
+
+  it('slipper ikke inn flere enn taket', () => {
+    expect(roomFor(0, threatOf('troll'))).toBe(true);
+    expect(roomFor(MONSTERS.maxThreat - 1, threatOf('troll'))).toBe(false);
+    expect(roomFor(MONSTERS.maxThreat - 1, threatOf('spider'))).toBe(true);
+    expect(roomFor(MONSTERS.maxThreat, threatOf('slime', 0))).toBe(false);
+  });
+
+  it('to troll og to edderkopper fyller taket', () => {
+    expect(roomFor(threatOf('troll') * 2 + threatOf('spider') * 2, threatOf('slime', 1))).toBe(false);
   });
 });

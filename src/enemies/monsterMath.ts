@@ -122,7 +122,27 @@ export const MONSTERS = {
   /** Så mange edderkopper kan være ute samtidig, og sjansen for at et nytt monster er edderkopper. */
   maxSpiders: 4,
   spiderChance: 0.3,
+  /**
+   * Hvor mye «trussel» som kan være ute samtidig, til sammen for alle
+   * slags monstre (se `threatOf`). Nye monstre dukker ikke opp før noen er
+   * slått eller har gått bort.
+   */
+  maxThreat: 6,
+  /** Monstre som ikke jager deg og er så langt unna (m), forsvinner stille. */
+  despawnDistance: 85,
 } as const;
+
+/** Hvor farlig hvert monster teller: et troll er like mye som to store slim. */
+export function threatOf(kind: 'slime' | 'troll' | 'spider', size: SlimeSize = 2): number {
+  if (kind === 'troll') return 2;
+  if (kind === 'spider') return 1;
+  return size === 2 ? 1 : size === 1 ? 0.5 : 0.25;
+}
+
+/** Er det plass til et nytt monster som teller `add`, når `now` allerede er ute? */
+export function roomFor(now: number, add: number): boolean {
+  return now + add <= MONSTERS.maxThreat + 1e-9;
+}
 
 /**
  * Skogtrollet: stort, tregt og seigt, og slår hardt med klubba. Det
