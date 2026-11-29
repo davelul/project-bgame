@@ -287,8 +287,12 @@ export class BlackHole {
         big = body.mass() > 60;
         this.chunks.remove(chunk);
       } else if (this.destruction.debrisAt(collider)) this.destruction.dropDebris(body);
-      else if (this.eatOther?.(body)) big = body.mass() > 40;
-      else return;
+      else {
+        // Massen må leses før legemet fjernes
+        const mass = body.mass();
+        if (!this.eatOther?.(body)) return;
+        big = mass > 40;
+      }
     }
     h.eaten += big ? 2 : 1;
     this.sounds.eat(at.x, at.y, at.z, big);
