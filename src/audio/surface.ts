@@ -3,9 +3,10 @@
  */
 import { WORLD } from '../world/layout';
 
-export type Surface = 'grass' | 'stone' | 'mud' | 'water';
+export type Surface = 'grass' | 'stone' | 'mud' | 'water' | 'wood';
 
-export function surfaceAt(x: number, z: number, footY: number, onRock: boolean): Surface {
+export function surfaceAt(x: number, z: number, footY: number, onRock: boolean, onWood = false): Surface {
+  if (onWood) return 'wood';
   if (onRock) return 'stone';
   const { pond } = WORLD;
   const d = Math.hypot(x - pond.x, z - pond.z);

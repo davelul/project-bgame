@@ -2,7 +2,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createRng, pick, range } from '../core/random';
-import { WORLD } from './layout';
+import { isInBuilding, WORLD } from './layout';
 import type { Terrain } from './Terrain';
 import { isInPond } from './terrainHeight';
 
@@ -122,7 +122,7 @@ export class Trees {
         const r = Math.sqrt(range(rng, minR * minR, maxR * maxR));
         const x = WORLD.clearing.x + Math.cos(a) * r;
         const z = WORLD.clearing.z + Math.sin(a) * r;
-        if (isInPond(x, z, 3)) continue;
+        if (isInPond(x, z, 3) || isInBuilding(x, z, 4)) continue;
         const minDist = big ? 6 : 4.5;
         if (this.trees.some((t) => Math.hypot(t.x - x, t.z - z) < minDist)) continue;
 

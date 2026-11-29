@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createRng, pick, range } from '../core/random';
-import { WORLD } from './layout';
+import { isInBuilding, WORLD } from './layout';
 import type { Terrain } from './Terrain';
 import { isInPond } from './terrainHeight';
 
@@ -79,7 +79,7 @@ export class Grass {
       const r = Math.sqrt(rng()) * 42;
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
-      if (isInPond(x, z, 0.3)) continue;
+      if (isInPond(x, z, 0.3) || isInBuilding(x, z, 0.05)) continue;
       p.set(x, terrain.heightAt(x, z) - 0.03, z);
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng() * Math.PI);
       const sc = range(rng, 0.7, 1.5);
@@ -120,7 +120,7 @@ export class Grass {
       for (let k = 0; k < cluster && i < fCount; k++) {
         const x = cx + range(rng, -1.2, 1.2);
         const z = cz + range(rng, -1.2, 1.2);
-        if (isInPond(x, z, 0.6)) continue;
+        if (isInPond(x, z, 0.6) || isInBuilding(x, z, 0.3)) continue;
         p.set(x, terrain.heightAt(x, z) - 0.02, z);
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng() * Math.PI);
         const sc = range(rng, 0.8, 1.3);

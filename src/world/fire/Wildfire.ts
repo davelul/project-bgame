@@ -10,6 +10,7 @@ import type { Particles } from '../../fx/Particles';
 import type { Forest } from '../Forest';
 import type { Prop, Props } from '../Props';
 import type { TreeInfo } from '../Trees';
+import { isFlammable } from '../destruction/damage';
 import { isInPond } from '../terrainHeight';
 import type { Destruction } from '../destruction/Destruction';
 import { CellState, FIRE_GRID, FireGrid } from './FireGrid';
@@ -169,14 +170,14 @@ export class Wildfire {
       if (inside && d < t.info.trunkRadius + radius * 0.6 + (point.y - ground > t.info.height * 0.5 ? t.info.height * 0.25 : 0)) this.igniteTree(t);
     }
     for (const p of this.props.list) {
-      if (p.broken || p.kind === 'rock') continue;
+      if (p.broken || !isFlammable(p.kind)) continue;
       const c = p.body.translation();
       if (Math.hypot(c.x - point.x, c.y - point.y, c.z - point.z) < radius + p.size) this.igniteProp(p);
     }
   }
 
   igniteProp(p: Prop): void {
-    if (p.broken || p.kind === 'rock' || this.burningProps.has(p)) return;
+    if (p.broken || !isFlammable(p.kind) || this.burningProps.has(p)) return;
     this.burningProps.set(p, 0);
   }
 
@@ -251,7 +252,7 @@ export class Wildfire {
     const propTick = this.propBurnT >= 0.33;
     if (propTick) this.propBurnT = 0;
     for (const p of this.props.list) {
-      if (p.broken || p.kind === 'rock' || this.burningProps.has(p)) continue;
+      if (p.broken || !isFlammable(p.kind) || this.burningProps.has(p)) continue;
       const c = p.body.translation();
       if (g.isBurning(c.x, c.z) && this.rng() < dt * 0.8) this.igniteProp(p);
     }

@@ -8,7 +8,25 @@
  */
 import { range, type Rng } from '../../core/random';
 
-export type PieceMaterial = 'wood' | 'woodDark' | 'woodLight' | 'stone' | 'metal';
+export type PieceMaterial =
+  | 'wood'
+  | 'woodDark'
+  | 'woodLight'
+  | 'stone'
+  | 'stoneDark'
+  | 'metal'
+  | 'brass'
+  | 'roof'
+  | 'roofDark'
+  | 'moss'
+  | 'mossDark'
+  | 'glass'
+  | 'cloth'
+  | 'linen'
+  | 'blue'
+  | 'green'
+  | 'ember'
+  | 'potion';
 
 export interface BoxPiece {
   shape: 'box';
