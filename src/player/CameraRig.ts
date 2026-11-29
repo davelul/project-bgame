@@ -30,6 +30,9 @@ export class CameraRig {
   private bobAmount = 0;
   private landDip = 0;
   private fovKick = 0;
+  /** Risting (store smell), 0..1. */
+  private shakeAmount = 0;
+  private shakeTime = 0;
   private baseFov: number;
   private smoothFov: number;
 
@@ -76,6 +79,11 @@ export class CameraRig {
     this.fovKick = deg;
   }
 
+  /** Kameraet rister (et stort smell i nærheten). `amount` 0..1. */
+  shake(amount: number): void {
+    this.shakeAmount = Math.min(1, Math.max(this.shakeAmount, amount));
+  }
+
   /** Kalles når spilleren lander, for en liten dupp i kameraet. */
   land(speed: number): void {
     this.landDip = Math.min(0.35, Math.max(0, (speed - 4) * 0.035));
@@ -116,6 +124,16 @@ export class CameraRig {
     this.camera.position.copy(pivot).addScaledVector(back, this.currentDistance);
     this.camera.quaternion.copy(rot);
     this.camera.rotateZ(sway * 0.3);
+    if (this.shakeAmount > 0) {
+      // Ujevn risting som dør ut: summen av noen sinuser i ulikt tempo
+      this.shakeTime += dt;
+      const t = this.shakeTime;
+      const a = this.shakeAmount * this.shakeAmount * 0.045;
+      this.camera.rotateX(a * (Math.sin(t * 47) * 0.6 + Math.sin(t * 83 + 1.3) * 0.4));
+      this.camera.rotateY(a * (Math.sin(t * 53 + 2.1) * 0.6 + Math.sin(t * 71 + 0.4) * 0.4));
+      this.camera.rotateZ(a * 0.5 * Math.sin(t * 61 + 0.9));
+      this.shakeAmount = Math.max(0, this.shakeAmount - dt * 0.9);
+    }
 
     // Litt større synsfelt når du løper
     const fov = this.baseFov + (sprinting && speed > 6 ? 7 : 0);

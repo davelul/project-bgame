@@ -114,3 +114,45 @@ export const FIRE_EXPLOSION: Explosion = {
   selfDamage: 45,
   selfReach: 3.8,
 };
+
+/** Meteoren: faller fra himmelen dit du sikter. */
+export const METEOR = {
+  /** Hvor langt unna du kan kalle den ned (m). */
+  range: 90,
+  /** Hvor lenge den faller (s). */
+  fall: 1.7,
+  /** Hvor høyt oppe den starter (m). */
+  height: 55,
+  /** Hvor langt til siden den starter (m), så den kommer på skrå. */
+  side: 30,
+  /** Størrelsen på steinen (m). */
+  size: 1.5,
+  /** Radius på kula som biter av alt der den treffer (m). */
+  bite: 3,
+  /** Ventetid mellom hver meteor (s). */
+  cooldown: 6,
+} as const;
+
+export const METEOR_EXPLOSION: Explosion = {
+  radius: 11,
+  strength: 22,
+  lift: 1.5,
+  damage: 400,
+  damageReach: 7,
+  selfDamage: 80,
+  selfReach: 9,
+};
+
+/**
+ * Hvor meteoren er når `t` (0..1) av fallet er gått: fra `start` mot
+ * `target`, fortere og fortere.
+ */
+export function meteorPath(start: Vec3, target: Vec3, t: number): Vec3 {
+  const k = Math.pow(Math.min(1, Math.max(0, t)), 1.6);
+  return { x: start.x + (target.x - start.x) * k, y: start.y + (target.y - start.y) * k, z: start.z + (target.z - start.z) * k };
+}
+
+/** Hvor hardt kameraet rister for et smell i avstand `dist` (0..1). */
+export function shakeAt(dist: number, radius: number = METEOR_EXPLOSION.radius): number {
+  return Math.max(0, Math.min(1, 1.15 - dist / (radius * 4)));
+}
