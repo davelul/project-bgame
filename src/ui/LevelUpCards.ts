@@ -1,0 +1,155 @@
+/**
+ * Valgkortene når du går opp et nivå: tre kort midt på skjermen, og spillet
+ * står stille til du har valgt (klikk, eller 1/2/3). Kortene tar ikke imot
+ * valg det første lille øyeblikket, så et klikk du allerede var i gang med
+ * (for å kaste en formel) ikke velger et kort ved et uhell.
+ */
+import { SPELLS, type SpellId } from '../magic/spells';
+import { MAX_LEVEL, STAT_INFO, upgradeText, type Card, type StatId } from '../game/upgrades';
+import { SPELL_ICONS } from './spellIcons';
+
+/** Kort forklaring på kortet som lærer deg en ny formel. */
+const SPELL_TEXT: Record<SpellId, string> = {
+  force: 'Et støt som dytter og skader alt det treffer',
+  fire: 'En ildkule som smeller kraftig og setter fyr på gresset',
+  shield: 'En boble rundt deg som holder monstrene ute',
+  teleport: 'Hopp dit du sikter, rett forbi monstrene',
+  cut: 'Tegn en strek, og alt den går over deles i to',
+  meteor: 'Kall ned en meteor fra himmelen der du sikter',
+  void: 'Et svart hull som suger inn alt rundt seg',
+};
+
+const STAT_ICONS: Record<StatId, string> = {
+  vitality: `<svg viewBox="0 0 48 48"><polygon points="24,42 6,24 5,14 11,7 18,6 24,12" fill="#e8455f"/><polygon points="24,42 42,24 43,14 37,7 30,6 24,12" fill="#ff6b81"/><rect x="21" y="16" width="6" height="18" rx="1" fill="#fff"/><rect x="15" y="22" width="18" height="6" rx="1" fill="#fff"/></svg>`,
+  swift: `<svg viewBox="0 0 48 48"><polygon points="14,10 26,10 26,30 40,34 40,40 12,40" fill="#7fd0ff"/><polygon points="14,10 20,10 20,40 12,40" fill="#4fa6e0"/><g stroke="#e9fbff" stroke-width="3" stroke-linecap="round"><path d="M2 20h8M4 28h7M2 36h8"/></g></svg>`,
+  magnet: `<svg viewBox="0 0 48 48"><path d="M10 8v16a14 14 0 0 0 28 0V8h-9v16a5 5 0 0 1-10 0V8z" fill="#ff5a6e"/><rect x="10" y="6" width="9" height="7" fill="#e8f2ff"/><rect x="29" y="6" width="9" height="7" fill="#e8f2ff"/><polygon points="24,36 28,40 24,46 20,40" fill="#5fe8b0"/></svg>`,
+  regen: `<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="18" fill="#3fd29a" opacity="0.35"/><rect x="20" y="10" width="8" height="28" rx="2" fill="#9af7d3"/><rect x="10" y="20" width="28" height="8" rx="2" fill="#9af7d3"/><polygon points="38,6 40,11 45,12 40,14 38,19 36,14 31,12 36,11" fill="#fff"/></svg>`,
+  focus: `<svg viewBox="0 0 48 48"><polygon points="12,4 36,4 36,8 28,22 36,38 36,44 12,44 12,38 20,22 12,8" fill="#ffd166"/><polygon points="16,10 32,10 24,21" fill="#fff4cc"/><polygon points="24,28 32,40 16,40" fill="#fff4cc"/></svg>`,
+};
+
+const HEAL_ICON = `<svg viewBox="0 0 48 48"><polygon points="24,42 6,24 5,14 11,7 18,6 24,12" fill="#e8455f"/><polygon points="24,42 42,24 43,14 37,7 30,6 24,12" fill="#ff6b81"/></svg>`;
+
+const KEYS: Record<string, number> = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 };
+
+function spellName(id: SpellId): string {
+  return SPELLS.find((s) => s.id === id)?.name ?? id;
+}
+
+export class LevelUpCards {
+  /** Er kortene fremme? */
+  open = false;
+  /** Kalles med kortet du valgte. */
+  onPick?: (card: Card) => void;
+  /** Lyd når musa går over et kort, og når et kort velges. */
+  onHover?: () => void;
+
+  private readonly root: HTMLDivElement;
+  private readonly title: HTMLDivElement;
+  private readonly row: HTMLDivElement;
+  private cards: Card[] = [];
+  private lockedUntil = 0;
+  private picked = false;
+
+  constructor() {
+    this.root = document.createElement('div');
+    this.root.className = 'levelup hidden';
+    this.root.innerHTML = `
+      <div class="levelup-title"></div>
+      <div class="levelup-sub">Velg en</div>
+      <div class="levelup-row"></div>`;
+    this.title = this.root.querySelector('.levelup-title')!;
+    this.row = this.root.querySelector('.levelup-row')!;
+    document.body.append(this.root);
+    document.addEventListener('keydown', (e) => {
+      if (!this.open) return;
+      const n = KEYS[e.code];
+      if (n === undefined) return;
+      e.preventDefault();
+      this.choose(n);
+    });
+  }
+
+  show(level: number, cards: Card[]): void {
+    this.cards = cards;
+    this.open = true;
+    this.picked = false;
+    this.lockedUntil = performance.now() + 450;
+    this.title.textContent = `Nivå ${level}!`;
+    this.row.innerHTML = '';
+    cards.forEach((c, i) => {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className = `levelup-card levelup-${c.type}`;
+      el.style.animationDelay = `${i * 70}ms`;
+      el.innerHTML = this.cardHtml(c, i);
+      el.addEventListener('pointerenter', () => {
+        if (performance.now() >= this.lockedUntil) this.onHover?.();
+      });
+      el.addEventListener('click', () => this.choose(i));
+      // Når kortet har kommet inn, slipper vi animasjonen så det kan løfte seg når musa er over
+      el.addEventListener('animationend', () => {
+        el.style.animation = 'none';
+        el.style.opacity = '1';
+      });
+      this.row.append(el);
+    });
+    this.root.classList.remove('hidden', 'leaving');
+  }
+
+  hide(): void {
+    this.open = false;
+    this.root.classList.add('hidden');
+  }
+
+  private choose(i: number): void {
+    if (!this.open || this.picked || performance.now() < this.lockedUntil) return;
+    const c = this.cards[i];
+    if (!c) return;
+    this.picked = true;
+    const el = this.row.children[i] as HTMLElement | undefined;
+    el?.classList.add('chosen');
+    // Et lite øyeblikk så du ser hvilket kort du tok
+    window.setTimeout(() => {
+      this.hide();
+      this.onPick?.(c);
+    }, 220);
+  }
+
+  private cardHtml(c: Card, i: number): string {
+    let icon = HEAL_ICON;
+    let name = 'Litt hvile';
+    let tag = '';
+    let text = 'Får tilbake 30 liv';
+    let level = 0;
+    if (c.type === 'learn') {
+      icon = SPELL_ICONS[c.spell];
+      name = spellName(c.spell);
+      tag = 'Ny formel!';
+      text = SPELL_TEXT[c.spell];
+    } else if (c.type === 'upgrade') {
+      icon = SPELL_ICONS[c.spell];
+      name = spellName(c.spell);
+      level = c.level;
+      tag = `Nivå ${c.level}`;
+      text = upgradeText(c.spell, c.kind);
+    } else if (c.type === 'stat') {
+      icon = STAT_ICONS[c.stat];
+      name = STAT_INFO[c.stat].name;
+      level = c.level;
+      tag = `Nivå ${c.level}`;
+      text = STAT_INFO[c.stat].text;
+    }
+    // Prikker som viser hvor langt formelen eller styrken har kommet (av 15)
+    const dots =
+      level > 0
+        ? `<div class="levelup-dots">${Array.from({ length: MAX_LEVEL }, (_, k) => `<i class="${k < level - 1 ? 'on' : k === level - 1 ? 'new' : ''}"></i>`).join('')}</div>`
+        : '';
+    return `
+      <div class="levelup-key">${i + 1}</div>
+      <div class="levelup-icon">${icon}</div>
+      <div class="levelup-name">${name}</div>
+      <div class="levelup-tag">${tag}</div>
+      <div class="levelup-text">${text}</div>
+      ${dots}`;
+  }
+}

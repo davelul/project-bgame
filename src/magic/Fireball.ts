@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { FireSounds } from '../audio/FireSounds';
 import type { Particles } from '../fx/Particles';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
-import { FIRE, FIRE_EXPLOSION } from './blast';
+import { FIRE, FIRE_EXPLOSION, type Explosion } from './blast';
 import { pushBodies } from './push';
 import type { Deflector } from './shieldMath';
 
@@ -39,6 +39,8 @@ const pick = <T>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
 const SCORCH = { life: 28, max: 12 } as const;
 
 export class Fireball {
+  /** Smellet (kan gjøres større og sterkere med oppgraderinger). */
+  explosion: Explosion = { ...FIRE_EXPLOSION };
   readonly group = new THREE.Group();
   /** Kalles når kula smeller (skade på ting og på magikeren). */
   onImpact?: (point: THREE.Vector3) => void;
@@ -169,7 +171,7 @@ export class Fireball {
   }
 
   private explode(point: THREE.Vector3, normal: THREE.Vector3, onGround: boolean): void {
-    pushBodies(this.physics, point, FIRE_EXPLOSION);
+    pushBodies(this.physics, point, this.explosion);
     this.sounds.explode(point.x, point.y, point.z);
     this.onImpact?.(point);
 
@@ -294,11 +296,11 @@ export class Fireball {
       const ballMat = b.ball.material as THREE.MeshBasicMaterial;
       const ringMat = b.ring.material as THREE.MeshBasicMaterial;
       const grow = 1 - Math.pow(1 - Math.min(1, t * 2.2), 3);
-      b.ball.scale.setScalar(0.3 + grow * FIRE_EXPLOSION.radius * 0.45);
+      b.ball.scale.setScalar(0.3 + grow * this.explosion.radius * 0.45);
       ballMat.opacity = 0.8 * Math.max(0, 1 - t);
       // Fra gul-oransje til dyp rød mens den sluknes
       ballMat.color.setRGB(1, Math.max(0.12, 0.55 - t * 0.45), Math.max(0, 0.15 - t * 0.15));
-      b.ring.scale.setScalar(Math.max(0.01, FIRE_EXPLOSION.radius * (1 - Math.pow(1 - Math.min(1, t * 1.6), 3))));
+      b.ring.scale.setScalar(Math.max(0.01, this.explosion.radius * (1 - Math.pow(1 - Math.min(1, t * 1.6), 3))));
       ringMat.opacity = 0.7 * Math.max(0, 1 - t * 1.6);
       if (t >= 1) {
         this.group.remove(b.ball, b.ring);

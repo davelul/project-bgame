@@ -27,6 +27,8 @@ export interface PlayerInput {
 }
 
 export class PlayerController {
+  /** Hvor mye raskere du går og løper (oppgraderinger). */
+  speedMul = 1;
   readonly body: RAPIER.RigidBody;
   readonly collider: RAPIER.Collider;
   private readonly controller: RAPIER.KinematicCharacterController;
@@ -82,6 +84,7 @@ export class PlayerController {
       this.grounded,
       dt,
       this.grip,
+      this.speedMul,
     );
     const j = this.jump.update(this.velocity.y, this.grounded, input.jumpPressed, input.jumpHeld, dt);
     this.justJumped = j.jumped;

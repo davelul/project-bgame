@@ -19,6 +19,7 @@ export class SpellWheel {
   private readonly badgeName: HTMLSpanElement;
   private readonly badgeCool: HTMLDivElement;
   private shownSelected = -1;
+  private known: readonly boolean[] = SPELLS.map(() => true);
   open = false;
 
   constructor() {
@@ -57,6 +58,12 @@ export class SpellWheel {
     document.body.append(this.wheel, this.badge);
   }
 
+  /** Hvilke formler du kan (de andre vises grå i hjulet). */
+  setKnown(known: readonly boolean[]): void {
+    this.known = known;
+    this.slots.forEach((el, i) => el.classList.toggle('locked', !SPELLS[i]!.ready || !known[i]));
+  }
+
   setVisible(v: boolean): void {
     this.badge.classList.toggle('hidden', !v);
     if (!v) this.show(false);
@@ -76,7 +83,7 @@ export class SpellWheel {
     });
     const s = SPELLS[hovered ?? selected];
     this.centreName.textContent = s.name;
-    this.centreSub.textContent = hovered === null ? 'Dra musa mot en formel' : s.ready ? 'Slipp for å velge' : 'Kommer senere';
+    this.centreSub.textContent = hovered === null ? 'Dra musa mot en formel' : !s.ready ? 'Kommer senere' : this.known[hovered ?? selected] ? 'Slipp for å velge' : 'Lær den på et valgkort';
   }
 
   /** Merket nede på skjermen: valgt formel og nedkjøling. */

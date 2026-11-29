@@ -1,0 +1,267 @@
+/**
+ * Valgkortene når du går opp et nivå i overlevelses-modus, og hva de gjør.
+ *
+ * Et kort kan lære deg en ny trylleformel, gjøre en formel du kan bedre
+ * (en tilfeldig forbedring, som mer skade eller større område), eller
+ * gjøre magikeren selv sterkere. Hver type kort har 15 nivåer.
+ *
+ * Ingen grafikk her: bare tallene, så det kan testes.
+ */
+import type { SpellId } from '../magic/spells';
+
+/** Høyeste nivå for hver type kort. */
+export const MAX_LEVEL = 15;
+
+export type UpgradeKind =
+  | 'damage'
+  | 'area'
+  | 'count'
+  | 'cooldown'
+  | 'duration'
+  | 'recharge'
+  | 'pulse'
+  | 'range'
+  | 'shock'
+  | 'reach'
+  | 'collapse';
+
+/** Hvilke forbedringer hver formel kan få. */
+export const SPELL_UPGRADES: Record<SpellId, readonly UpgradeKind[]> = {
+  force: ['damage', 'area', 'count', 'cooldown'],
+  fire: ['damage', 'area', 'count', 'cooldown'],
+  shield: ['duration', 'recharge', 'pulse'],
+  teleport: ['range', 'cooldown', 'shock'],
+  cut: ['reach', 'cooldown'],
+  meteor: ['damage', 'area', 'cooldown'],
+  void: ['reach', 'cooldown', 'collapse'],
+};
+
+/** Hvor mange ganger en forbedring kan tas (resten er uten tak opp til nivå 15). */
+export const UPGRADE_CAP: Partial<Record<UpgradeKind, number>> = {
+  count: 4,
+  cooldown: 8,
+  recharge: 8,
+};
+
+/** Hvor mye hver forbedring gir, per gang den er tatt. */
+export const STEP = {
+  damage: 0.25,
+  area: 0.1,
+  cooldown: 0.92,
+  duration: 0.2,
+  recharge: 0.88,
+  pulse: 0.6,
+  range: 0.15,
+  /** Skade fra smellet der du lander etter teleport. */
+  shock: 30,
+  reach: 0.12,
+  collapse: 0.4,
+} as const;
+
+export type StatId = 'vitality' | 'swift' | 'magnet' | 'regen' | 'focus';
+export const STAT_LIST: readonly StatId[] = ['vitality', 'swift', 'magnet', 'regen', 'focus'];
+
+export const STAT_STEP = {
+  /** Mer liv (liv-poeng). */
+  vitality: 10,
+  /** Raskere (andel). */
+  swift: 0.05,
+  /** Større radius for exp (andel). */
+  magnet: 0.15,
+  /** Liv tilbake hele tiden (liv/s). */
+  regen: 0.3,
+  /** Kortere ventetid på alt (ganges med). */
+  focus: 0.96,
+} as const;
+
+export interface SpellProgress {
+  level: number;
+  picks: Partial<Record<UpgradeKind, number>>;
+}
+
+export interface Build {
+  spells: Partial<Record<SpellId, SpellProgress>>;
+  stats: Record<StatId, number>;
+}
+
+export function newBuild(start: readonly SpellId[]): Build {
+  const b: Build = { spells: {}, stats: { vitality: 0, swift: 0, magnet: 0, regen: 0, focus: 0 } };
+  for (const id of start) b.spells[id] = { level: 1, picks: {} };
+  return b;
+}
+
+export type Card =
+  | { type: 'learn'; spell: SpellId }
+  | { type: 'upgrade'; spell: SpellId; kind: UpgradeKind; level: number }
+  | { type: 'stat'; stat: StatId; level: number }
+  | { type: 'heal' };
+
+export function knows(b: Build, id: SpellId): boolean {
+  return !!b.spells[id];
+}
+
+/** Hvor mange ganger forbedringen er tatt for formelen. */
+export function picks(b: Build, id: SpellId, kind: UpgradeKind): number {
+  return b.spells[id]?.picks[kind] ?? 0;
+}
+
+/** Forbedringene formelen fortsatt kan få. */
+export function openKinds(b: Build, id: SpellId): UpgradeKind[] {
+  const p = b.spells[id];
+  if (!p || p.level >= MAX_LEVEL) return [];
+  return SPELL_UPGRADES[id].filter((k) => (p.picks[k] ?? 0) < (UPGRADE_CAP[k] ?? Infinity));
+}
+
+/**
+ * Trekker `n` ulike kort. Nye formler, forbedringer og styrker til
+ * magikeren blandes; ingen formel eller styrke kommer to ganger samtidig.
+ */
+export function rollCards(b: Build, all: readonly SpellId[], rng: () => number, n = 3): Card[] {
+  const pool: { w: number; make: () => Card }[] = [];
+  for (const id of all) {
+    if (!knows(b, id)) pool.push({ w: 1.2, make: () => ({ type: 'learn', spell: id }) });
+    else {
+      const kinds = openKinds(b, id);
+      if (kinds.length) {
+        pool.push({
+          w: 1,
+          make: () => ({ type: 'upgrade', spell: id, kind: kinds[Math.floor(rng() * kinds.length)]!, level: b.spells[id]!.level + 1 }),
+        });
+      }
+    }
+  }
+  for (const s of STAT_LIST) {
+    if (b.stats[s] < MAX_LEVEL) pool.push({ w: 0.7, make: () => ({ type: 'stat', stat: s, level: b.stats[s] + 1 }) });
+  }
+  const out: Card[] = [];
+  while (out.length < n && pool.length) {
+    let total = 0;
+    for (const p of pool) total += p.w;
+    let x = rng() * total;
+    let pick = pool.length - 1;
+    for (let i = 0; i < pool.length; i++) {
+      x -= pool[i]!.w;
+      if (x < 0) {
+        pick = i;
+        break;
+      }
+    }
+    out.push(pool[pick]!.make());
+    pool.splice(pick, 1);
+  }
+  if (!out.length) out.push({ type: 'heal' });
+  return out;
+}
+
+export function applyCard(b: Build, c: Card): void {
+  if (c.type === 'learn') {
+    if (!b.spells[c.spell]) b.spells[c.spell] = { level: 1, picks: {} };
+  } else if (c.type === 'upgrade') {
+    const p = b.spells[c.spell];
+    if (!p || p.level >= MAX_LEVEL) return;
+    p.level++;
+    p.picks[c.kind] = (p.picks[c.kind] ?? 0) + 1;
+  } else if (c.type === 'stat') {
+    b.stats[c.stat] = Math.min(MAX_LEVEL, b.stats[c.stat] + 1);
+  }
+}
+
+// --- Hva forbedringene gir --------------------------------------------------
+
+export function damageMul(b: Build, id: SpellId): number {
+  return 1 + STEP.damage * picks(b, id, 'damage');
+}
+
+export function areaMul(b: Build, id: SpellId): number {
+  return 1 + STEP.area * picks(b, id, 'area');
+}
+
+/** Hvor mange kuler/støt per kast. */
+export function projectiles(b: Build, id: SpellId): number {
+  return 1 + picks(b, id, 'count');
+}
+
+/** Ventetid ganges med dette (formelens egen forbedring og magikerens fokus). */
+export function cooldownMul(b: Build, id: SpellId): number {
+  return Math.pow(STEP.cooldown, picks(b, id, 'cooldown')) * Math.pow(STAT_STEP.focus, b.stats.focus);
+}
+
+export function durationMul(b: Build, id: SpellId): number {
+  return 1 + STEP.duration * picks(b, id, 'duration');
+}
+
+export function rechargeMul(b: Build, id: SpellId): number {
+  return Math.pow(STEP.recharge, picks(b, id, 'recharge')) * Math.pow(STAT_STEP.focus, b.stats.focus);
+}
+
+export function pulseMul(b: Build, id: SpellId): number {
+  return 1 + STEP.pulse * picks(b, id, 'pulse');
+}
+
+export function rangeMul(b: Build, id: SpellId): number {
+  return 1 + STEP.range * picks(b, id, 'range');
+}
+
+export function shockDamage(b: Build, id: SpellId): number {
+  return STEP.shock * picks(b, id, 'shock');
+}
+
+export function reachMul(b: Build, id: SpellId): number {
+  return 1 + STEP.reach * picks(b, id, 'reach');
+}
+
+export function collapseMul(b: Build, id: SpellId): number {
+  return 1 + STEP.collapse * picks(b, id, 'collapse');
+}
+
+export function maxHp(b: Build, base: number): number {
+  return base + STAT_STEP.vitality * b.stats.vitality;
+}
+
+export function speedMul(b: Build): number {
+  return 1 + STAT_STEP.swift * b.stats.swift;
+}
+
+export function magnetMul(b: Build): number {
+  return 1 + STAT_STEP.magnet * b.stats.magnet;
+}
+
+export function regenRate(b: Build): number {
+  return STAT_STEP.regen * b.stats.regen;
+}
+
+// --- Tekst på kortene --------------------------------------------------------
+
+const COUNT_TEXT: Partial<Record<SpellId, string>> = {
+  force: '+1 kraftstøt per kast',
+  fire: '+1 ildkule per kast',
+};
+
+const KIND_TEXT: Record<UpgradeKind, string> = {
+  damage: `+${Math.round(STEP.damage * 100)} % skade`,
+  area: `+${Math.round(STEP.area * 100)} % større smell`,
+  count: '+1 per kast',
+  cooldown: `${Math.round((1 - STEP.cooldown) * 100)} % kortere ventetid`,
+  duration: `Varer ${Math.round(STEP.duration * 100)} % lenger`,
+  recharge: `Lader seg ${Math.round((1 - STEP.recharge) * 100)} % raskere`,
+  pulse: 'Pulsen når du setter det opp gjør mer skade',
+  range: `+${Math.round(STEP.range * 100)} % lengre hopp`,
+  shock: 'Et smell der du lander skader monstrene rundt deg',
+  reach: `+${Math.round(STEP.reach * 100)} % lengre rekkevidde`,
+  collapse: `Kollapsen smeller ${Math.round(STEP.collapse * 100)} % kraftigere`,
+};
+
+export function upgradeText(id: SpellId, kind: UpgradeKind): string {
+  if (kind === 'count') return COUNT_TEXT[id] ?? KIND_TEXT.count;
+  if (kind === 'reach' && id === 'void') return `Drar i monstre ${Math.round(STEP.reach * 100)} % lenger unna`;
+  if (kind === 'reach' && id === 'cut') return `Kuttet når ${Math.round(STEP.reach * 100)} % lenger`;
+  return KIND_TEXT[kind];
+}
+
+export const STAT_INFO: Record<StatId, { name: string; text: string }> = {
+  vitality: { name: 'Livskraft', text: `+${STAT_STEP.vitality} maks liv` },
+  swift: { name: 'Lette føtter', text: `+${Math.round(STAT_STEP.swift * 100)} % fart` },
+  magnet: { name: 'Magnet', text: `Exp-kulene kommer fra ${Math.round(STAT_STEP.magnet * 100)} % lenger unna` },
+  regen: { name: 'Helbredelse', text: `+${STAT_STEP.regen} liv i sekundet, hele tiden` },
+  focus: { name: 'Fokus', text: `${Math.round((1 - STAT_STEP.focus) * 100)} % kortere ventetid på alle formler` },
+};

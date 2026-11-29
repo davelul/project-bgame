@@ -299,9 +299,9 @@ export class Swarm {
   }
 
   /** Det svarte hullet drar dem inn og spiser dem. */
-  pull(centre: THREE.Vector3, scale: number, dt: number): void {
+  pull(centre: THREE.Vector3, scale: number, dt: number, reach: number = VOID.reach): void {
     const near: number[] = [];
-    this.hash.query(centre.x, centre.z, VOID.reach, (i) => {
+    this.hash.query(centre.x, centre.z, reach, (i) => {
       if (this.slot[i]! >= 0) near.push(i);
     });
     for (const i of near) {
@@ -313,7 +313,7 @@ export class Swarm {
         this.kill(i);
         continue;
       }
-      const a = pullAccel(d, scale);
+      const a = pullAccel((d * VOID.reach) / reach, scale);
       if (a <= 0) continue;
       const k = (a * dt) / Math.max(d, 1e-4);
       this.vx[i]! += dx * k;

@@ -79,6 +79,9 @@ export class Shield {
   active = false;
   /** Sekunder igjen før skjoldet forsvinner av seg selv. */
   energy = 0;
+  /** Oppgraderinger: hvor lenge det varer, og hvor vondt pulsen gjør (ganges med). */
+  durationMul = 1;
+  pulseMul = 1;
   readonly center = new THREE.Vector3();
   private readonly prevCenter = new THREE.Vector3();
   private readonly renderCenter = new THREE.Vector3();
@@ -136,14 +139,14 @@ export class Shield {
 
   /** Andel igjen (0–1) mens skjoldet står. */
   get level(): number {
-    return this.active ? this.energy / SHIELD.duration : 0;
+    return this.active ? this.energy / (SHIELD.duration * this.durationMul) : 0;
   }
 
   /** Setter opp skjoldet rundt føttene `feet`. */
   raise(feet: THREE.Vector3): void {
     if (this.active) return;
     this.active = true;
-    this.energy = SHIELD.duration;
+    this.energy = SHIELD.duration * this.durationMul;
     this.grow = 0;
     this.center.set(feet.x, feet.y + SHIELD.centerY, feet.z);
     this.prevCenter.copy(this.center);
@@ -151,7 +154,7 @@ export class Shield {
     this.mesh.visible = true;
     this.sounds.raise();
     // Liten trykkbølge som skyver løse ting unna
-    pushBodies(this.physics, this.center, { ...FORCE_EXPLOSION, ...SHIELD_PULSE });
+    pushBodies(this.physics, this.center, { ...FORCE_EXPLOSION, ...SHIELD_PULSE, damage: SHIELD_PULSE.damage * this.pulseMul });
     for (let i = 0; i < 40; i++) {
       const v = this.tmp.set(Math.random() - 0.5, Math.random() - 0.2, Math.random() - 0.5).normalize();
       this.sparks.spawn({
@@ -312,7 +315,7 @@ export class Shield {
     u.uTime.value = this.time;
     u.uCenter.value.copy(this.renderCenter);
     // Flimrer når det er lite igjen
-    const low = this.active ? this.energy / SHIELD.duration : 0;
+    const low = this.active ? this.energy / (SHIELD.duration * this.durationMul) : 0;
     const flicker = this.active && low < 0.25 ? 0.55 + 0.45 * Math.abs(Math.sin(this.time * (14 - low * 30))) : 1;
     u.uFade.value = Math.min(1, g * 1.4) * flicker;
     camera.getWorldPosition(this.tmp);

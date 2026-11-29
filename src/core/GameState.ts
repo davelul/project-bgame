@@ -2,11 +2,13 @@
  * Hvilken tilstand spillet er i. Bare lovlige overganger tillates, så vi
  * ikke havner i rare kombinasjoner (f.eks. pause mens hovedmenyen vises).
  */
-export type GameState = 'menu' | 'playing' | 'paused';
+/** `choosing` = valgkortene er fremme etter et nytt nivå (spillet står stille). */
+export type GameState = 'menu' | 'playing' | 'paused' | 'choosing';
 
 const ALLOWED: Record<GameState, GameState[]> = {
   menu: ['playing'],
-  playing: ['paused'],
+  playing: ['paused', 'choosing'],
+  choosing: ['playing'],
   paused: ['playing', 'menu'],
 };
 

@@ -39,8 +39,8 @@ export interface Vec2 {
  * kontroll. `grip` under 1 gjør bakken glatt (våt etter regn): du bruker
  * lengre tid på å komme i gang, svinge og stoppe.
  */
-export function horizontalVelocity(vel: Vec2, wish: Vec2, sprint: boolean, grounded: boolean, dt: number, grip = 1): Vec2 {
-  const speed = sprint ? MOVE.sprintSpeed : MOVE.walkSpeed;
+export function horizontalVelocity(vel: Vec2, wish: Vec2, sprint: boolean, grounded: boolean, dt: number, grip = 1, speedMul = 1): Vec2 {
+  const speed = (sprint ? MOVE.sprintSpeed : MOVE.walkSpeed) * speedMul;
   const target = { x: wish.x * speed, z: wish.z * speed };
   const moving = wish.x !== 0 || wish.z !== 0;
   // Å stoppe på glatt bakke er verst: du sklir

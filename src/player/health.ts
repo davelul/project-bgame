@@ -16,7 +16,9 @@ export const HEALTH = {
 
 export class Health {
   hp: number = HEALTH.max;
-  readonly max: number = HEALTH.max;
+  max: number = HEALTH.max;
+  /** Liv tilbake hele tiden, også rett etter skade (liv/s). */
+  bonusRegen = 0;
   /** Sekunder siden sist skade. */
   sinceHurt = Infinity;
   /** Usårbar så lenge denne er > 0 (s). */
@@ -49,6 +51,7 @@ export class Health {
     if (this.dead) return;
     this.sinceHurt += dt;
     if (this.sinceHurt >= HEALTH.regenDelay) this.heal(HEALTH.regenRate * dt);
+    else if (this.bonusRegen > 0) this.heal(this.bonusRegen * dt);
   }
 
   /** Full helse igjen (når du våkner ved startpunktet). */

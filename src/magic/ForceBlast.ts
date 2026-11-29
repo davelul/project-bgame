@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { MagicSounds } from '../audio/MagicSounds';
 import type { Particles } from '../fx/Particles';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
-import { BLAST, Cooldown, FORCE_EXPLOSION } from './blast';
+import { BLAST, Cooldown, FORCE_EXPLOSION, type Explosion } from './blast';
 import { pushBodies } from './push';
 import type { Deflector } from './shieldMath';
 
@@ -33,6 +33,8 @@ const DUST_COLOR = new THREE.Color('#b9a58a');
 export class ForceBlast {
   readonly group = new THREE.Group();
   readonly cooldown = new Cooldown(BLAST.cooldown);
+  /** Smellet (kan gjøres større og sterkere med oppgraderinger). */
+  explosion: Explosion = { ...FORCE_EXPLOSION };
   /** Kalles når kraftstøtet smeller (for f.eks. knusing senere). */
   onImpact?: (point: THREE.Vector3) => void;
   private projectiles: Projectile[] = [];
@@ -63,9 +65,9 @@ export class ForceBlast {
     this.group.add(this.flashLight, this.orbLight);
   }
 
-  /** Skyter fra `from` mot `to`. Returnerer false hvis den ikke er klar. */
-  fire(from: THREE.Vector3, to: THREE.Vector3): boolean {
-    if (!this.cooldown.trigger()) return false;
+  /** Skyter fra `from` mot `to`. Returnerer false hvis den ikke er klar. `free` = ikke sjekk ventetiden (styres utenfra). */
+  fire(from: THREE.Vector3, to: THREE.Vector3, free = false): boolean {
+    if (!free && !this.cooldown.trigger()) return false;
     const dir = to.clone().sub(from);
     if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
     dir.normalize();
@@ -135,7 +137,7 @@ export class ForceBlast {
   }
 
   private explode(point: THREE.Vector3, normal: THREE.Vector3): void {
-    pushBodies(this.physics, point, FORCE_EXPLOSION);
+    pushBodies(this.physics, point, this.explosion);
 
     this.sounds.impact(point.x, point.y, point.z);
     this.onImpact?.(point);
@@ -212,7 +214,7 @@ export class ForceBlast {
       const t = w.age / 0.4;
       const ringMat = w.ring.material as THREE.MeshBasicMaterial;
       const flashMat = w.flash.material as THREE.MeshBasicMaterial;
-      const r = BLAST.radius * (1 - Math.pow(1 - Math.min(1, t), 3));
+      const r = this.explosion.radius * (1 - Math.pow(1 - Math.min(1, t), 3));
       w.ring.scale.setScalar(Math.max(0.01, r));
       ringMat.opacity = 0.9 * (1 - t);
       w.flash.scale.setScalar(0.3 + Math.min(1, t * 3) * 0.9);
