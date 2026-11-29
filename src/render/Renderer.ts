@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { pixelRatioFor, type QualityPreset } from '../core/settings';
 
 /** Oppretter renderer, scene, kamera og lys. */
 export class Renderer {
@@ -44,6 +45,30 @@ export class Renderer {
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
     });
+  }
+
+  /** Bytter grafikkvalitet mens spillet kjører. */
+  applyQuality(q: QualityPreset): void {
+    this.renderer.setPixelRatio(pixelRatioFor(q, window.devicePixelRatio || 1));
+    const sm = this.renderer.shadowMap;
+    const type = q.softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    const changed = sm.enabled !== q.shadows || sm.type !== type;
+    sm.enabled = q.shadows;
+    sm.type = type;
+    this.sun.castShadow = q.shadows;
+    if (this.sun.shadow.mapSize.x !== q.shadowMapSize) {
+      this.sun.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    // Materialene må bygges på nytt når skyggene slås av eller på
+    if (changed) {
+      this.scene.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+        if (!m) return;
+        for (const mat of Array.isArray(m) ? m : [m]) mat.needsUpdate = true;
+      });
+    }
   }
 
   render(): void {

@@ -1,5 +1,6 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import type { QualityPreset } from '../core/settings';
 import { Grass } from './Grass';
 import { MagicMotes } from './MagicMotes';
 import { Pond } from './Pond';
@@ -32,6 +33,11 @@ export class Forest {
     this.terrain.createCollider(world, R);
     this.trees.createColliders(world, R, this.terrain);
     this.rocks.createColliders(world, R);
+  }
+
+  setQuality(q: QualityPreset): void {
+    this.grass.setDensity(q.grassDensity);
+    this.motes.setDensity(q.moteDensity);
   }
 
   update(time: number): void {
