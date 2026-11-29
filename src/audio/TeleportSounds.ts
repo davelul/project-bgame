@@ -87,6 +87,23 @@ export class TeleportSounds {
     [523.3, 659.3, 784, 1046.5].forEach((f, i) => ping(ctx, p, t + 0.15 + i * 0.07, 'sine', f, f, 0.04, 0.8));
   }
 
+  /** Området kuttes løs: et skarpt, glassaktig «sjing» langs kanten. `amount` 0–1 (hvor mye som ble kuttet). */
+  slice(x: number, y: number, z: number, amount: number): void {
+    const ctx = this.audio.ctx;
+    if (!ctx || !this.audio.ready) return;
+    const p = this.audio.panner(x, y, z, 8, 120);
+    p.connect(this.audio.bus('sfx'));
+    const t = ctx.currentTime + 0.005;
+    const k = 0.5 + 0.5 * Math.max(0, Math.min(1, amount));
+    // Skarpt sveip, som en kniv gjennom luft
+    noiseBurst(this.audio, p, t, 'highpass', 7000, 2500, 0.9, 0.002, 0.22, 0.32 * k, 'white');
+    noiseBurst(this.audio, p, t + 0.02, 'bandpass', 3800, 1400, 3, 0.004, 0.3, 0.2 * k, 'white');
+    // Klar, ringende tone som synker litt, og et lite knekk
+    ping(ctx, p, t, 'sine', 2637, 2093, 0.07 * k, 0.6);
+    ping(ctx, p, t + 0.01, 'triangle', 1318.5, 1174.7, 0.05 * k, 0.45);
+    ping(ctx, p, t, 'sine', 180, 70, 0.22 * k, 0.18);
+  }
+
   /** Noe suges opp i portalen: sus som stiger. */
   suck(x: number, y: number, z: number): void {
     const ctx = this.audio.ctx;

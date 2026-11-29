@@ -145,11 +145,72 @@ export class Trees {
     this.group.name = 'trees';
   }
 
+  /** Collideren til hvert tre (samme rekkefølge som `trees` og meshene). */
+  readonly colliders: (RAPIER.Collider | null)[] = [];
+  /** Delene et kuttet tre består av nå (i verden), til neste kutt. */
+  readonly parts: (THREE.BufferGeometry[] | undefined)[] = [];
+  /** Hvor bakken er for hvert tre (m), så vi vet hva som står fast etter et kutt. */
+  readonly groundY: number[] = [];
+
   createColliders(world: RAPIER.World, R: typeof RAPIER, terrain: Terrain): void {
     for (const t of this.trees) {
       const half = t.height * 0.35;
-      const y = terrain.heightAt(t.x, t.z) + half;
-      world.createCollider(R.ColliderDesc.cylinder(half, t.trunkRadius * 0.85).setTranslation(t.x, y, t.z));
+      const ground = terrain.heightAt(t.x, t.z);
+      this.groundY.push(ground);
+      this.colliders.push(world.createCollider(R.ColliderDesc.cylinder(half, t.trunkRadius * 0.85).setTranslation(t.x, ground + half, t.z)));
     }
+  }
+
+  /** Treet med denne collideren, eller -1. */
+  indexOf(handle: number): number {
+    return this.colliders.findIndex((c) => c?.handle === handle);
+  }
+
+  /**
+   * Et tre er kuttet: det som står igjen i bakken (i verdens-koordinater)
+   * blir treet nå, med en kollider som følger formen nøyaktig. Tomt = borte.
+   */
+  setRemains(i: number, parts: THREE.BufferGeometry[], world: RAPIER.World, R: typeof RAPIER): void {
+    this.parts[i] = parts;
+    const remains = parts.length ? mergeGeometries(parts) : null;
+    const mesh = this.group.children[i] as THREE.Mesh;
+    const old = this.colliders[i];
+    if (old) world.removeCollider(old, false);
+    this.colliders[i] = null;
+    const info = this.trees[i];
+    if (!remains) {
+      // Tom form, så siktet og kuttingen ikke treffer et usynlig tre
+      mesh.geometry.dispose();
+      mesh.geometry = new THREE.BufferGeometry();
+      mesh.visible = false;
+      info.height = 0;
+      return;
+    }
+    // Kollider for stammen og røttene (det som går ned i bakken), nøyaktig etter
+    // formen. Kronen har ingen kollider, akkurat som før treet ble kuttet.
+    const ground = this.groundY[i] ?? mesh.position.y;
+    const trunk = parts.filter((p) => {
+      p.computeBoundingBox();
+      return p.boundingBox!.min.y < ground + 0.6;
+    });
+    const solid = trunk.length ? mergeGeometries(trunk) : null;
+    if (solid) {
+      const points = solid.getAttribute('position').array as Float32Array;
+      const idx = new Uint32Array(points.length / 3);
+      for (let k = 0; k < idx.length; k++) idx[k] = k;
+      const desc = R.ColliderDesc.trimesh(new Float32Array(points), idx);
+      if (desc) this.colliders[i] = world.createCollider(desc);
+      solid.dispose();
+    }
+    // Tilbake til treets eget koordinatsystem
+    mesh.updateMatrixWorld();
+    const local = remains.clone().applyMatrix4(mesh.matrixWorld.clone().invert());
+    local.computeVertexNormals();
+    remains.dispose();
+    mesh.geometry.dispose();
+    mesh.geometry = local;
+    local.computeBoundingBox();
+    const top = local.boundingBox!.max.y + mesh.position.y;
+    info.height = Math.max(0, top - (this.groundY[i] ?? mesh.position.y));
   }
 }

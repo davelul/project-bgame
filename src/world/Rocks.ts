@@ -73,12 +73,38 @@ export class Rocks {
   /** Colliderne til steinene, så vi kan vite når spilleren står på stein. */
   readonly colliderHandles = new Set<number>();
 
+  /** Collideren til hver stein (samme rekkefølge som meshene i `group`). */
+  readonly colliders: (RAPIER.Collider | null)[] = [];
+
   createColliders(world: RAPIER.World, R: typeof RAPIER): void {
     for (const b of this.bodies) {
       const desc = R.ColliderDesc.convexHull(b.points);
-      if (!desc) continue;
+      if (!desc) {
+        this.colliders.push(null);
+        continue;
+      }
       desc.setTranslation(b.x, b.y, b.z).setRotation(b.rot);
-      this.colliderHandles.add(world.createCollider(desc).handle);
+      const c = world.createCollider(desc);
+      this.colliders.push(c);
+      this.colliderHandles.add(c.handle);
+    }
+  }
+
+  /** Steinen med denne collideren (indeks i `group.children`), eller -1. */
+  indexOf(handle: number): number {
+    return this.colliders.findIndex((c) => c?.handle === handle);
+  }
+
+  /** Fjerner en stein (når den er kuttet i biter). */
+  remove(i: number, world: RAPIER.World): void {
+    const mesh = this.group.children[i];
+    if (!mesh || !mesh.visible) return;
+    mesh.visible = false;
+    const c = this.colliders[i];
+    if (c) {
+      this.colliderHandles.delete(c.handle);
+      world.removeCollider(c, false);
+      this.colliders[i] = null;
     }
   }
 }
