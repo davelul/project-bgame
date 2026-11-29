@@ -4,6 +4,8 @@
  */
 
 /** Rask, seedet tilfeldighetsgenerator (mulberry32). Gir tall i [0, 1). */
+export type Rng = () => number;
+
 export function createRng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {

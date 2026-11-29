@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { EventBus, type GameEvents } from './core/EventBus';
 import { FixedStepLoop } from './core/FixedStepLoop';
+import { Ambience } from './audio/Ambience';
+import { AudioEngine } from './audio/AudioEngine';
+import { UiSounds } from './audio/UiSounds';
 import { GameStateMachine } from './core/GameState';
 import { Input } from './core/Input';
 import { DEFAULT_BINDINGS, sanitizeBindings, type Bindings } from './core/keybinds';
@@ -55,6 +58,10 @@ async function main(): Promise<void> {
   const state = new GameStateMachine('menu');
   let menuBlend = 1; // 1 = menykamera, 0 = vanlig kamera
 
+  const audio = new AudioEngine();
+  const ambience = new Ambience(audio);
+  const ui = new UiSounds(audio);
+
   let settings = sanitizeSettings(load<Settings>('settings', DEFAULT_SETTINGS));
   function applySettings(s: Settings): void {
     rig.sensitivity = CameraRig.BASE_SENSITIVITY * s.sensitivity;
@@ -64,7 +71,7 @@ async function main(): Promise<void> {
     gfx.applyQuality(q);
     forest.setQuality(q);
     fps.setVisible(s.showFps && state.state !== 'menu');
-    // Lyd (soundOn, volume) tas i bruk i milepæl 3
+    audio.setVolume(s.volume, s.soundOn);
   }
 
   const bindings = sanitizeBindings(load<Bindings>('keybinds', DEFAULT_BINDINGS));
@@ -93,6 +100,7 @@ async function main(): Promise<void> {
     onBindingsChange: (b) => {
       input.setBindings(b);
       save('keybinds', b);
+      ui.play('bind');
     },
     onSettingsChange: (s) => {
       settings = s;
@@ -101,7 +109,9 @@ async function main(): Promise<void> {
     },
   });
 
-  state.onChange((to) => {
+  state.onChange((to, from) => {
+    if (to === 'playing') ui.play(from === 'menu' ? 'start' : 'resume');
+    if (to === 'paused') ui.play('pause');
     menus.showMain(to === 'menu');
     menus.showPause(to === 'paused');
     fps.setVisible(settings.showFps && to !== 'menu');
@@ -212,6 +222,9 @@ async function main(): Promise<void> {
       wizard.update(feet, playing ? player.velocity : still, player.grounded || inMenu, visibility, frameDt);
       viewmodel.update(frameDt, player.speed, player.grounded, m.dx, m.dy, visibility < 0.35);
       forest.update(time);
+      ambience.update(frameDt);
+      forest.grass.uniforms.uWind.value = 0.75 + ambience.gust * 0.6;
+      audio.updateListener(gfx.camera);
       gfx.render();
       fps.update(frameDt);
     },
@@ -222,7 +235,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, ready: true };
 }
 
 main().catch((err) => {
