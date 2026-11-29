@@ -318,12 +318,15 @@ function averageColour(g: THREE.BufferGeometry): THREE.Color {
 function paintCut(g: THREE.BufferGeometry, colour: THREE.Color, points: THREE.Vector3[]): void {
   const c = g.getAttribute('color');
   const p = g.getAttribute('position');
+  let first = true;
   for (let i = 0; i < c.count; i += 3) {
     if (c.getX(i) > -0.5) continue;
     // Litt variasjon per trekant, som resten av lavpoly-stilen
     const j = 0.94 + Math.random() * 0.1;
     for (let k = 0; k < 3; k++) c.setXYZ(i + k, colour.r * j, colour.g * j, colour.b * j);
-    if (points.length < 400 && Math.random() < 0.5) {
+    // Første punkt på hver kuttflate alltid, så resten tilfeldig
+    if (points.length < 400 && (first || Math.random() < 0.5)) {
+      first = false;
       points.push(new THREE.Vector3(
         (p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3,
         (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3,
