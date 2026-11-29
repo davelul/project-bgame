@@ -5,6 +5,7 @@ import { createRng, pick, range } from '../core/random';
 import { isInBuilding, isOpenGround, WORLD } from './layout';
 import type { Terrain } from './Terrain';
 import { isInPond } from './terrainHeight';
+import { SectorBatch } from './SectorBatch';
 
 /**
  * Høye, magiske lavpoly-trær. Hvert tre er én sammenslått geometri med
@@ -108,6 +109,8 @@ function buildTree(rng: () => number, height: number, trunkRadius: number, magic
 export class Trees {
   readonly group = new THREE.Group();
   readonly trees: TreeInfo[] = [];
+  /** Urørte trær tegnes samlet, rute for rute (se SectorBatch). */
+  readonly batch: SectorBatch;
 
   constructor(terrain: Terrain) {
     const rng = createRng(WORLD.seed + 1);
@@ -167,6 +170,8 @@ export class Trees {
     place(70, WORLD.outerForest.min, WORLD.outerForest.max, false);
     place(270, WORLD.deepForest.min, WORLD.deepForest.max, false, true);
     this.group.name = 'trees';
+    // Et tre som er kuttet eller borte tegnes for seg selv
+    this.batch = new SectorBatch(this.group.children as THREE.Mesh[], material, 32, (i) => this.trees[i]!.height > 0 && !this.parts[i]);
   }
 
   /**
@@ -179,6 +184,7 @@ export class Trees {
       if (t.height <= 0) return;
       mesh.visible = Math.hypot(t.x - x, t.z - z) < far + t.height * 0.3;
     });
+    this.batch.cull(x, z, far);
   }
 
   /** Collideren til hvert tre (samme rekkefølge som `trees` og meshene). */

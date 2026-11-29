@@ -70,6 +70,7 @@ import { Water, type FloatInfo } from './world/water/Water';
 import { wadeFactor } from './world/water/waterMath';
 import { BROOK, nearestOnLine, WORLD } from './world/layout';
 import { brookBed } from './world/terrainHeight';
+import { FallingLeaves } from './world/FallingLeaves';
 import { Monsters } from './enemies/Monsters';
 import type { MonsterWorld } from './enemies/Monster';
 import { SlimeSounds } from './audio/SlimeSounds';
@@ -99,6 +100,9 @@ async function main(): Promise<void> {
   const player = new PlayerController(physics.world, R, spawn);
   const props = new Props(physics, forest.terrain);
   gfx.scene.add(props.group);
+  // Blader som daler ned inne i skogen
+  const leaves = new FallingLeaves();
+  gfx.scene.add(leaves.points);
   const sparks = new Particles(1500, true);
   const dust = new Particles(1400, false);
   gfx.scene.add(sparks.points, dust.points);
@@ -172,6 +176,7 @@ async function main(): Promise<void> {
     const q = QUALITY_PRESETS[s.quality];
     gfx.applyQuality(q);
     forest.setQuality(q);
+    leaves.setDensity(q.moteDensity);
     fps.setVisible(s.showFps && state.state !== 'menu');
     audio.setVolume(s.volume, s.soundOn);
     weather.clock.choose(s.weather);
@@ -463,6 +468,9 @@ async function main(): Promise<void> {
   // Hus og hytter: bygget av deler som kan knuses, med dører, lys og ild i peisen
   const buildings = new Buildings(props, forest.terrain, fireFlames);
   gfx.scene.add(buildings.group);
+  // Vegger, tak og gjerder som står fast tegnes samlet
+  props.batchFixed();
+  gfx.scene.add(props.batched);
   buildings.useKey = () => keyLabel(bindings.interact[0] || bindings.interact[1] || 'KeyF');
   // Møblene kan dunke litt i hverandre når de legger seg til rette: ingen skade da
   for (const b of buildings.list) for (const p of b.parts.values()) if (p.body.isDynamic()) destruction.protect(p.body, 3);
@@ -914,6 +922,8 @@ async function main(): Promise<void> {
       wizard.update(feet, playing ? player.velocity : still, player.grounded || inMenu, visibility, frameDt);
       viewmodel.update(frameDt, player.speed, player.grounded, m.dx, m.dy, visibility < 0.35);
       forest.update(time);
+      leaves.update(time, frameDt, gfx.camera.position, weather.wind, weather.strength);
+      props.syncBatches();
       // Den store skogen: skyggene følger deg, og trær langt inne i tåka tegnes ikke
       gfx.followShadow(feet.x, feet.y, feet.z);
       cullT -= frameDt;
@@ -1007,7 +1017,10 @@ async function main(): Promise<void> {
       o.visible = true;
     }
   });
-  gfx.renderer.compile(gfx.scene, gfx.camera);
+  // Lar nettleseren bygge flere materialer samtidig (der den kan), og tegner
+  // ett bilde bak lasteskjermen så også skyggene er klare før du ser noe
+  await gfx.renderer.compileAsync(gfx.scene, gfx.camera);
+  gfx.render();
   for (const o of hidden) o.visible = false;
   chunks.warmup(false);
   monsters.clear();

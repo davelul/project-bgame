@@ -4,10 +4,13 @@ import { createRng, range } from '../core/random';
 import { BROOK, isInBuilding, isOpenGround, WORLD } from './layout';
 import type { Terrain } from './Terrain';
 import { isInPond } from './terrainHeight';
+import { SectorBatch } from './SectorBatch';
 
 /** Steiner i lysningen og ved dammen, med mose på toppen av noen. */
 export class Rocks {
   readonly group = new THREE.Group();
+  /** Steinene tegnes samlet, rute for rute. En kuttet stein er skjult og tas ut. */
+  readonly batch: SectorBatch;
   private bodies: { x: number; y: number; z: number; points: Float32Array; rot: THREE.Quaternion }[] = [];
 
   constructor(terrain: Terrain) {
@@ -96,6 +99,7 @@ export class Rocks {
       add(x, z, range(rng, 0.3, 0.7), rng() < 0.5);
     }
     this.group.name = 'rocks';
+    this.batch = new SectorBatch(this.group.children as THREE.Mesh[], material, 64, (i) => this.group.children[i]!.visible);
   }
 
   /** Colliderne til steinene, så vi kan vite når spilleren står på stein. */

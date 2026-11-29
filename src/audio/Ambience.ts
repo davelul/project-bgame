@@ -1,9 +1,12 @@
 /**
  * Stemningslyder i skogen: vind i trærne, fugler som synger fra trærne
  * rundt lysningen og vann som sildrer i dammen. Fuglene og dammen har en
- * fast plass i verden, så du hører hvor de er når du snur deg.
+ * fast plass i verden, så du hører hvor de er når du snur deg. Ruinen
+ * summer svakt av magi, en hakkespett tromme inne i den dype skogen, og
+ * oppe i åsene blåser det mer enn nede mellom trærne.
  */
 import { createRng, pick, range } from '../core/random';
+import { noiseBurst, ping } from './noise';
 import { BROOK, WORLD } from '../world/layout';
 
 const POND = WORLD.pond;
@@ -36,7 +39,13 @@ export class Ambience {
   private readonly listener = { x: 0, z: 0 };
   private rainGain?: GainNode;
   private rainHigh?: GainNode;
-  /** Været: hvor mye det blåser (værets vind, 0–1), regner og er tåke. */
+  private ruinPanner?: PannerNode;
+  private ruinChimeWait = 4;
+  private woodpeckerWait = 12;
+  private woodpecker?: PannerNode;
+  /** Hvor åpent det er rundt deg (0 inne i skogen, 1 oppe i åsene). */
+  private open = 0;
+  /** Værets vind: hvor mye det blåser (værets vind, 0–1), regner og er tåke. */
   private weather = { wind: 0.2, rain: 0, fog: 0 };
 
   constructor(private readonly audio: AudioEngine) {
@@ -148,6 +157,35 @@ export class Ambience {
       lfo.start();
     }
 
+    // --- Ruinen: en lav, myk summing fra runene, som pulserer i takt med glødet
+    const g = WORLD.ruinGlade;
+    this.ruinPanner = a.panner(g.x, 3, g.z, 5, 55);
+    this.ruinPanner.connect(fadeIn);
+    const hum = ctx.createGain();
+    hum.gain.value = 0.035;
+    const pulse = ctx.createOscillator();
+    pulse.frequency.value = 1.3 / (Math.PI * 2); // samme som runene i Ruin.update
+    const pulseDepth = ctx.createGain();
+    pulseDepth.gain.value = 0.014;
+    pulse.connect(pulseDepth).connect(hum.gain);
+    const humFilter = ctx.createBiquadFilter();
+    humFilter.type = 'lowpass';
+    humFilter.frequency.value = 700;
+    for (const [f, type, level] of [[110, 'sine', 1], [110.6, 'sine', 0.8], [165, 'triangle', 0.35], [330.4, 'sine', 0.18]] as const) {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.value = f;
+      const lg = ctx.createGain();
+      lg.gain.value = level;
+      o.connect(lg).connect(humFilter);
+      o.start();
+    }
+    humFilter.connect(hum).connect(this.ruinPanner);
+    pulse.start();
+
+    this.woodpecker = a.panner(0, 8, 0, 6, 90);
+    this.woodpecker.connect(fadeIn);
+
     // --- Fugler: seks faste fugler i trærne rundt lysningen
     for (let i = 0; i < 6; i++) {
       const ang = (i / 6) * Math.PI * 2 + range(this.rng, -0.3, 0.3);
@@ -171,6 +209,11 @@ export class Ambience {
   setListener(x: number, z: number): void {
     this.listener.x = x;
     this.listener.z = z;
+    const d = Math.hypot(x - WORLD.clearing.x, z - WORLD.clearing.z);
+    // Åpent i lysningen, lunt mellom trærne, og mest vind oppe i åsene
+    const hills = Math.min(1, Math.max(0, (d - WORLD.rimStart + 8) / 30));
+    const clearing = Math.min(1, Math.max(0, (WORLD.clearing.radius + 8 - d) / 12));
+    this.open = Math.max(hills, clearing * 0.45);
   }
 
   /** Nærmeste sted i bekken, så sildringen høres derfra. */
@@ -197,12 +240,12 @@ export class Ambience {
     const g = this.gust;
     const w = this.weather;
     // Vindlyden følger værets vind: svak i sol, kraftig brus i vindvær
-    const windy = 0.55 + w.wind * 2.2;
+    const windy = (0.55 + w.wind * 2.2) * (0.8 + this.open * 0.55);
     const gw = Math.min(1, g * (0.7 + w.wind * 0.6));
 
     if (this.windLow && this.windHigh) {
       this.windLow.gain.gain.setTargetAtTime((0.07 + gw * 0.22) * windy, t, 0.3);
-      this.windLow.filter.frequency.setTargetAtTime(280 + gw * 700 + w.wind * 250, t, 0.3);
+      this.windLow.filter.frequency.setTargetAtTime(280 + gw * 700 + w.wind * 250 + this.open * 220, t, 0.3);
       this.windHigh.gain.setTargetAtTime((0.008 + gw * gw * 0.06) * windy, t, 0.3);
     }
     if (this.rainGain && this.rainHigh) {
@@ -228,6 +271,22 @@ export class Ambience {
       this.playPhrase(notes, b.panner, b.species === 'dove' ? 0.5 : 0.32);
       // Noen ganger svarer den på seg selv litt senere
       b.wait = phraseLength(notes) + (this.rng() < 0.35 ? range(this.rng, 0.4, 1.2) : range(this.rng, 5, 16));
+    }
+
+    // Klokkeklang fra runene når du er nær ruinen
+    this.ruinChimeWait -= dt;
+    if (this.ruinChimeWait <= 0 && this.ruinPanner) {
+      const g = WORLD.ruinGlade;
+      if (Math.hypot(g.x - this.listener.x, g.z - this.listener.z) < 45) this.chime(this.ruinPanner);
+      this.ruinChimeWait = range(this.rng, 3, 9);
+    }
+
+    // En hakkespett inne i den dype skogen (ikke i regn)
+    this.woodpeckerWait -= dt * (1 - w.rain);
+    if (this.woodpeckerWait <= 0 && this.woodpecker) {
+      const d = Math.hypot(this.listener.x - WORLD.clearing.x, this.listener.z - WORLD.clearing.z);
+      if (d > WORLD.deepForest.min - 20 && d < WORLD.rimStart + 10) this.peck(this.woodpecker);
+      this.woodpeckerWait = range(this.rng, 14, 40);
     }
 
     // Små klukk i bekken
@@ -262,6 +321,40 @@ export class Ambience {
       osc.connect(g).connect(dest);
       osc.start(t0);
       osc.stop(t1 + 0.1);
+    }
+  }
+
+  /** Tre-fire klare toner fra runene, som klinger lenge. */
+  private chime(dest: AudioNode): void {
+    const ctx = this.audio.ctx!;
+    const scale = [880, 987.8, 1174.7, 1318.5, 1568, 1760];
+    const n = 2 + Math.floor(this.rng() * 3);
+    let t = ctx.currentTime + 0.05;
+    for (let i = 0; i < n; i++) {
+      const f = pick(this.rng, scale);
+      ping(ctx, dest, t, 'sine', f, f, 0.035, range(this.rng, 1.6, 2.6));
+      ping(ctx, dest, t, 'sine', f * 2.01, f * 2.01, 0.01, 0.9);
+      t += range(this.rng, 0.18, 0.45);
+    }
+  }
+
+  /** En hakkespett tromme på et tre et stykke unna: raske, tørre slag som blir litt raskere. */
+  private peck(panner: PannerNode): void {
+    const ctx = this.audio.ctx!;
+    const a = this.rng() * Math.PI * 2;
+    const dist = range(this.rng, 18, 38);
+    panner.positionX.value = this.listener.x + Math.cos(a) * dist;
+    panner.positionZ.value = this.listener.z + Math.sin(a) * dist;
+    const knocks = 10 + Math.floor(this.rng() * 8);
+    const f = range(this.rng, 900, 1300);
+    let t = ctx.currentTime + 0.05;
+    let gap = 0.065;
+    for (let i = 0; i < knocks; i++) {
+      const fade = 1 - (i / knocks) * 0.5;
+      noiseBurst(this.audio, panner, t, 'bandpass', f * 1.6, 0, 3, 0.001, 0.025, 0.22 * fade, 'white');
+      ping(ctx, panner, t, 'triangle', f, f * 0.8, 0.1 * fade, 0.035);
+      t += gap;
+      gap *= 0.985;
     }
   }
 
