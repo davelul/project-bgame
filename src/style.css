@@ -964,3 +964,169 @@ html, body {
     transform: translate(-50%, -70%) scale(1);
   }
 }
+
+/* --- Valgkort ved nytt nivå --------------------------------------------- */
+.levelup {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px;
+  background: radial-gradient(ellipse at center, rgba(20, 16, 44, 0.45), rgba(10, 8, 24, 0.78));
+  z-index: 6;
+  animation: levelup-in 0.25s ease-out;
+}
+.levelup.hidden {
+  display: none;
+}
+.levelup-title {
+  color: #fff;
+  font-size: 44px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-shadow:
+    0 0 18px rgba(120, 255, 200, 0.85),
+    0 3px 0 #2a8f6c,
+    0 6px 14px rgba(0, 0, 0, 0.45);
+}
+.levelup-sub {
+  color: #d9fff0;
+  font-size: 18px;
+  font-weight: 700;
+  margin-bottom: 18px;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+.levelup-row {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.levelup-card {
+  position: relative;
+  width: 220px;
+  min-height: 290px;
+  padding: 22px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  border-radius: 18px;
+  border: 3px solid rgba(255, 255, 255, 0.75);
+  background: linear-gradient(180deg, rgba(58, 44, 120, 0.95), rgba(28, 22, 64, 0.95));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+  opacity: 0;
+  animation: levelup-card 0.35s cubic-bezier(0.2, 1.4, 0.4, 1) forwards;
+  transition:
+    transform 0.15s,
+    box-shadow 0.15s,
+    border-color 0.15s;
+}
+.levelup-card:hover {
+  transform: translateY(-6px) scale(1.03);
+  border-color: #9af7d3;
+  box-shadow:
+    0 0 24px rgba(120, 255, 200, 0.55),
+    0 10px 26px rgba(0, 0, 0, 0.5);
+}
+.levelup-card.chosen {
+  transform: scale(1.08);
+  border-color: #fff;
+  box-shadow: 0 0 40px rgba(160, 255, 220, 0.95);
+}
+.levelup-learn {
+  background: linear-gradient(180deg, rgba(120, 70, 30, 0.95), rgba(60, 30, 18, 0.95));
+  border-color: #ffd166;
+}
+.levelup-stat {
+  background: linear-gradient(180deg, rgba(30, 90, 80, 0.95), rgba(16, 44, 46, 0.95));
+}
+.levelup-key {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.18);
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 24px;
+}
+.levelup-icon {
+  width: 72px;
+  height: 72px;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.45));
+}
+.levelup-icon svg {
+  width: 100%;
+  height: 100%;
+}
+.levelup-name {
+  font-size: 22px;
+  font-weight: 800;
+}
+.levelup-tag {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #9af7d3;
+}
+.levelup-learn .levelup-tag {
+  color: #ffd166;
+}
+.levelup-text {
+  flex: 1;
+  font-size: 16px;
+  line-height: 1.35;
+  color: #eef;
+}
+.levelup-dots {
+  display: flex;
+  gap: 3px;
+}
+.levelup-dots i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+}
+.levelup-dots i.on {
+  background: #9af7d3;
+}
+.levelup-dots i.new {
+  background: #fff;
+  box-shadow: 0 0 8px #9af7d3;
+  animation: levelup-blink 0.8s ease-in-out infinite alternate;
+}
+@keyframes levelup-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes levelup-card {
+  from {
+    opacity: 0;
+    transform: translateY(30px) scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes levelup-blink {
+  to {
+    opacity: 0.4;
+  }
+}
+.spell-slot.unknown {
+  opacity: 0.3;
+  filter: grayscale(1);
+}

@@ -35,6 +35,8 @@ const PILLAR_LIFE = 0.55;
 const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
 
 export class Teleport {
+  /** Oppgradering: hvor mye lenger du kan hoppe (ganges med). */
+  rangeMul = 1;
   readonly group = new THREE.Group();
   private readonly marker = new THREE.Group();
   private readonly markerRing: THREE.Mesh;
@@ -82,8 +84,8 @@ export class Teleport {
     const world = this.physics.world;
     this.ray.origin = { x: from.x, y: from.y, z: from.z };
     this.ray.dir = { x: dir.x, y: dir.y, z: dir.z };
-    const hit = world.castRayAndGetNormal(this.ray, TELEPORT.range, true, undefined, PLAYER_GROUPS, this.exclude);
-    const dist = hit ? hit.timeOfImpact : TELEPORT.range;
+    const hit = world.castRayAndGetNormal(this.ray, TELEPORT.range * this.rangeMul, true, undefined, PLAYER_GROUPS, this.exclude);
+    const dist = hit ? hit.timeOfImpact : TELEPORT.range * this.rangeMul;
     const normal = hit ? hit.normal : null;
     for (const c of candidates(from, dir, dist, normal)) {
       // Rett på en flate vi kan stå på: bruk treffet. Ellers: fall ned til bakken.

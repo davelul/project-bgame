@@ -25,6 +25,10 @@ export const SPELLS: SpellInfo[] = [
 
 export class SpellBook {
   selected = 0;
+  /** Formler du kan bruke (i overlevelse lærer du dem på valgkortene). */
+  readonly known: boolean[] = SPELLS.map(() => true);
+  /** Ventetiden ganges med dette (oppgraderinger). */
+  readonly cooldownMul: number[] = SPELLS.map(() => 1);
   private readonly left: number[] = SPELLS.map(() => 0);
   private readonly total: number[] = SPELLS.map((s) => s.cooldown);
 
@@ -35,7 +39,7 @@ export class SpellBook {
   /** Velger trylleformel nr. `index` (0–6). Returnerer false hvis den ikke finnes ennå. */
   select(index: number): boolean {
     const s = SPELLS[index];
-    if (!s || !s.ready) return false;
+    if (!s || !s.ready || !this.known[index]) return false;
     this.selected = index;
     return true;
   }
@@ -51,8 +55,9 @@ export class SpellBook {
   /** Bruker trylleformelen hvis den er klar. */
   trigger(index = this.selected): boolean {
     if (!this.ready(index)) return false;
-    this.left[index] = SPELLS[index].cooldown;
-    this.total[index] = SPELLS[index].cooldown;
+    const c = SPELLS[index].cooldown * this.cooldownMul[index];
+    this.left[index] = c;
+    this.total[index] = c;
     return true;
   }
 

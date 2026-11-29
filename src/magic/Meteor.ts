@@ -12,7 +12,7 @@ import type { MeteorSounds } from '../audio/MeteorSounds';
 import type { Particles } from '../fx/Particles';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { CRATER } from '../world/crater';
-import { METEOR, METEOR_EXPLOSION, meteorPath } from './blast';
+import { METEOR, METEOR_EXPLOSION, meteorPath, type Explosion } from './blast';
 
 const FLAME = ['#fff3b0', '#ffd25a', '#ff9a2e', '#ff6a1a', '#e8401c'].map((c) => new THREE.Color(c));
 const EMBER = ['#ffcf5a', '#ff8a2a', '#ff5a1a'].map((c) => new THREE.Color(c));
@@ -37,6 +37,8 @@ interface Blast {
 }
 
 export class Meteor {
+  /** Smellet (kan gjøres større og sterkere med oppgraderinger). */
+  explosion: Explosion = { ...METEOR_EXPLOSION };
   readonly group = new THREE.Group();
   /** Kalles når meteoren treffer (skade, krater, ild). */
   onImpact?: (point: THREE.Vector3) => void;
@@ -266,10 +268,10 @@ export class Meteor {
       const ballMat = b.ball.material as THREE.MeshBasicMaterial;
       const waveMat = b.wave.material as THREE.MeshBasicMaterial;
       const grow = 1 - Math.pow(1 - Math.min(1, t * 2), 3);
-      b.ball.scale.set(1, 0.75, 1).multiplyScalar(0.5 + grow * METEOR_EXPLOSION.radius * 0.5);
+      b.ball.scale.set(1, 0.75, 1).multiplyScalar(0.5 + grow * this.explosion.radius * 0.5);
       ballMat.opacity = 0.85 * Math.max(0, 1 - t);
       ballMat.color.setRGB(1, Math.max(0.1, 0.6 - t * 0.5), Math.max(0, 0.2 - t * 0.2));
-      b.wave.scale.setScalar(Math.max(0.01, METEOR_EXPLOSION.radius * 1.8 * (1 - Math.pow(1 - Math.min(1, t * 1.3), 3))));
+      b.wave.scale.setScalar(Math.max(0.01, this.explosion.radius * 1.8 * (1 - Math.pow(1 - Math.min(1, t * 1.3), 3))));
       waveMat.opacity = 0.75 * Math.max(0, 1 - t * 1.3);
       if (t >= 1) {
         this.group.remove(b.ball, b.wave);
