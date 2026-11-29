@@ -49,6 +49,8 @@ export class Fireball {
   private readonly orbLight = new THREE.PointLight('#ff8a2a', 0, 9, 1.6);
   /** Skjold som prosjektilene preller av. */
   deflector?: Deflector;
+  /** Monstre uten egen fysikk (svermen) som prosjektilene kan treffe. */
+  targets?: { hitDistance(pos: THREE.Vector3, dir: THREE.Vector3, max: number): number | null };
   /** Vann ildkula kan slukkes i: gir punktet der linjen a→b går gjennom vannflaten. */
   water?: { crossing(a: THREE.Vector3, b: THREE.Vector3): THREE.Vector3 | null };
   /** Ildkula ble slukket i vannet. */
@@ -130,6 +132,14 @@ export class Fireball {
       if (wet && (!hit || wet.distanceTo(p.pos) <= hit.timeOfImpact + 0.05)) {
         for (let k = 0; k < 8; k++) this.puff(wet, 0.8, 1.2);
         this.onFizzle?.(wet);
+        this.remove(i);
+        continue;
+      }
+      // Treffer et monster i svermen før noe annet?
+      const swarmT = this.targets?.hitDistance(p.pos, p.dir, hit ? hit.timeOfImpact : step) ?? null;
+      if (swarmT !== null) {
+        const point = p.pos.clone().addScaledVector(p.dir, swarmT);
+        this.explode(point, p.dir.clone().negate(), true);
         this.remove(i);
         continue;
       }

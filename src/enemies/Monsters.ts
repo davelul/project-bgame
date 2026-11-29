@@ -22,6 +22,8 @@ export class Monsters {
   readonly list: Monster[] = [];
   /** Monstre på eller av (innstillingene). */
   enabled = true;
+  /** Dukker det opp nye monstre av seg selv? (Av i overlevelses-modus, der bølgene styrer.) */
+  autoSpawn = true;
   /** Hvor mange monstre du har beseiret. */
   defeated = 0;
   private spawnT = 3;
@@ -97,7 +99,7 @@ export class Monsters {
       return;
     }
     // Nye monstre dukker opp et stykke unna
-    this.spawnT -= dt;
+    if (this.autoSpawn) this.spawnT -= dt;
     if (this.spawnT <= 0) {
       this.spawnT = MONSTERS.spawnEvery * (0.7 + w.rng() * 0.6);
       const trolls = this.list.filter((m) => m instanceof Troll && !m.dead).length;
@@ -149,6 +151,21 @@ export class Monsters {
         this.remove(m);
       }
     }
+  }
+
+  /** Et sjefsmonster et sted på ringen rundt deg (overlevelses-modus). Gir false hvis det er fullt eller ingen plass. */
+  spawnElite(kind: 'troll' | 'spider', w: MonsterWorld, at: { x: number; z: number }): boolean {
+    const alive = (c: typeof Troll | typeof Spider) => this.list.filter((m) => m instanceof c && !m.dead).length;
+    if (kind === 'troll') {
+      if (alive(Troll) >= MONSTERS.maxTrolls) return false;
+      const skin = TROLL_SKINS[Math.floor(w.rng() * TROLL_SKINS.length)];
+      this.spawnTroll(skin, new THREE.Vector3(at.x, w.groundAt(at.x, at.z) + 0.1, at.z), w.rng).mode = 'chase';
+      return true;
+    }
+    if (alive(Spider) >= MONSTERS.maxSpiders) return false;
+    const colors = SPIDER_COLORS[Math.floor(w.rng() * SPIDER_COLORS.length)];
+    this.spawnSpider(colors, new THREE.Vector3(at.x, w.groundAt(at.x, at.z) + 0.1, at.z), w.rng).mode = 'chase';
+    return true;
   }
 
   /** Et smell: skader monstrene etter avstand (dyttet tar fysikken seg av). */

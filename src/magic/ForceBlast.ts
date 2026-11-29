@@ -41,6 +41,8 @@ export class ForceBlast {
   private readonly orbLight = new THREE.PointLight('#8fdcff', 0, 6, 1.8);
   /** Skjold som prosjektilene preller av. */
   deflector?: Deflector;
+  /** Monstre uten egen fysikk (svermen) som prosjektilene kan treffe. */
+  targets?: { hitDistance(pos: THREE.Vector3, dir: THREE.Vector3, max: number): number | null };
   private readonly R: typeof RAPIER;
   private readonly ray: RAPIER.Ray;
   private readonly ringGeo = new THREE.RingGeometry(0.85, 1, 40);
@@ -94,6 +96,13 @@ export class ForceBlast {
       if (shieldT !== null && (!hit || shieldT < hit.timeOfImpact)) {
         this.deflector!.deflect(p.pos, p.dir, shieldT, 0.5);
         p.traveled += shieldT;
+        continue;
+      }
+      // Treffer et monster i svermen før noe annet?
+      const swarmT = this.targets?.hitDistance(p.pos, p.dir, hit ? hit.timeOfImpact : step) ?? null;
+      if (swarmT !== null) {
+        this.explode(p.pos.clone().addScaledVector(p.dir, swarmT), p.dir.clone().negate());
+        this.remove(i);
         continue;
       }
       if (hit) {

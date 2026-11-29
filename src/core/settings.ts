@@ -79,12 +79,14 @@ export interface QualityPreset {
   grassDensity: number;
   /** Andel av de magiske lysprikkene. */
   moteDensity: number;
+  /** Flest små monstre i svermen samtidig (overlevelses-modus). */
+  swarmCap: number;
 }
 
 export const QUALITY_PRESETS: Record<Quality, QualityPreset> = {
-  low: { maxPixelRatio: 1, renderScale: 0.75, shadows: false, shadowMapSize: 512, softShadows: false, grassDensity: 0.35, moteDensity: 0.4 },
-  medium: { maxPixelRatio: 1.25, renderScale: 1, shadows: true, shadowMapSize: 1024, softShadows: false, grassDensity: 0.7, moteDensity: 0.7 },
-  high: { maxPixelRatio: 2, renderScale: 1, shadows: true, shadowMapSize: 2048, softShadows: true, grassDensity: 1, moteDensity: 1 },
+  low: { maxPixelRatio: 1, renderScale: 0.75, shadows: false, shadowMapSize: 512, softShadows: false, grassDensity: 0.35, moteDensity: 0.4, swarmCap: 240 },
+  medium: { maxPixelRatio: 1.25, renderScale: 1, shadows: true, shadowMapSize: 1024, softShadows: false, grassDensity: 0.7, moteDensity: 0.7, swarmCap: 450 },
+  high: { maxPixelRatio: 2, renderScale: 1, shadows: true, shadowMapSize: 2048, softShadows: true, grassDensity: 1, moteDensity: 1, swarmCap: 700 },
 };
 
 /** Pikseltettheten som faktisk brukes for en skjerm. */

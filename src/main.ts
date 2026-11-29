@@ -50,6 +50,9 @@ import { Hud } from './ui/Hud';
 import { Ragdoll } from './player/wizard/Ragdoll';
 import { FpsCounter } from './ui/FpsCounter';
 import { Menus, type Profile } from './ui/Menus';
+import { Swarm, type SwarmWorld } from './enemies/Swarm';
+import { SwarmSounds } from './audio/SwarmSounds';
+import { Survival } from './game/Survival';
 import { Forest } from './world/Forest';
 import { Destruction } from './world/destruction/Destruction';
 import { Props } from './world/Props';
@@ -109,7 +112,13 @@ async function main(): Promise<void> {
   const rig = new CameraRig(gfx.camera, physics.world, R);
   const spawnYaw = Math.atan2(-(9 - spawn.x), -(-7 - spawn.z)) + 0.35; // se mot dammen
   rig.yaw = spawnYaw;
-  const profile = load<Profile>('profile', { gender: 'boy', weapon: 'staff' });
+  const stored = load<Partial<Profile>>('profile', {});
+  const profile: Profile = {
+    gender: stored.gender === 'girl' ? 'girl' : 'boy',
+    weapon: stored.weapon === 'wand' ? 'wand' : 'staff',
+    mode: stored.mode === 'sandbox' ? 'sandbox' : 'survival',
+  };
+  let mode = profile.mode;
   const wizard = new Wizard(profile);
   wizard.face(rig.yaw + Math.PI); // står med ryggen mot dammen i menyen
   gfx.scene.add(wizard.group);
@@ -182,6 +191,7 @@ async function main(): Promise<void> {
     weather.clock.choose(s.weather);
     monsters.enabled = s.monsters;
     weatherFx.setQuality(s.quality);
+    swarm.setLimit(q.swarmCap);
   }
 
   const bindings = sanitizeBindings(load<Bindings>('keybinds', DEFAULT_BINDINGS));
@@ -191,11 +201,17 @@ async function main(): Promise<void> {
     onProfileChange: (p) => {
       wizard.setOptions(p);
       viewmodel.setOptions(p.gender, p.weapon);
+      mode = p.mode;
       save('profile', p);
     },
     onStart: () => {
       if (faintT >= 0) wakeUp();
       if (health.dead || health.hp < health.max) health.reset();
+      // Ny runde i overlevelses-modus, eller tilbake til fri lek
+      if (mode === 'survival') {
+        player.teleport(spawn);
+        survival.start();
+      } else if (survival.active) survival.stop();
       wizard.turnTo(rig.yaw); // snu seg samme vei som kameraet ser
       if (state.go('playing')) input.lock();
     },
@@ -206,6 +222,11 @@ async function main(): Promise<void> {
       if (faintT >= 0) wakeUp();
       if (health.dead) health.reset();
       player.teleport(spawn);
+      // I overlevelses-modus betyr det en ny runde
+      if (survival.active) {
+        health.reset();
+        survival.start();
+      }
       if (state.go('playing')) input.lock();
     },
     onMainMenu: () => {
@@ -230,6 +251,7 @@ async function main(): Promise<void> {
     menus.showPause(to === 'paused');
     fps.setVisible(settings.showFps && to !== 'menu');
     hud.setVisible(to !== 'menu');
+    survival.setVisible(to !== 'menu');
     wheel.setVisible(to !== 'menu');
     input.clickToLock = to === 'playing';
     input.releaseAll();
@@ -271,6 +293,8 @@ async function main(): Promise<void> {
   }
   function faint(from?: THREE.Vector3, e: Explosion = FORCE_EXPLOSION): void {
     faintT = 0;
+    // I overlevelses-modus er runden over: vis hvor lenge du holdt ut
+    hud.setFaintText(survival.active ? survival.summary() : 'Du besvimte …');
     shield.lower(true);
     area.cancel();
     cutMagic.cancel();
@@ -302,6 +326,7 @@ async function main(): Promise<void> {
         rig.yaw = spawnYaw;
         wizard.face(spawnYaw);
         health.reset();
+        if (survival.active) survival.start();
       }
       if (before < FAINT.fadeIn && faintT >= FAINT.fadeIn) healthSounds.wake();
       if (faintT >= FAINT.done) faintT = -1;
@@ -581,6 +606,36 @@ async function main(): Promise<void> {
       rig.shake(amount * Math.max(0, 1 - d / 16));
     },
   };
+  // Svermen: hundrevis av små monstre i overlevelses-modus
+  const swarm = new Swarm(new SwarmSounds(audio), dust);
+  gfx.scene.add(swarm.group);
+  blastListeners.push((point, e) => swarm.blast(point, e));
+  const blockBall = new R.Ball(0.28);
+  const blockFlags = R.QueryFilterFlags.EXCLUDE_DYNAMIC | R.QueryFilterFlags.EXCLUDE_SENSORS;
+  const shieldSphere = { x: 0, y: 0, z: 0, r: SHIELD.radius };
+  const swarmWorld: SwarmWorld = {
+    player: player.feet,
+    playerAlive: true,
+    groundAt: (x, z) => forest.terrain.heightAt(x, z),
+    blockedAt: (x, z) => {
+      if (water.depthAt(x, z) > 0.6) return true;
+      const y = forest.terrain.heightAt(x, z) + 0.5;
+      let hit = false;
+      physics.world.intersectionsWithShape({ x, y, z }, { x: 0, y: 0, z: 0, w: 1 }, blockBall, () => {
+        hit = true;
+        return false;
+      }, blockFlags, undefined, player.collider);
+      return hit;
+    },
+    burningAt: (x, z) => wildfire.isBurningAt(x, z),
+    hurtPlayer: (amount, from) => monsterWorld.hurtPlayer(amount, from),
+    shield: null,
+  };
+  const survival = new Survival(swarm, monsters);
+  const survivalSpot = (x: number, z: number) => water.depthAt(x, z) <= 0 && !swarmWorld.blockedAt(x, z);
+  fireball.targets = swarm;
+  blast.targets = swarm;
+
   const worldCutter = new WorldCutter(physics, props, destruction, chunks, forest.trees, forest.rocks, player.collider);
   area.cutter = (centre, radius, rotation) => worldCutter.cut(centre, radius, rotation);
   // Kuttemagi: tegn en strek, og alt den går over kuttes i to langs streken
@@ -601,7 +656,7 @@ async function main(): Promise<void> {
     // Monstre i kuttet deles
     const dirA = rayThrough(gfx.camera, st.ax, st.ay, cutEye);
     const dirB = rayThrough(gfx.camera, st.bx, st.by, cutEye);
-    const cutMonsters = monsters.cut(cutEye, dirA, dirB, CUT.reach);
+    const cutMonsters = monsters.cut(cutEye, dirA, dirB, CUT.reach).concat(swarm.cut(cutEye, dirA, dirB, CUT.reach));
     report.cut += cutMonsters.length;
     for (const c of cutMonsters) report.points.push(new THREE.Vector3(c.x, c.y, c.z));
     spells.trigger(cutIndex);
@@ -844,6 +899,8 @@ async function main(): Promise<void> {
       meteor.fixedUpdate(dt);
       if (faintT < 0) blackHole.fixedUpdate(dt, player);
       else blackHole.fixedUpdate(dt, { feet: player.feet, drift: new THREE.Vector3() });
+      const hole = blackHole.pullInfo();
+      if (hole) swarm.pull(hole.centre, hole.scale, dt);
       fireball.fixedUpdate(dt);
       water.fixedUpdate(dt);
       monsterWorld.playerAlive = faintT < 0 && !health.dead;
@@ -994,6 +1051,18 @@ async function main(): Promise<void> {
       }
       water.update(frameDt);
       monsters.update(frameDt, gfx.camera);
+      // Svermen og bølgene står stille i pausen og menyen
+      if (playing) {
+        swarmWorld.playerAlive = faintT < 0 && !health.dead;
+        if (shield.active) {
+          shieldSphere.x = player.feet.x;
+          shieldSphere.y = player.feet.y + SHIELD.centerY;
+          shieldSphere.z = player.feet.z;
+          swarmWorld.shield = shieldSphere;
+        } else swarmWorld.shield = null;
+        swarm.update(frameDt, swarmWorld);
+        if (faintT < 0) survival.update(frameDt, monsterWorld, survivalSpot);
+      }
       forest.grass.uniforms.uWind.value = 0.7 + weather.strength * 1.5 + ambience.gust * 0.25;
       forest.grass.uniforms.uLean.value.set(weather.wind.x, weather.wind.z).multiplyScalar(0.12);
       audio.updateListener(gfx.camera);
@@ -1009,6 +1078,7 @@ async function main(): Promise<void> {
   monsters.spawnSlime(1, '#6fd36a', new THREE.Vector3(0, -60, 0), Math.random).body.setEnabled(false);
   monsters.spawnTroll('#7f9a5a', new THREE.Vector3(4, -60, 0), Math.random).body.setEnabled(false);
   monsters.spawnSpider(['#3e3352', '#ff9f43'], new THREE.Vector3(8, -60, 0), Math.random).body.setEnabled(false);
+  swarm.warmup();
   chunks.warmup(true);
   const hidden: THREE.Object3D[] = [];
   gfx.scene.traverse((o) => {
@@ -1024,13 +1094,14 @@ async function main(): Promise<void> {
   for (const o of hidden) o.visible = false;
   chunks.warmup(false);
   monsters.clear();
+  swarm.clear();
   loop.start();
 
   document.getElementById('loading')?.remove();
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {
