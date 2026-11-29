@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest';
+import { candidates, TELEPORT, walkable } from './teleportMath';
+
+const from = { x: 0, y: 2, z: 0 };
+const dir = { x: 0, y: 0, z: -1 };
+
+describe('walkable', () => {
+  it('flat bakke er grei, vegger er ikke', () => {
+    expect(walkable(1)).toBe(true);
+    expect(walkable(0.2)).toBe(false);
+  });
+});
+
+describe('candidates', () => {
+  it('begynner ved treffet og går tilbake mot deg', () => {
+    const c = candidates(from, dir, 10, { x: 0, y: 1, z: 0 });
+    expect(c[0].z).toBeCloseTo(-10);
+    expect(c[1].z).toBeCloseTo(-10 + TELEPORT.retryStep);
+    expect(c.length).toBe(TELEPORT.retries + 1);
+  });
+  it('holder avstand til en vegg', () => {
+    const c = candidates(from, dir, 10, { x: 0, y: 0, z: 1 });
+    expect(c[0].z).toBeGreaterThan(-10 + TELEPORT.wallGap - 0.01);
+  });
+  it('går aldri nærmere enn minsteavstanden', () => {
+    const c = candidates(from, dir, 2.5, null);
+    for (const p of c) expect(-p.z).toBeGreaterThanOrEqual(TELEPORT.minDistance);
+  });
+  it('ingenting når målet er rett foran deg', () => {
+    expect(candidates(from, dir, 1, null)).toHaveLength(0);
+  });
+});

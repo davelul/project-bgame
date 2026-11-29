@@ -29,7 +29,9 @@ export class CameraRig {
   private bobPhase = 0;
   private bobAmount = 0;
   private landDip = 0;
+  private fovKick = 0;
   private baseFov: number;
+  private smoothFov: number;
 
   constructor(
     private readonly camera: THREE.PerspectiveCamera,
@@ -37,6 +39,7 @@ export class CameraRig {
     private readonly R: typeof RAPIER,
   ) {
     this.baseFov = camera.fov;
+    this.smoothFov = camera.fov;
   }
 
   look(dx: number, dy: number): void {
@@ -66,6 +69,11 @@ export class CameraRig {
 
   right(out = new THREE.Vector3()): THREE.Vector3 {
     return out.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+  }
+
+  /** Et kort hopp i synsfeltet (teleportering). */
+  kick(deg: number): void {
+    this.fovKick = deg;
   }
 
   /** Kalles når spilleren lander, for en liten dupp i kameraet. */
@@ -111,8 +119,12 @@ export class CameraRig {
 
     // Litt større synsfelt når du løper
     const fov = this.baseFov + (sprinting && speed > 6 ? 7 : 0);
-    if (Math.abs(this.camera.fov - fov) > 0.01) {
-      this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 6);
+    this.fovKick *= Math.exp(-dt * 6);
+    if (this.fovKick < 0.05) this.fovKick = 0;
+    this.smoothFov += (fov - this.smoothFov) * Math.min(1, dt * 6);
+    const wantFov = this.smoothFov + this.fovKick;
+    if (Math.abs(this.camera.fov - wantFov) > 0.01) {
+      this.camera.fov = wantFov;
       this.camera.updateProjectionMatrix();
     }
   }

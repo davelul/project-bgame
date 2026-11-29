@@ -226,6 +226,8 @@ export class Shield {
     if (!this.active) return;
     this.prevCenter.copy(this.center);
     this.center.set(feet.x, feet.y + SHIELD.centerY, feet.z);
+    // Teleporterte du? Da hopper boblen med, uten å tegnes langs veien.
+    if (this.center.distanceToSquared(this.prevCenter) > 4) this.prevCenter.copy(this.center);
     this.energy -= dt;
     if (this.energy <= 0) {
       this.lower(false);

@@ -25,6 +25,9 @@ import { HealthSounds } from './audio/HealthSounds';
 import { FireSounds } from './audio/FireSounds';
 import { Fireball } from './magic/Fireball';
 import { Shield } from './magic/Shield';
+import { Teleport } from './magic/Teleport';
+import { TELEPORT } from './magic/teleportMath';
+import { TeleportSounds } from './audio/TeleportSounds';
 import { SHIELD } from './magic/shieldMath';
 import { ShieldSounds } from './audio/ShieldSounds';
 import { FIRE_EXPLOSION, FORCE_EXPLOSION, type Explosion } from './magic/blast';
@@ -279,6 +282,8 @@ async function main(): Promise<void> {
   gfx.scene.add(shield.group);
   fireball.deflector = shield;
   blast.deflector = shield;
+  const teleport = new Teleport(physics, new TeleportSounds(audio), sparks, player.collider);
+  gfx.scene.add(teleport.group);
   const shieldIndex = SPELLS.findIndex((s) => s.id === 'shield');
   shield.onLower = () => spells.setCooldown(shieldIndex, SHIELD.recharge);
 
@@ -309,6 +314,17 @@ async function main(): Promise<void> {
         fireball.fire(tip, aimTo);
         cast = true;
         break;
+      case 'teleport': {
+        gfx.camera.getWorldDirection(aimDir);
+        const target = teleport.findTarget(aimFrom, aimDir, player.feet);
+        if (target) {
+          teleport.jump(player.feet.clone(), target);
+          player.teleport(target.feet);
+          rig.kick(TELEPORT.fovKick);
+          cast = true;
+        } else teleport.fizzle(tip);
+        break;
+      }
       case 'shield':
         // Klikk igjen for å ta det ned
         if (shield.active) shield.lower();
@@ -505,6 +521,13 @@ async function main(): Promise<void> {
       fireball.update(frameDt, alpha);
       wildfire.update(frameDt, playing);
       shield.update(frameDt, alpha, gfx.camera);
+      // Markør der du havner hvis du teleporterer nå
+      if (playing && faintT < 0 && !wheel.open && spells.current.id === 'teleport') {
+        gfx.camera.getWorldPosition(aimFrom);
+        gfx.camera.getWorldDirection(aimDir);
+        teleport.showMarker(teleport.findTarget(aimFrom, aimDir, player.feet));
+      } else teleport.showMarker(null);
+      teleport.update(frameDt);
       wheel.updateBadge(spells, shield.active ? shield.level : undefined);
       const h = gfx.renderer.domElement.height;
       sparks.setViewportHeight(h, gfx.camera.fov);
@@ -528,7 +551,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, sparks, dust, destruction, fireball, wildfire, shield, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, sparks, dust, destruction, fireball, wildfire, shield, teleport, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {

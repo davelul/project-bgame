@@ -1,0 +1,58 @@
+/**
+ * Lyder for teleportering: et «sjuup» som suger deg bort, og et glitrende
+ * «pling» med et mykt dunk når du dukker opp igjen.
+ */
+import type { AudioEngine } from './AudioEngine';
+import { noiseBurst, ping } from './noise';
+
+export class TeleportSounds {
+  constructor(private readonly audio: AudioEngine) {}
+
+  /** Du forsvinner (lyden kommer fra der du var). */
+  depart(x: number, y: number, z: number): void {
+    const ctx = this.audio.ctx;
+    if (!ctx || !this.audio.ready) return;
+    const p = this.audio.panner(x, y, z, 6, 80);
+    p.connect(this.audio.bus('sfx'));
+    const t = ctx.currentTime + 0.005;
+    // Tone som stuper, og sus som trekkes inn
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(1300, t);
+    o.frequency.exponentialRampToValueAtTime(160, t + 0.32);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.16, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
+    o.connect(g).connect(p);
+    o.start(t);
+    o.stop(t + 0.4);
+    noiseBurst(this.audio, p, t, 'bandpass', 6000, 400, 1.8, 0.05, 0.3, 0.3, 'white');
+  }
+
+  /** Du dukker opp. */
+  arrive(): void {
+    const ctx = this.audio.ctx;
+    if (!ctx || !this.audio.ready) return;
+    const out = this.audio.bus('sfx');
+    const t = ctx.currentTime + 0.01;
+    // Mykt dunk og en luftbølge
+    ping(ctx, out, t, 'sine', 140, 60, 0.3, 0.3);
+    noiseBurst(this.audio, out, t, 'lowpass', 1800, 300, 0.7, 0.004, 0.25, 0.3, 'pink');
+    // Glitrende arpeggio oppover
+    [659.3, 830.6, 987.8, 1318.5].forEach((f, i) => {
+      ping(ctx, out, t + 0.02 + i * 0.035, 'sine', f, f, 0.07, 0.5);
+      ping(ctx, out, t + 0.02 + i * 0.035, 'triangle', f * 2.01, f * 2.01, 0.015, 0.35);
+    });
+  }
+
+  /** Kort «nei» når det ikke finnes noe sted å lande. */
+  fizzle(): void {
+    const ctx = this.audio.ctx;
+    if (!ctx || !this.audio.ready) return;
+    const out = this.audio.bus('sfx');
+    const t = ctx.currentTime + 0.005;
+    ping(ctx, out, t, 'triangle', 330, 220, 0.06, 0.18);
+    noiseBurst(this.audio, out, t, 'bandpass', 2500, 800, 2, 0.003, 0.12, 0.08, 'white');
+  }
+}
