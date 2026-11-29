@@ -14,6 +14,8 @@ export class CameraRig {
   yaw = 0;
   pitch = -0.1;
   mode: ViewMode = 'third';
+  /** Vis tredjeperson uansett valgt modus (f.eks. mens magikeren ligger besvimt). */
+  forceThird = false;
   /** Ønsket avstand bak spilleren i tredjeperson (musehjul). */
   thirdDistance = 4.2;
   /** Grunnfølsomhet, ganges med spillerens innstilling. */
@@ -72,7 +74,7 @@ export class CameraRig {
   }
 
   update(feet: THREE.Vector3, speed: number, grounded: boolean, sprinting: boolean, dt: number, exclude: RAPIER.Collider): void {
-    const target = this.mode === 'third' ? 1 : 0;
+    const target = this.mode === 'third' || this.forceThird ? 1 : 0;
     this.blend += (target - this.blend) * Math.min(1, dt * 10);
     if (Math.abs(this.blend - target) < 0.001) this.blend = target;
 
