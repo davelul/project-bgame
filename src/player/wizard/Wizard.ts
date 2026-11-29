@@ -46,6 +46,8 @@ export class Wizard {
   }
 
   private castT = 0;
+  /** Slapp (ragdoll): da styrer fysikken leddene, ikke animasjonen. */
+  limp = false;
 
   /** Rask armbevegelse fremover når en trylleformel kastes. */
   cast(): void {
@@ -65,8 +67,9 @@ export class Wizard {
 
   update(feet: THREE.Vector3, vel: THREE.Vector3, grounded: boolean, visibility: number, dt: number): void {
     this.time += dt;
-    this.group.position.copy(feet);
     this.group.visible = visibility > 0.35;
+    if (this.limp) return;
+    this.group.position.copy(feet);
 
     const speed = Math.hypot(vel.x, vel.z);
     if (speed > 0.3) this.heading = Math.atan2(-vel.x, -vel.z);

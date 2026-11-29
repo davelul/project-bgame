@@ -69,9 +69,9 @@ export function fallDamage(speed: number): number {
 }
 
 /** Ditt eget kraftstøt gjør litt vondt hvis det smeller rett ved deg. */
-export const SELF_BLAST = { max: 18, reach: BLAST.radius * 0.6 } as const;
+export const SELF_BLAST = { max: 25, reach: BLAST.radius * 0.7 } as const;
 export function selfBlastDamage(dist: number): number {
   if (dist >= SELF_BLAST.reach) return 0;
   const f = 1 - dist / SELF_BLAST.reach;
-  return SELF_BLAST.max * f * f;
+  return SELF_BLAST.max * f;
 }

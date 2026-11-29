@@ -14,7 +14,7 @@ import { DEFAULT_SETTINGS, QUALITY_PRESETS, sanitizeSettings, type Settings } fr
 import { load, save } from './core/storage';
 import { PhysicsWorld } from './physics/PhysicsWorld';
 import { CameraRig } from './player/CameraRig';
-import { PlayerController } from './player/PlayerController';
+import { BODY, PlayerController } from './player/PlayerController';
 import { Viewmodel } from './player/wizard/Viewmodel';
 import { Wizard } from './player/wizard/Wizard';
 import { Renderer } from './render/Renderer';
@@ -24,6 +24,7 @@ import { BreakSounds } from './audio/BreakSounds';
 import { HealthSounds } from './audio/HealthSounds';
 import { fallDamage, Health, selfBlastDamage } from './player/health';
 import { Hud } from './ui/Hud';
+import { Ragdoll } from './player/wizard/Ragdoll';
 import { FpsCounter } from './ui/FpsCounter';
 import { Menus, type Profile } from './ui/Menus';
 import { Forest } from './world/Forest';
@@ -115,6 +116,7 @@ async function main(): Promise<void> {
       save('profile', p);
     },
     onStart: () => {
+      if (faintT >= 0) wakeUp();
       if (health.dead || health.hp < health.max) health.reset();
       wizard.turnTo(rig.yaw); // snu seg samme vei som kameraet ser
       if (state.go('playing')) input.lock();
@@ -123,6 +125,8 @@ async function main(): Promise<void> {
       if (state.go('playing')) input.lock();
     },
     onRespawn: () => {
+      if (faintT >= 0) wakeUp();
+      if (health.dead) health.reset();
       player.teleport(spawn);
       if (state.go('playing')) input.lock();
     },
@@ -167,26 +171,48 @@ async function main(): Promise<void> {
   /** Sekunder siden magikeren besvimte, eller -1 hvis våken. */
   let faintT = -1;
   let heartbeatT = 0;
-  const FAINT = { fadeOut: 1.1, respawn: 1.6, text: [0.5, 2.3], fadeIn: 2.5, done: 3.4 } as const;
-  function hurt(amount: number): void {
+  /** Den slappe kroppen mens magikeren ligger besvimt. */
+  let ragdoll: Ragdoll | null = null;
+  const camFeet = new THREE.Vector3();
+  const tmpCentre = new THREE.Vector3();
+  // Først flyr/faller kroppen slapt, så blir skjermen mørk og du våkner ved start
+  const FAINT = { fadeOut: 3.2, dark: 4.0, respawn: 4.2, text: [3.5, 4.9], fadeIn: 4.9, done: 5.7 } as const;
+  function hurt(amount: number, from?: THREE.Vector3): void {
     const lost = health.damage(amount);
     if (lost <= 0) return;
     hud.hurt(lost);
     healthSounds.hurt(lost);
     rig.land(6 + lost * 0.3); // kameraet får et lite støt
-    if (health.dead) {
-      faintT = 0;
-      healthSounds.faint();
-    }
+    if (health.dead) faint(from);
+  }
+  function faint(from?: THREE.Vector3): void {
+    faintT = 0;
+    healthSounds.faint();
+    ragdoll = new Ragdoll(physics.world, R, wizard.group, wizard.model.joints, player.velocity);
+    wizard.limp = true;
+    rig.forceThird = true;
+    // Ble du truffet av noe som smalt? Da flyr du av gårde.
+    if (from) ragdoll.knock(from, 1.8);
+  }
+  function wakeUp(): void {
+    ragdoll?.dispose();
+    ragdoll = null;
+    wizard.limp = false;
+    rig.forceThird = false;
+    faintT = -1;
   }
   function updateHealth(dt: number): void {
     if (faintT >= 0) {
       const before = faintT;
       faintT += dt;
       if (before < FAINT.respawn && faintT >= FAINT.respawn) {
+        ragdoll?.dispose();
+        ragdoll = null;
+        wizard.limp = false;
+        rig.forceThird = false;
         player.teleport(spawn);
         rig.yaw = spawnYaw;
-        wizard.turnTo(spawnYaw);
+        wizard.face(spawnYaw);
         health.reset();
       }
       if (before < FAINT.fadeIn && faintT >= FAINT.fadeIn) healthSounds.wake();
@@ -206,7 +232,8 @@ async function main(): Promise<void> {
   }
   function faintAmount(): number {
     if (faintT < 0) return 0;
-    if (faintT < FAINT.fadeOut) return faintT / FAINT.fadeOut;
+    if (faintT < FAINT.fadeOut) return 0;
+    if (faintT < FAINT.dark) return (faintT - FAINT.fadeOut) / (FAINT.dark - FAINT.fadeOut);
     if (faintT < FAINT.fadeIn) return 1;
     return Math.max(0, 1 - (faintT - FAINT.fadeIn) / (FAINT.done - FAINT.fadeIn));
   }
@@ -246,7 +273,7 @@ async function main(): Promise<void> {
     destruction.blast(point);
     // For nærme ditt eget smell? Det gjør litt vondt.
     const c = player.feet;
-    hurt(selfBlastDamage(Math.hypot(point.x - c.x, point.y - (c.y + 0.9), point.z - c.z)));
+    hurt(selfBlastDamage(Math.hypot(point.x - c.x, point.y - (c.y + 0.9), point.z - c.z)), point);
   };
   physics.onContactForce = (h1, h2, force) => destruction.contact(h1, h2, force);
 
@@ -326,6 +353,7 @@ async function main(): Promise<void> {
       destruction.fixedUpdate(dt);
       updateHealth(dt);
       physics.step(dt);
+      ragdoll?.capture();
 
       // Falt ut av verden? Tilbake til start.
       if (player.feet.y < -25 && faintT < 0) {
@@ -348,7 +376,14 @@ async function main(): Promise<void> {
       menus.showLockHint(playing && !input.pointerLocked);
 
       player.renderFeet(alpha, feet);
-      rig.update(feet, player.speed, player.grounded, input.held('sprint'), frameDt, player.collider);
+      if (ragdoll) {
+        // Kameraet følger den slappe kroppen
+        ragdoll.sync(alpha);
+        ragdoll.centre(tmpCentre);
+        tmpCentre.y -= BODY.eyeHeight - 1.1;
+        camFeet.lerp(tmpCentre, Math.min(1, frameDt * 8));
+      } else camFeet.copy(feet);
+      rig.update(camFeet, ragdoll ? 0 : player.speed, player.grounded, input.held('sprint'), frameDt, player.collider);
 
       // I menyen viser kameraet magikeren forfra. Glir over til vanlig kamera.
       const inMenu = state.state === 'menu';
@@ -379,7 +414,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, sparks, destruction, health, hud, hurt, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, sparks, destruction, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {
