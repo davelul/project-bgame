@@ -62,6 +62,9 @@ import { groundGrip, WeatherState, WIND } from './world/weather/weather';
 import { WeatherFx } from './world/weather/WeatherFx';
 import { pushWithWind } from './world/weather/windPush';
 import { createRng } from './core/random';
+import { Lightning } from './world/weather/Lightning';
+import { LIGHTNING, LIGHTNING_EXPLOSION, type StrikeCandidate } from './world/weather/lightningMath';
+import { ThunderSounds } from './audio/ThunderSounds';
 import { rayThrough, strokeWedge } from './magic/cutMath';
 import { CutSounds } from './audio/CutSounds';
 
@@ -533,6 +536,46 @@ async function main(): Promise<void> {
     if (dmg > 0 && shield.absorb(point, dmg)) return;
     hurt(dmg, point, METEOR_EXPLOSION);
   };
+  // Lyn i stormen: slår helst ned i høye trær, tenner ild og dytter ting
+  const lightning = new Lightning(createRng(Date.now() % 7919), sparks);
+  gfx.scene.add(lightning.group);
+  const thunder = new ThunderSounds(audio);
+  const strikeList: StrikeCandidate[] = [];
+  const strikeIndex: number[] = [];
+  function strikeCandidates() {
+    strikeList.length = 0;
+    strikeIndex.length = 0;
+    const t = forest.trees;
+    t.trees.forEach((info, i) => {
+      if (!t.colliders[i] || info.height < 2) return;
+      const ground = t.groundY[i] ?? forest.terrain.heightAt(info.x, info.z);
+      strikeList.push({ x: info.x, y: ground + info.height * 0.92, z: info.z, height: info.height });
+      strikeIndex.push(i);
+    });
+    return { list: strikeList, index: strikeIndex };
+  }
+  lightning.onThunder = (point, dist, delay) => {
+    thunder.strike(point.x, point.y, point.z, dist, delay);
+  };
+  lightning.onStrike = (point, tree) => {
+    // Toppen av treet splintres
+    if (tree >= 0) {
+      biteQ.setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6));
+      worldCutter.cut(point, 1.3, biteQ);
+      const info = forest.trees.trees[tree];
+      const base = new THREE.Vector3(info.x, forest.trees.groundY[tree] ?? point.y, info.z);
+      wildfire.igniteAt(base, LIGHTNING.ignite);
+    }
+    wildfire.igniteAt(point, LIGHTNING.ignite);
+    pushBodies(physics, point, LIGHTNING_EXPLOSION);
+    destruction.blast(point, LIGHTNING_EXPLOSION);
+    const c = player.feet;
+    const dist = Math.hypot(point.x - c.x, point.y - (c.y + 0.9), point.z - c.z);
+    rig.shake(shakeAt(dist, LIGHTNING_EXPLOSION.radius * 2) * 0.7);
+    const dmg = selfBlastDamage(dist, LIGHTNING_EXPLOSION);
+    if (dmg > 0 && shield.absorb(point, dmg)) return;
+    hurt(dmg, point, LIGHTNING_EXPLOSION);
+  };
   // Svart hull: drar alt inn i en virvel, spiser det og kollapser til slutt
   const blackHole = new BlackHole(physics, props, chunks, destruction, sparks, dust, new VoidSounds(audio), player.collider);
   gfx.scene.add(blackHole.group);
@@ -781,7 +824,9 @@ async function main(): Promise<void> {
       gfx.camera.getWorldPosition(aimFrom);
       const under = wp.rain > 0.01 && sheltered(aimFrom.x, aimFrom.y + 0.3, aimFrom.z);
       rainShelter += ((under ? 1 : 0) - rainShelter) * Math.min(1, frameDt * 5);
-      weatherFx.update(frameDt, weather, gfx.camera, feet, playing, rainShelter);
+      // Lyn bare mens du spiller (ikke i menyen eller pausen)
+      if (playing) lightning.update(frameDt, wp.storm, player.feet, strikeCandidates, (x, z) => forest.terrain.heightAt(x, z));
+      weatherFx.update(frameDt, weather, gfx.camera, feet, playing, rainShelter, lightning.flash);
       forest.grass.uniforms.uWind.value = 0.7 + weather.strength * 1.5 + ambience.gust * 0.25;
       forest.grass.uniforms.uLean.value.set(weather.wind.x, weather.wind.z).multiplyScalar(0.12);
       audio.updateListener(gfx.camera);
@@ -810,7 +855,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {

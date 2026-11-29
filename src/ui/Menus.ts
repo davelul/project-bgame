@@ -211,6 +211,7 @@ export class Menus {
         { value: 'rain', label: 'Regn', sub: 'Glatt' },
         { value: 'fog', label: 'Tåke', sub: 'Tett' },
         { value: 'wind', label: 'Vind', sub: 'Blåser' },
+        { value: 'storm', label: 'Storm', sub: 'Lyn' },
       ]),
     );
     general.append(el('h2', 'menu-label', 'Lyd'));

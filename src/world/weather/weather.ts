@@ -1,15 +1,15 @@
 /**
  * Været: hvilken type vær det er, og hvordan det glir over fra ett til et
- * annet. Alt som påvirkes av været (himmel, lys, tåke, regn, vind, ild og
- * fysikk) leser de samme fire tallene. Ren logikk, så den kan testes.
+ * annet. Alt som påvirkes av været (himmel, lys, tåke, regn, vind, lyn, ild
+ * og fysikk) leser de samme fem tallene. Ren logikk, så den kan testes.
  */
 import type { Rng } from '../../core/random';
 
-export type WeatherKind = 'sun' | 'rain' | 'fog' | 'wind';
+export type WeatherKind = 'sun' | 'rain' | 'fog' | 'wind' | 'storm';
 /** Valget i innstillingene: et fast vær, eller at det skifter av seg selv. */
 export type WeatherChoice = 'auto' | WeatherKind;
 
-export const WEATHER_KINDS: WeatherKind[] = ['sun', 'rain', 'fog', 'wind'];
+export const WEATHER_KINDS: WeatherKind[] = ['sun', 'rain', 'fog', 'wind', 'storm'];
 export const WEATHER_CHOICES: WeatherChoice[] = ['auto', ...WEATHER_KINDS];
 
 export const WEATHER_NAMES: Record<WeatherKind, string> = {
@@ -17,9 +17,10 @@ export const WEATHER_NAMES: Record<WeatherKind, string> = {
   rain: 'Regn',
   fog: 'Tåke',
   wind: 'Vind',
+  storm: 'Storm',
 };
 
-/** Fire tall fra 0 til 1 som beskriver været akkurat nå. */
+/** Fem tall fra 0 til 1 som beskriver været akkurat nå. */
 export interface WeatherParams {
   /** Hvor overskyet det er. */
   cloud: number;
@@ -29,13 +30,16 @@ export interface WeatherParams {
   fog: number;
   /** Hvor mye det blåser. */
   wind: number;
+  /** Hvor mye storm det er: mørkere himmel og lyn. */
+  storm: number;
 }
 
 export const WEATHER_PRESETS: Record<WeatherKind, WeatherParams> = {
-  sun: { cloud: 0.12, rain: 0, fog: 0, wind: 0.2 },
-  rain: { cloud: 0.9, rain: 1, fog: 0.3, wind: 0.4 },
-  fog: { cloud: 0.6, rain: 0, fog: 1, wind: 0.05 },
-  wind: { cloud: 0.4, rain: 0, fog: 0.05, wind: 1 },
+  sun: { cloud: 0.12, rain: 0, fog: 0, wind: 0.2, storm: 0 },
+  rain: { cloud: 0.9, rain: 1, fog: 0.3, wind: 0.4, storm: 0 },
+  fog: { cloud: 0.6, rain: 0, fog: 1, wind: 0.05, storm: 0 },
+  wind: { cloud: 0.4, rain: 0, fog: 0.05, wind: 1, storm: 0 },
+  storm: { cloud: 1, rain: 1, fog: 0.2, wind: 0.85, storm: 1 },
 };
 
 export const WEATHER = {
@@ -47,7 +51,7 @@ export const WEATHER = {
   /** Skifte når du velger i innstillingene (s): raskt, men ikke et blink. */
   quickBlend: 4,
   /** Hvor ofte hvert vær kommer når det skifter av seg selv. */
-  weights: { sun: 4, rain: 2, fog: 1.2, wind: 1.5 } as Record<WeatherKind, number>,
+  weights: { sun: 4, rain: 2, fog: 1.2, wind: 1.5, storm: 0.8 } as Record<WeatherKind, number>,
 } as const;
 
 export function mixParams(a: WeatherParams, b: WeatherParams, t: number): WeatherParams {
@@ -59,6 +63,7 @@ export function mixParams(a: WeatherParams, b: WeatherParams, t: number): Weathe
     rain: a.rain + (b.rain - a.rain) * s,
     fog: a.fog + (b.fog - a.fog) * s,
     wind: a.wind + (b.wind - a.wind) * s,
+    storm: a.storm + (b.storm - a.storm) * s,
   };
 }
 
