@@ -49,6 +49,9 @@ import { Wildfire } from './world/fire/Wildfire';
 import { Chunks } from './world/cut/Chunks';
 import { Buildings } from './world/buildings/Buildings';
 import { WorldCutter } from './world/cut/WorldCutter';
+import { CutMagic } from './magic/CutMagic';
+import { rayThrough, strokeWedge } from './magic/cutMath';
+import { CutSounds } from './audio/CutSounds';
 
 /**
  * Skoglysning og magiker, med startmeny (velg magiker og våpen) og
@@ -216,6 +219,7 @@ async function main(): Promise<void> {
     faintT = 0;
     shield.lower(true);
     area.cancel();
+    cutMagic.cancel();
     healthSounds.faint();
     ragdoll = new Ragdoll(physics.world, R, wizard.group, wizard.model.joints, player.velocity);
     wizard.limp = true;
@@ -308,6 +312,7 @@ async function main(): Promise<void> {
     if (spells.select(i)) {
       ui.play('select');
       if (SPELLS[i].id !== 'teleport') area.cancel();
+      if (SPELLS[i].id !== 'cut') cutMagic.cancel();
     }
   }
 
@@ -352,6 +357,10 @@ async function main(): Promise<void> {
         } else teleport.fizzle(tip);
         break;
       }
+      case 'cut':
+        // Klikk med Kutt valgt: tegnemodus (selve kuttet skjer når streken slippes)
+        cutMagic.enter();
+        break;
       case 'shield':
         // Klikk igjen for å ta det ned
         if (shield.active) shield.lower();
@@ -369,8 +378,12 @@ async function main(): Promise<void> {
     }
   }
   const castForceBlast = castSpell;
-  /** Ekstra-tasten: slår på teleportering av et område (eller avbryter). */
+  /** Ekstra-tasten: tegnemodus med Kutt valgt, ellers teleportering av et område (eller avbryter). */
   function altCast(): void {
+    if (spells.current.id === 'cut') {
+      cutMagic.toggle();
+      return;
+    }
     if (area.mode === 'transit') return;
     if (!area.active) selectSpell(teleportIndex);
     if (spells.current.id === 'teleport') area.toggle();
@@ -420,6 +433,42 @@ async function main(): Promise<void> {
   gfx.scene.add(chunks.group);
   const worldCutter = new WorldCutter(physics, props, destruction, chunks, forest.trees, forest.rocks, player.collider);
   area.cutter = (centre, radius, rotation) => worldCutter.cut(centre, radius, rotation);
+  // Kuttemagi: tegn en strek, og alt den går over kuttes i to langs streken
+  const cutMagic = new CutMagic();
+  const cutSounds = new CutSounds(audio);
+  const cutIndex = SPELLS.findIndex((s) => s.id === 'cut');
+  const cutEye = new THREE.Vector3();
+  const CUT_SPARKS = ['#e8fbff', '#9fe3ff', '#c9b8ff'].map((c) => new THREE.Color(c));
+  cutMagic.altKey = () => keyLabel(bindings.altCast[0] || bindings.altCast[1] || 'KeyE');
+  cutMagic.onStart = () => cutSounds.draw();
+  cutMagic.onStroke = (st) => {
+    if (!spells.ready(cutIndex)) return;
+    gfx.camera.updateMatrixWorld();
+    gfx.camera.getWorldPosition(cutEye);
+    const wedge = strokeWedge(cutEye, rayThrough(gfx.camera, st.ax, st.ay, cutEye), rayThrough(gfx.camera, st.bx, st.by, cutEye));
+    if (!wedge) return;
+    const report = worldCutter.slice(wedge.geometry, wedge.normal);
+    spells.trigger(cutIndex);
+    wizard.turnTo(rig.yaw);
+    wizard.cast();
+    viewmodel.cast();
+    cutSounds.swing(report.cut > 0);
+    if (!report.cut) return;
+    // Klang og glitter langs kuttet
+    const mid = new THREE.Vector3();
+    for (const p of report.points) mid.add(p);
+    if (report.points.length) mid.divideScalar(report.points.length);
+    cutSounds.slice(mid.x, mid.y, mid.z, Math.min(1, report.cut / 3), report.stone);
+    const step = Math.max(1, Math.floor(report.points.length / 120));
+    for (let i = 0; i < report.points.length; i += step) {
+      const p = report.points[i];
+      sparks.spawn({
+        x: p.x, y: p.y, z: p.z,
+        vx: (Math.random() - 0.5) * 1.2, vy: 0.3 + Math.random() * 0.9, vz: (Math.random() - 0.5) * 1.2,
+        color: CUT_SPARKS[Math.floor(Math.random() * CUT_SPARKS.length)], life: 0.35 + Math.random() * 0.35, size: 0.05 + Math.random() * 0.05, drag: 2,
+      });
+    }
+  };
   physics.onContactForce = (h1, h2, force) => {
     destruction.contact(h1, h2, force);
     chunks.contact(h1, h2, force);
@@ -547,11 +596,15 @@ async function main(): Promise<void> {
           if (h !== null) selectSpell(h);
         }
       } else if (playing) {
-        rig.look(m.dx, m.dy);
+        // I tegnemodus står kameraet stille, og musa flytter markøren
+        if (!cutMagic.active) rig.look(m.dx, m.dy);
         // Hjulet endrer størrelsen på området når du merker et område
         if (area.mode === 'aim') area.wheel(m.wheel);
         else if (m.wheel) rig.zoom(m.wheel);
       }
+      const drawOk = playing && faintT < 0 && !wheel.open && input.pointerLocked;
+      cutMagic.update(frameDt, drawOk ? m.dx : 0, drawOk ? m.dy : 0, input.held('attack'), drawOk);
+      crosshair.style.visibility = cutMagic.active ? 'hidden' : '';
       menus.showLockHint(playing && !input.pointerLocked);
 
       player.renderFeet(alpha, feet);
@@ -588,7 +641,7 @@ async function main(): Promise<void> {
         } else teleport.showMarker(teleport.findTarget(aimFrom, aimDir, player.feet));
       } else teleport.showMarker(null);
       area.update(frameDt, playing && faintT < 0 && !wheel.open);
-      buildings.update(frameDt, player.feet, playing && faintT < 0 && !wheel.open && !area.active);
+      buildings.update(frameDt, player.feet, playing && faintT < 0 && !wheel.open && !area.active && !cutMagic.active);
       teleport.update(frameDt);
       wheel.updateBadge(spells, shield.active ? shield.level : undefined);
       const h = gfx.renderer.domElement.height;
@@ -628,7 +681,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {

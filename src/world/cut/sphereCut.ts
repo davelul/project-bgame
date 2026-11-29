@@ -1,9 +1,10 @@
 /**
- * Kutter ting nøyaktig langs kula til område-teleporten.
+ * Kutter ting nøyaktig langs en konveks form: kula til område-teleporten,
+ * eller kilen bak en kuttestrek.
  *
  * En ting består av «deler» (en planke, en stamme, en klump i trekronen).
- * Hver del er en lukket form, og kuttes for seg mot kula med CSG. Så blir
- * det som er inni kula, og det som er utenfor, til nye biter. Delene som
+ * Hver del er en lukket form, og kuttes for seg mot formen med CSG. Så blir
+ * det som er inni formen, og det som er utenfor, til nye biter. Delene som
  * henger sammen (rører hverandre) blir til én bit.
  *
  * Alt her regnes i verdens-koordinater, og geometriene har bare
@@ -163,39 +164,39 @@ export function cutColor(base: THREE.Color): THREE.Color {
 }
 
 /**
- * Kula som kutter: samme mangekant som kuppelen du ser, med samme
- * størrelse og rotasjon, så kuttet havner nøyaktig der markeringen er.
+ * En konveks form som kutter (kula til område-teleporten, kilen bak en
+ * kuttestrek). Det som er inni formen og det som er utenfor blir hver sine
+ * biter. Flatene formen lager får en egen, lysere farge.
  */
-export class SphereCutter {
+export class ConvexCutter {
   private readonly evaluator = new Evaluator();
   private brush: Brush | null = null;
-  private readonly planes: THREE.Plane[] = [];
-  readonly centre = new THREE.Vector3();
-  radius = 1;
+  protected readonly planes: THREE.Plane[] = [];
+  /** Boksen rundt formen. */
+  readonly bounds = new THREE.Box3();
 
-  constructor(private readonly detail = 1) {
+  constructor() {
     this.evaluator.attributes = ['position', 'color'];
     this.evaluator.useGroups = false;
   }
 
-  /** Setter kula. `rotation` = rotasjonen til kuppelen. */
-  set(centre: THREE.Vector3, radius: number, rotation: THREE.Quaternion): void {
-    this.centre.copy(centre);
-    this.radius = radius;
-    const geo = new THREE.IcosahedronGeometry(1, this.detail);
-    geo.deleteAttribute('uv');
-    geo.deleteAttribute('normal');
-    geo.scale(radius, radius, radius);
-    geo.applyQuaternion(rotation);
-    geo.translate(centre.x, centre.y, centre.z);
+  /** Setter formen (i verden). Geometrien må være lukket og konveks; den blir tatt over. */
+  setBrush(geo: THREE.BufferGeometry): void {
+    for (const name of Object.keys(geo.attributes)) if (name !== 'position') geo.deleteAttribute(name);
     const flat = geo.index ? geo.toNonIndexed() : geo;
+    if (flat !== geo) geo.dispose();
     flat.setAttribute('color', new THREE.BufferAttribute(new Float32Array(flat.getAttribute('position').count * 3).fill(SENTINEL), 3));
     this.brush?.geometry.dispose();
     this.brush = new Brush(flat);
     this.brush.updateMatrixWorld();
+    flat.computeBoundingBox();
+    this.bounds.copy(flat.boundingBox!);
     // Planene til flatene, så vi raskt kan sjekke om et punkt er inni
-    this.planes.length = 0;
     const p = flat.getAttribute('position');
+    const inner = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) inner.add(new THREE.Vector3().fromBufferAttribute(p, i));
+    inner.divideScalar(p.count);
+    this.planes.length = 0;
     const a = new THREE.Vector3();
     const b = new THREE.Vector3();
     const c = new THREE.Vector3();
@@ -203,23 +204,41 @@ export class SphereCutter {
       a.fromBufferAttribute(p, i);
       b.fromBufferAttribute(p, i + 1);
       c.fromBufferAttribute(p, i + 2);
+      if (b.clone().sub(a).cross(c.clone().sub(a)).lengthSq() < 1e-12) continue;
       const plane = new THREE.Plane().setFromCoplanarPoints(a, b, c);
-      // Normalen skal peke ut av kula
-      if (plane.distanceToPoint(centre) > 0) plane.negate();
+      // Normalen skal peke ut av formen
+      if (plane.distanceToPoint(inner) > 0) plane.negate();
       this.planes.push(plane);
     }
   }
 
-  /** Er punktet inni mangekanten? */
+  /** Hjørnene i formen (x, y, z, x, y, z, ...). */
+  points(): Float32Array {
+    return this.brush!.geometry.getAttribute('position').array as Float32Array;
+  }
+
+  /** Er punktet inni formen? */
   contains(p: THREE.Vector3, margin = 0): boolean {
     for (const pl of this.planes) if (pl.distanceToPoint(p) > margin) return false;
     return true;
   }
 
-  /** Kan geometrien røre kula i det hele tatt? */
+  /** Kan boksen røre formen i det hele tatt? (Raskt og litt raust.) */
+  touchesBox(box: THREE.Box3): boolean {
+    if (!box.intersectsBox(this.bounds)) return false;
+    const corner = new THREE.Vector3();
+    for (const pl of this.planes) {
+      // Hjørnet av boksen som ligger lengst inn mot formen
+      corner.set(pl.normal.x > 0 ? box.min.x : box.max.x, pl.normal.y > 0 ? box.min.y : box.max.y, pl.normal.z > 0 ? box.min.z : box.max.z);
+      if (pl.distanceToPoint(corner) > 0) return false;
+    }
+    return true;
+  }
+
+  /** Kan geometrien røre formen i det hele tatt? */
   touches(g: THREE.BufferGeometry): boolean {
     g.computeBoundingBox();
-    return g.boundingBox!.distanceToPoint(this.centre) < this.radius;
+    return this.touchesBox(g.boundingBox!);
   }
 
   /**
@@ -313,4 +332,28 @@ function paintCut(g: THREE.BufferGeometry, colour: THREE.Color, points: THREE.Ve
     }
   }
   c.needsUpdate = true;
+}
+
+/**
+ * Kula som kutter: samme mangekant som kuppelen du ser, med samme
+ * størrelse og rotasjon, så kuttet havner nøyaktig der markeringen er.
+ */
+export class SphereCutter extends ConvexCutter {
+  readonly centre = new THREE.Vector3();
+  radius = 1;
+
+  constructor(private readonly detail = 1) {
+    super();
+  }
+
+  /** Setter kula. `rotation` = rotasjonen til kuppelen. */
+  set(centre: THREE.Vector3, radius: number, rotation: THREE.Quaternion): void {
+    this.centre.copy(centre);
+    this.radius = radius;
+    const geo = new THREE.IcosahedronGeometry(1, this.detail);
+    geo.scale(radius, radius, radius);
+    geo.applyQuaternion(rotation);
+    geo.translate(centre.x, centre.y, centre.z);
+    this.setBrush(geo);
+  }
 }

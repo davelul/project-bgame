@@ -17,7 +17,7 @@ export class Rocks {
     const moss = new THREE.Color('#5fae55');
 
     const add = (x: number, z: number, size: number, mossy: boolean) => {
-      const geo = new THREE.DodecahedronGeometry(size, 0).toNonIndexed();
+      const geo = new THREE.DodecahedronGeometry(size, 0); // allerede uten indeks
       const pos = geo.getAttribute('position');
       // Gjør steinen flatere og ujevn
       for (let i = 0; i < pos.count; i++) {
