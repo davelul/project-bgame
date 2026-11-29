@@ -21,6 +21,9 @@ import { Renderer } from './render/Renderer';
 import { Particles } from './fx/Particles';
 import { ForceBlast } from './magic/ForceBlast';
 import { BreakSounds } from './audio/BreakSounds';
+import { HealthSounds } from './audio/HealthSounds';
+import { fallDamage, Health, selfBlastDamage } from './player/health';
+import { Hud } from './ui/Hud';
 import { FpsCounter } from './ui/FpsCounter';
 import { Menus, type Profile } from './ui/Menus';
 import { Forest } from './world/Forest';
@@ -50,7 +53,8 @@ async function main(): Promise<void> {
   const dust = new Particles(800, false);
   gfx.scene.add(sparks.points, dust.points);
   const rig = new CameraRig(gfx.camera, physics.world, R);
-  rig.yaw = Math.atan2(-(9 - spawn.x), -(-7 - spawn.z)) + 0.35; // se mot dammen
+  const spawnYaw = Math.atan2(-(9 - spawn.x), -(-7 - spawn.z)) + 0.35; // se mot dammen
+  rig.yaw = spawnYaw;
   const profile = load<Profile>('profile', { gender: 'boy', weapon: 'staff' });
   const wizard = new Wizard(profile);
   wizard.face(rig.yaw + Math.PI); // står med ryggen mot dammen i menyen
@@ -111,6 +115,7 @@ async function main(): Promise<void> {
       save('profile', p);
     },
     onStart: () => {
+      if (health.dead || health.hp < health.max) health.reset();
       wizard.turnTo(rig.yaw); // snu seg samme vei som kameraet ser
       if (state.go('playing')) input.lock();
     },
@@ -142,6 +147,7 @@ async function main(): Promise<void> {
     menus.showMain(to === 'menu');
     menus.showPause(to === 'paused');
     fps.setVisible(settings.showFps && to !== 'menu');
+    hud.setVisible(to !== 'menu');
     input.clickToLock = to === 'playing';
     input.releaseAll();
     if (to !== 'playing') input.unlock();
@@ -153,6 +159,57 @@ async function main(): Promise<void> {
     // Esc slipper musa i nettleseren: da pauser vi spillet
     if (!locked && state.state === 'playing') state.go('paused');
   });
+
+  // --- Liv: HUD, skade og besvimelse -------------------------------------
+  const health = new Health();
+  const hud = new Hud();
+  const healthSounds = new HealthSounds(audio);
+  /** Sekunder siden magikeren besvimte, eller -1 hvis våken. */
+  let faintT = -1;
+  let heartbeatT = 0;
+  const FAINT = { fadeOut: 1.1, respawn: 1.6, text: [0.5, 2.3], fadeIn: 2.5, done: 3.4 } as const;
+  function hurt(amount: number): void {
+    const lost = health.damage(amount);
+    if (lost <= 0) return;
+    hud.hurt(lost);
+    healthSounds.hurt(lost);
+    rig.land(6 + lost * 0.3); // kameraet får et lite støt
+    if (health.dead) {
+      faintT = 0;
+      healthSounds.faint();
+    }
+  }
+  function updateHealth(dt: number): void {
+    if (faintT >= 0) {
+      const before = faintT;
+      faintT += dt;
+      if (before < FAINT.respawn && faintT >= FAINT.respawn) {
+        player.teleport(spawn);
+        rig.yaw = spawnYaw;
+        wizard.turnTo(spawnYaw);
+        health.reset();
+      }
+      if (before < FAINT.fadeIn && faintT >= FAINT.fadeIn) healthSounds.wake();
+      if (faintT >= FAINT.done) faintT = -1;
+      return;
+    }
+    health.update(dt);
+    // Hjerteslag når livet er lavt
+    const f = health.fraction;
+    if (f > 0 && f < 0.3) {
+      heartbeatT -= dt;
+      if (heartbeatT <= 0) {
+        healthSounds.heartbeat(1 - f / 0.3);
+        heartbeatT = 0.75 + f * 1.5;
+      }
+    } else heartbeatT = 0;
+  }
+  function faintAmount(): number {
+    if (faintT < 0) return 0;
+    if (faintT < FAINT.fadeOut) return faintT / FAINT.fadeOut;
+    if (faintT < FAINT.fadeIn) return 1;
+    return Math.max(0, 1 - (faintT - FAINT.fadeIn) / (FAINT.done - FAINT.fadeIn));
+  }
 
   // --- Magi: kraftstøt på venstreklikk -------------------------------------
   const magicSounds = new MagicSounds(audio);
@@ -185,7 +242,12 @@ async function main(): Promise<void> {
   // Knusing: kraftstøtet og harde støt gir skade, ting går i biter
   const destruction = new Destruction(physics, props, dust, new BreakSounds(audio), magicSounds);
   gfx.scene.add(destruction.group);
-  blast.onImpact = (point) => destruction.blast(point);
+  blast.onImpact = (point) => {
+    destruction.blast(point);
+    // For nærme ditt eget smell? Det gjør litt vondt.
+    const c = player.feet;
+    hurt(selfBlastDamage(Math.hypot(point.x - c.x, point.y - (c.y + 0.9), point.z - c.z)));
+  };
   physics.onContactForce = (h1, h2, force) => destruction.contact(h1, h2, force);
 
   const fps = new FpsCounter(() => {
@@ -232,8 +294,10 @@ async function main(): Promise<void> {
 
       rig.forward(fwd);
       rig.right(right);
-      const f = (input.held('forward') ? 1 : 0) - (input.held('back') ? 1 : 0);
-      const s = (input.held('right') ? 1 : 0) - (input.held('left') ? 1 : 0);
+      // Besvimt: ingen styring
+      const awake = faintT < 0;
+      const f = awake ? (input.held('forward') ? 1 : 0) - (input.held('back') ? 1 : 0) : 0;
+      const s = awake ? (input.held('right') ? 1 : 0) - (input.held('left') ? 1 : 0) : 0;
       const wish = new THREE.Vector3().addScaledVector(fwd, f).addScaledVector(right, s);
       if (wish.lengthSq() > 1) wish.normalize();
 
@@ -243,8 +307,8 @@ async function main(): Promise<void> {
           wishX: wish.x,
           wishZ: wish.z,
           sprint: input.held('sprint'),
-          jumpPressed: input.pressed('jump'),
-          jumpHeld: input.held('jump'),
+          jumpPressed: awake && input.pressed('jump'),
+          jumpHeld: awake && input.held('jump'),
         },
         dt,
       );
@@ -252,20 +316,28 @@ async function main(): Promise<void> {
         rig.land(player.lastLandingSpeed);
         wizard.land(player.lastLandingSpeed);
         steps.land(surfaceUnderPlayer(), player.lastLandingSpeed);
+        hurt(fallDamage(player.lastLandingSpeed));
       }
       if (player.justJumped) steps.jump(surfaceUnderPlayer());
-      if (input.pressed('attack')) castForceBlast();
+      if (awake && input.pressed('attack')) castForceBlast();
       input.endFrame();
 
       blast.fixedUpdate(dt);
       destruction.fixedUpdate(dt);
+      updateHealth(dt);
       physics.step(dt);
 
       // Falt ut av verden? Tilbake til start.
-      if (player.feet.y < -25) player.teleport(spawn);
+      if (player.feet.y < -25 && faintT < 0) {
+        player.teleport(spawn);
+        hurt(20);
+      }
     },
     render: (alpha, frameDt) => {
       time += frameDt;
+      hud.update(frameDt, health);
+      const fa = faintAmount();
+      hud.faint(fa, faintT >= FAINT.text[0] && faintT < FAINT.text[1]);
       physics.sync(alpha);
       const playing = state.state === 'playing';
       const m = input.consumeMouse();
@@ -307,7 +379,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, sparks, destruction, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, sparks, destruction, health, hud, hurt, ready: true };
 }
 
 main().catch((err) => {
