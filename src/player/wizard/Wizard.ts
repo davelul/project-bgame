@@ -45,6 +45,19 @@ export class Wizard {
     this.heading = heading;
   }
 
+  private castT = 0;
+
+  /** Rask armbevegelse fremover når en trylleformel kastes. */
+  cast(): void {
+    this.castT = 0.0001;
+  }
+
+  /** Hvor magien kommer ut (krystallen eller spissen av tryllestaven). */
+  tipWorld(out: THREE.Vector3): THREE.Vector3 {
+    this.group.updateMatrixWorld(true);
+    return this.model.weaponTip.getWorldPosition(out);
+  }
+
   /** Lager en kort landings-dukk, sterkere ved hardt fall. */
   land(fallSpeed: number): void {
     if (fallSpeed > 3) this.landT = 0.0001;
@@ -100,6 +113,18 @@ export class Wizard {
     if (j.hairBack) set(j.hairBack, 'x', p.skirtSwing * 0.8 + 0.1);
     // Puste: brystet hever seg litt
     j.spine.scale.y = 1 + p.breathe * 0.015;
+
+    // Kast: armen skytes frem og tilbake
+    if (this.castT > 0) {
+      this.castT += dt / 0.35;
+      if (this.castT >= 1) this.castT = 0;
+    }
+    if (this.castT > 0) {
+      const k = this.castT < 0.25 ? this.castT / 0.25 : 1 - (this.castT - 0.25) / 0.75;
+      const e = k * k * (3 - 2 * k);
+      j.shoulderR.rotation.x += (1.45 - j.shoulderR.rotation.x) * e;
+      j.elbowR.rotation.x += (0.15 - j.elbowR.rotation.x) * e;
+    }
 
     // Staven holdes loddrett uansett hvordan armen svinger
     // (tryllestaven peker fremover og litt opp)

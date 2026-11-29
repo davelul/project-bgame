@@ -3,7 +3,7 @@
  * Hver handling har to plasser, en hovedtast og en ekstra. Tom plass = ''.
  * Ren logikk uten DOM, så alt kan testes.
  */
-export type Action = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'sprint' | 'toggleView';
+export type Action = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'sprint' | 'toggleView' | 'attack';
 
 export type Bindings = Record<Action, [string, string]>;
 
@@ -16,6 +16,7 @@ export const ACTIONS: { action: Action; label: string }[] = [
   { action: 'jump', label: 'Hopp' },
   { action: 'sprint', label: 'Løp' },
   { action: 'toggleView', label: 'Bytt kamera' },
+  { action: 'attack', label: 'Kraftstøt' },
 ];
 
 export const DEFAULT_BINDINGS: Bindings = {
@@ -26,6 +27,7 @@ export const DEFAULT_BINDINGS: Bindings = {
   jump: ['Space', ''],
   sprint: ['ShiftLeft', 'ShiftRight'],
   toggleView: ['KeyV', ''],
+  attack: ['Mouse0', ''],
 };
 
 /** Taster som ikke kan brukes fordi nettleseren eller spillet trenger dem. */
