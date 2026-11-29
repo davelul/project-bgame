@@ -148,6 +148,12 @@ export class BlackHole {
     return this.hole !== null;
   }
 
+  /** Hvor hullet er og hvor åpent det er (0–1), så svermen kan dras inn. */
+  pullInfo(): { centre: THREE.Vector3; scale: number } | null {
+    const h = this.hole;
+    return h ? { centre: h.centre, scale: voidScale(h.age) } : null;
+  }
+
   /** Sikter: finner stedet hullet vil åpne seg. `show` = vis omrisset. */
   aim(from: THREE.Vector3, dir: THREE.Vector3, show: boolean): void {
     this.aimPoint = null;

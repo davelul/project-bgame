@@ -71,6 +71,11 @@ export class Hud {
     this.heart.classList.add('hit');
   }
 
+  /** Teksten som vises mens skjermen er mørk (f.eks. hvor lenge du holdt ut). */
+  setFaintText(text: string): void {
+    this.faintEl.querySelector('.faint-text')!.textContent = text;
+  }
+
   /** 0 = vanlig, 1 = helt svart (besvimt). */
   faint(k: number, showText: boolean): void {
     this.faintEl.style.opacity = String(k);

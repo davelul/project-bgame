@@ -499,6 +499,54 @@ html, body {
   color: #ffe58a;
 }
 
+/* --- Overlevelse: klokke og telling øverst ---------------------------- */
+.survival-hud {
+  position: fixed;
+  left: 50%;
+  top: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 18px;
+  border-radius: 999px;
+  background: rgba(20, 16, 44, 0.55);
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font-weight: 700;
+  pointer-events: none;
+  transition: opacity 0.4s;
+  font-variant-numeric: tabular-nums;
+}
+.survival-hud.hidden {
+  opacity: 0;
+}
+.survival-time {
+  font-size: 26px;
+  letter-spacing: 0.03em;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+.survival-kills {
+  font-size: 18px;
+  color: #ffe58a;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.survival-kills::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  background: radial-gradient(circle at 35% 35%, #b6f5a8, #4fb04a 60%, #2f7a35);
+  border-radius: 50% 50% 45% 45%;
+  box-shadow: 0 0 6px rgba(140, 255, 140, 0.6);
+}
+.faint-text {
+  text-align: center;
+  max-width: 80vw;
+}
+
 /* --- HUD: liv ---------------------------------------------------------- */
 .hud {
   position: fixed;
