@@ -5,6 +5,7 @@ import type { Particles } from '../fx/Particles';
 import { PLAYER_GROUPS } from '../physics/groups';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { AREA, stepRadius, TELEPORT } from './teleportMath';
+import { BATCHED_LAYER } from '../world/SectorBatch';
 
 /**
  * Teleportering av et område: trykk E, juster størrelsen med hjulet,
@@ -543,6 +544,8 @@ export class AreaTeleport {
     let point: THREE.Vector3 | null = null;
     // Trekronene og stammene, nøyaktig etter formen
     this.raycaster.set(from, dir);
+    // Urørte trær ligger på et eget lag mens de tegnes samlet
+    this.raycaster.layers.enable(BATCHED_LAYER);
     this.raycaster.far = TELEPORT.range;
     const hits = this.raycaster.intersectObjects(this.solids, false);
     if (hits.length && hits[0].distance < best) {

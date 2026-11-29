@@ -66,34 +66,48 @@ export const PATH = {
  * Nærmeste avstand fra (x, z) til en strek gjennom punktene, og hvor langt
  * langs streken (0 = første punkt, 1 = siste) det nærmeste stedet er.
  */
+/** Lengden av hver bit av linja og hele lengden, regnet ut én gang per linje. */
+const lineLengths = new WeakMap<readonly MapPoint[], { seg: Float64Array; total: number }>();
+function lengthsOf(pts: readonly MapPoint[]): { seg: Float64Array; total: number } {
+  let l = lineLengths.get(pts);
+  if (!l) {
+    const seg = new Float64Array(pts.length);
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) total += seg[i] = Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]);
+    lineLengths.set(pts, (l = { seg, total }));
+  }
+  return l;
+}
+
 export function nearestOnLine(x: number, z: number, pts: readonly MapPoint[]): { d: number; t: number; x: number; z: number } {
-  let total = 0;
-  for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]);
+  // Kalles for hvert punkt i terrenget når spillet starter, så den må være rask
+  const { seg, total } = lengthsOf(pts);
   let best = Infinity;
   let bestT = 0;
   let bx = pts[0]![0];
   let bz = pts[0]![1];
   let run = 0;
   for (let i = 1; i < pts.length; i++) {
-    const [ax, az] = pts[i - 1]!;
-    const [cx, cz] = pts[i]!;
-    const sx = cx - ax;
-    const sz = cz - az;
+    const a = pts[i - 1]!;
+    const c = pts[i]!;
+    const ax = a[0];
+    const az = a[1];
+    const sx = c[0] - ax;
+    const sz = c[1] - az;
     const len2 = sx * sx + sz * sz;
-    const len = Math.sqrt(len2);
     const k = len2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * sx + (z - az) * sz) / len2)) : 0;
     const px = ax + sx * k;
     const pz = az + sz * k;
-    const d = Math.hypot(x - px, z - pz);
-    if (d < best) {
-      best = d;
-      bestT = (run + k * len) / total;
+    const d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
+    if (d2 < best) {
+      best = d2;
+      bestT = (run + k * seg[i]!) / total;
       bx = px;
       bz = pz;
     }
-    run += len;
+    run += seg[i]!;
   }
-  return { d: best, t: bestT, x: bx, z: bz };
+  return { d: Math.sqrt(best), t: bestT, x: bx, z: bz };
 }
 
 /** Er punktet i bekken, på stien eller i en lysning, så det ikke skal stå trær eller steiner der? */

@@ -7,6 +7,7 @@ import { DENSITY, MATERIALS, pieceCollider, pieceGeometry } from './destruction/
 import { MAX_HP, type DestructibleKind } from './destruction/damage';
 import { BARREL, barrelPieces, cratePieces, FENCE, fencePieces, rockPieces, type PieceMaterial, type PieceSpec } from './destruction/pieces';
 import { WORLD } from './layout';
+import { SectorBatch } from './SectorBatch';
 import type { Terrain } from './Terrain';
 
 /**
@@ -300,6 +301,45 @@ export class Props {
 
   byHandle(handle: number): Prop | undefined {
     return this.byCollider.get(handle);
+  }
+
+  /** Det som står fast (veggene, tak og gjerder) tegnes samlet, ett kall per materiale og rute. */
+  readonly batched = new THREE.Group();
+  private readonly batches: SectorBatch[] = [];
+
+  /**
+   * Samler alt som står fast nå. Kalles én gang når husene er bygget. En
+   * ting som blir løs, knust eller kuttet tas ut av samlingen og tegnes
+   * for seg selv igjen.
+   */
+  batchFixed(): void {
+    const byMat = new Map<THREE.Material, { meshes: THREE.Mesh[]; owners: Prop[]; shadow: boolean }>();
+    for (const p of this.list) {
+      if (p.broken || !p.body.isFixed()) continue;
+      p.object.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh || Array.isArray(mesh.material)) return;
+        let e = byMat.get(mesh.material);
+        if (!e) byMat.set(mesh.material, (e = { meshes: [], owners: [], shadow: mesh.castShadow }));
+        e.meshes.push(mesh);
+        e.owners.push(p);
+      });
+    }
+    for (const [mat, e] of byMat) {
+      // Bare verdt det når flere deler har samme materiale
+      if (e.meshes.length < 3) continue;
+      const batch = new SectorBatch(e.meshes, mat, 32, (i) => {
+        const p = e.owners[i]!;
+        return !p.broken && !!p.object.parent && p.body.isFixed();
+      }, e.shadow);
+      this.batches.push(batch);
+      this.batched.add(batch.group);
+    }
+  }
+
+  /** Har noe som sto fast løsnet eller blitt knust? Kalles hver frame. */
+  syncBatches(): void {
+    for (const b of this.batches) b.sync();
   }
 
   /** Fjerner en ting fra verden (når den er knust). */
