@@ -37,7 +37,7 @@ export const ACTIONS: { action: Action; label: string }[] = [
   { action: 'sprint', label: 'Løp' },
   { action: 'toggleView', label: 'Bytt kamera' },
   { action: 'attack', label: 'Kast trylleformel' },
-  { action: 'altCast', label: 'Ekstra (merk område)' },
+  { action: 'altCast', label: 'Teleporter område' },
   { action: 'spellMenu', label: 'Velg trylleformel (hjul)' },
   { action: 'spell1', label: 'Kraftstøt' },
   { action: 'spell2', label: 'Ildkule' },

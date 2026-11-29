@@ -754,3 +754,24 @@ html, body {
   height: 38px;
   border-radius: 50%;
 }
+
+/* Hjelpelinje for teleportering av et område */
+.area-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 74px;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 16px;
+  background: rgba(40, 18, 80, 0.62);
+  border: 1px solid rgba(201, 166, 255, 0.6);
+  color: #f3e8ff;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 5;
+}
+.area-hint.hidden {
+  display: none;
+}

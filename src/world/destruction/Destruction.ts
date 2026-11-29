@@ -71,6 +71,8 @@ export class Destruction {
   /** Skade fra støt samles opp og gis etter fysikk-steget. */
   private readonly pending = new Map<Prop, number>();
   private time = 0;
+  /** Legemer som ikke tar støtskade før et visst tidspunkt (håndtak → tid). */
+  private readonly protectedUntil = new Map<number, number>();
   private soundsThisStep = 0;
   private readonly R: typeof RAPIER;
   private readonly q = new THREE.Quaternion();
@@ -147,7 +149,7 @@ export class Destruction {
           const other = world.getCollider(b)?.parent();
           mass = other && other.isDynamic() ? Math.max(20, other.mass()) : 0;
         }
-        const dmg = impactDamage(force, mass);
+        const dmg = (this.protectedUntil.get(prop.body.handle) ?? -1) > this.time ? 0 : impactDamage(force, mass);
         if (dmg > 0) this.pending.set(prop, (this.pending.get(prop) ?? 0) + dmg);
         if (this.time - prop.lastSound >= 0.12 && !prop.body.isFixed() && this.isHit(prop.body, force)) {
           prop.lastSound = this.time;
@@ -176,6 +178,11 @@ export class Destruction {
     const w = body.angvel();
     const speed = Math.hypot(v.x, v.y, v.z) + 0.15 * Math.hypot(w.x, w.y, w.z);
     return speed > HIT.minSpeed && force > body.mass() * HIT.minAccel;
+  }
+
+  /** Ingen støtskade på dette legemet de neste `seconds` sekundene (f.eks. etter teleportering). */
+  protect(body: RAPIER.RigidBody, seconds: number): void {
+    this.protectedUntil.set(body.handle, this.time + seconds);
   }
 
   /** Fysikk-steg: gi oppsamlet støtskade og la gamle biter forsvinne. */

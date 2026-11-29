@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AREA, candidates, movedPosition, TELEPORT, walkable } from './teleportMath';
+import { AREA, candidates, movedPosition, stepRadius, TELEPORT, walkable } from './teleportMath';
 
 const from = { x: 0, y: 2, z: 0 };
 const dir = { x: 0, y: 0, z: -1 };
@@ -37,5 +37,16 @@ describe('movedPosition', () => {
     expect(p.x).toBeCloseTo(-4);
     expect(p.y).toBeCloseTo(3.5 + AREA.lift);
     expect(p.z).toBeCloseTo(3);
+  });
+});
+
+describe('stepRadius', () => {
+  it('hjulet opp gjør området større, ned mindre', () => {
+    expect(stepRadius(2.5, -1)).toBeCloseTo(2.5 + AREA.radiusStep);
+    expect(stepRadius(2.5, 2)).toBeCloseTo(2.5 - 2 * AREA.radiusStep);
+  });
+  it('holder seg innenfor grensene', () => {
+    expect(stepRadius(AREA.maxRadius, -5)).toBe(AREA.maxRadius);
+    expect(stepRadius(AREA.minRadius, 5)).toBe(AREA.minRadius);
   });
 });

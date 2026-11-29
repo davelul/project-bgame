@@ -21,17 +21,36 @@ export const TELEPORT = {
   fovKick: 16,
 } as const;
 
-/** Flytting av et merket område. */
+/** Flytting av et merket område gjennom portaler. */
 export const AREA = {
-  /** Radius på området (m). */
-  radius: 3,
+  /** Radius på området: start, minst, størst, og endring per hakk på hjulet (m). */
+  radius: 2.5,
+  minRadius: 1,
+  maxRadius: 6,
+  radiusStep: 0.25,
   /** Hvor høyt over bakken midten av området er, som andel av radius. */
   centerUp: 0.35,
-  /** Ekstra løft der tingene havner, så de ikke havner nede i bakken (m). */
-  lift: 0.35,
-  /** Hvor lenge et merke varer (s). */
-  life: 25,
+  /** Hvor høyt over området portalen henger (m over toppen av kula). */
+  portalGap: 1.2,
+  /** Ekstra høyde der tingene spyttes ut, så de faller ned på bakken (m). */
+  lift: 2.2,
+  /** Tidslinje (s): suges inn, portalen lukkes, ny portal åpnes, spyttes ut, lukkes. */
+  suckStart: 0.35,
+  suckEnd: 1.5,
+  closeSource: 1.8,
+  openTarget: 2.6,
+  spitStart: 3.0,
+  spitEnd: 3.8,
+  closeTarget: 4.6,
+  /** Ventetid etter en flytting (s). */
+  cooldown: 3,
 } as const;
+
+/** Ny radius etter `steps` hakk på hjulet (opp = større). */
+export function stepRadius(r: number, steps: number): number {
+  const n = Math.round((r - steps * AREA.radiusStep) / AREA.radiusStep) * AREA.radiusStep;
+  return Math.min(AREA.maxRadius, Math.max(AREA.minRadius, n));
+}
 
 /**
  * Hvor en ting havner når området flyttes: samme plass i forhold til

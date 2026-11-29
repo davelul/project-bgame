@@ -100,6 +100,17 @@ export class PhysicsWorld {
     }
   }
 
+  /** 3D-objektet som følger et legeme, hvis det finnes. */
+  objectOf(body: RAPIER.RigidBody): THREE.Object3D | null {
+    for (const l of this.links) if (l.body === body) return l.object;
+    return null;
+  }
+
+  /** Finnes legemet fortsatt i verden (ikke fjernet)? */
+  alive(body: RAPIER.RigidBody): boolean {
+    return this.world.bodies.contains(body.handle);
+  }
+
   unlink(body: RAPIER.RigidBody): void {
     this.links = this.links.filter((l) => l.body !== body);
   }
