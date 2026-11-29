@@ -783,3 +783,20 @@ html, body {
   border-color: rgba(255, 210, 140, 0.6);
   color: #fff3dc;
 }
+
+/* Kuttemagi: streken du tegner og markøren */
+.cut-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.cut-overlay.hidden {
+  display: none;
+}
+.cut-hint {
+  background: rgba(14, 44, 70, 0.62);
+  border-color: rgba(150, 225, 255, 0.6);
+  color: #e8fbff;
+}

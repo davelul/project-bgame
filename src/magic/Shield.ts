@@ -107,7 +107,7 @@ export class Shield {
     this.ball = new this.R.Ball(SHIELD.radius);
     for (let i = 0; i < RIPPLES; i++) this.ripples.push(new THREE.Vector4(0, 1, 0, -1));
     // Lavpoly boble: flate fasetter
-    const geo = new THREE.IcosahedronGeometry(SHIELD.radius, 2).toNonIndexed();
+    const geo = new THREE.IcosahedronGeometry(SHIELD.radius, 2); // allerede uten indeks
     geo.computeVertexNormals();
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT,
