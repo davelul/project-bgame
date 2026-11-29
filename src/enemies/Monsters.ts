@@ -12,7 +12,7 @@ import type { TrollSounds } from '../audio/TrollSounds';
 import type { Explosion } from '../magic/blast';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Monster, MonsterWorld } from './Monster';
-import { blastDamage, inStroke, MONSTERS, pickSpawn, splitInto, type SlimeSize, type Vec3 } from './monsterMath';
+import { blastDamage, inStroke, MONSTERS, pickSpawn, roomFor, splitInto, threatOf, type SlimeSize, type Vec3 } from './monsterMath';
 import { Slime, SLIME_COLORS } from './Slime';
 import { Spider, SPIDER_COLORS } from './Spider';
 import { Troll, TROLL_SKINS } from './Troll';
@@ -81,6 +81,16 @@ export class Monsters {
     return n;
   }
 
+  /** Hvor mye trussel som er ute nå (levende monstre, se `threatOf`). */
+  threat(): number {
+    let n = 0;
+    for (const m of this.list) {
+      if (m.dead) continue;
+      n += m instanceof Troll ? threatOf('troll') : m instanceof Spider ? threatOf('spider') : threatOf('slime', (m as Slime).size);
+    }
+    return n;
+  }
+
   fixedUpdate(dt: number, w: MonsterWorld): void {
     if (!this.enabled) {
       if (this.list.length) this.clear();
@@ -93,33 +103,40 @@ export class Monsters {
       const trolls = this.list.filter((m) => m instanceof Troll && !m.dead).length;
       const spiders = this.list.filter((m) => m instanceof Spider && !m.dead).length;
       const roll = w.rng();
-      if (spiders < MONSTERS.maxSpiders - 1 && roll < MONSTERS.spiderChance) {
+      const threat = this.threat();
+      if (spiders < MONSTERS.maxSpiders - 1 && roll < MONSTERS.spiderChance && roomFor(threat, threatOf('spider'))) {
         // Edderkopper kommer gjerne to sammen
         const p = pickSpawn(w.rng, w.player, this.spawnOk);
         if (p) {
           const colors = SPIDER_COLORS[Math.floor(w.rng() * SPIDER_COLORS.length)];
-          const n = w.rng() < 0.6 ? 2 : 1;
+          const n = w.rng() < 0.6 && roomFor(threat, threatOf('spider') * 2) ? 2 : 1;
           for (let i = 0; i < n; i++) {
             const x = p.x + i * 1.6;
             this.spawnSpider(colors, new THREE.Vector3(x, w.groundAt(x, p.z) + 0.1, p.z), w.rng);
           }
         }
-      } else if (trolls < MONSTERS.maxTrolls && roll < MONSTERS.spiderChance + MONSTERS.trollChance) {
+      } else if (trolls < MONSTERS.maxTrolls && roll < MONSTERS.spiderChance + MONSTERS.trollChance && roomFor(threat, threatOf('troll'))) {
         const p = pickSpawn(w.rng, w.player, this.spawnOk);
         if (p) {
           const skin = TROLL_SKINS[Math.floor(w.rng() * TROLL_SKINS.length)];
           this.spawnTroll(skin, new THREE.Vector3(p.x, w.groundAt(p.x, p.z) + 0.1, p.z), w.rng);
         }
-      } else if (this.slimeLoad() < MONSTERS.maxSlimes) {
+      } else if (this.slimeLoad() < MONSTERS.maxSlimes && roomFor(threat, threatOf('slime', 1))) {
         const p = pickSpawn(w.rng, w.player, this.spawnOk);
         if (p) {
-          const size: SlimeSize = w.rng() < 0.65 ? 2 : 1;
+          const size: SlimeSize = w.rng() < 0.65 && roomFor(threat, threatOf('slime', 2)) ? 2 : 1;
           const color = SLIME_COLORS[Math.floor(w.rng() * SLIME_COLORS.length)];
           this.spawnSlime(size, color, new THREE.Vector3(p.x, w.groundAt(p.x, p.z) + 0.2, p.z), w.rng);
         }
       }
     }
     for (const m of this.list) m.fixedUpdate(dt, w);
+    // Monstre du har gått langt fra (og som ikke jager deg) går bort, så de ikke hoper seg opp i den store skogen
+    for (const m of [...this.list]) {
+      if (m.dead || m.mode !== 'wander') continue;
+      const c = m.centre();
+      if (Math.hypot(c.x - w.player.x, c.z - w.player.z) > MONSTERS.despawnDistance) this.remove(m);
+    }
     // Falt ut av verden?
     for (const m of this.list) if (!m.dead && m.centre().y < -30) m.damage(1e6);
     // De som døde i dette steget, og de som har ligget døde lenge nok

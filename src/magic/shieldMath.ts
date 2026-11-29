@@ -10,8 +10,8 @@ export const SHIELD = {
   centerY: 0.95,
   /** Hvor lenge skjoldet varer hvis det ikke blir truffet (s). */
   duration: 12,
-  /** Hvor lenge du må vente før du kan sette opp et nytt skjold (s). */
-  recharge: 3,
+  /** Hvor lenge du må vente før du kan sette opp et nytt skjold (s), regnet fra det forsvinner. */
+  recharge: 15,
   /** Hvor mange sekunder skjoldet mister per liv-poeng det tar imot. */
   hitDrain: 0.09,
   /** Hvor mange sekunder flammer tærer per liv-poeng (mindre enn smell). */
