@@ -18,6 +18,9 @@ interface Link {
 export class PhysicsWorld {
   readonly world: RAPIER.World;
   private links: Link[] = [];
+  private readonly events = new RAPIER.EventQueue(true);
+  /** Kalles etter hvert steg for harde støt (colliders med CONTACT_FORCE_EVENTS). */
+  onContactForce?: (handle1: number, handle2: number, force: number) => void;
 
   private constructor() {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
@@ -61,13 +64,22 @@ export class PhysicsWorld {
       l.prevPos.copy(l.currPos);
       l.prevRot.copy(l.currRot);
     }
-    this.world.step();
+    this.world.step(this.events);
+    this.events.drainContactForceEvents((e) => {
+      this.onContactForce?.(e.collider1(), e.collider2(), e.totalForceMagnitude());
+    });
+    this.events.drainCollisionEvents(() => undefined);
     for (const l of this.links) {
       const t = l.body.translation();
       const r = l.body.rotation();
       l.currPos.set(t.x, t.y, t.z);
       l.currRot.set(r.x, r.y, r.z, r.w);
     }
+  }
+
+  /** Slutter å flytte et 3D-objekt etter et legeme (f.eks. når det er knust). */
+  unlink(body: RAPIER.RigidBody): void {
+    this.links = this.links.filter((l) => l.body !== body);
   }
 
   /** Oppdaterer 3D-objektene. `alpha` = hvor langt vi er mot neste fysikk-steg. */

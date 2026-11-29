@@ -1,0 +1,141 @@
+/**
+ * Lyder for magi og ting i verden: kraftstøtet når det skytes og når det
+ * smeller, og dunk når tønner og kasser treffer noe. Lyder i verden kommer
+ * fra riktig sted (3D-lyd).
+ */
+import type { AudioEngine } from './AudioEngine';
+
+export class MagicSounds {
+  constructor(private readonly audio: AudioEngine) {}
+
+  /** «Zwiiip» når kraftstøtet skytes ut fra staven. */
+  cast(): void {
+    const ctx = this.audio.ctx;
+    if (!ctx || !this.audio.ready) return;
+    const out = this.audio.bus('sfx');
+    const t = ctx.currentTime + 0.005;
+    // Stigende tone med litt vibrato
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(260, t);
+    osc.frequency.exponentialRampToValueAtTime(1100, t + 0.18);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1200, t);
+    lp.frequency.exponentialRampToValueAtTime(4000, t + 0.15);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.09, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+    osc.connect(lp).connect(g).connect(out);
+    osc.start(t);
+    osc.stop(t + 0.3);
+    // Glitrende topp
+    const s = ctx.createOscillator();
+    s.type = 'sine';
+    s.frequency.setValueAtTime(1800, t);
+    s.frequency.exponentialRampToValueAtTime(3200, t + 0.2);
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0, t);
+    sg.gain.linearRampToValueAtTime(0.06, t + 0.01);
+    sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+    s.connect(sg).connect(out);
+    s.start(t);
+    s.stop(t + 0.3);
+    // Luft-sus
+    this.noise(out, t, 'bandpass', 900, 3000, 1.2, 0.02, 0.22, 0.16, 'pink');
+  }
+
+  /** Smellet når kraftstøtet treffer. */
+  impact(x: number, y: number, z: number): void {
+    const ctx = this.audio.ctx;
+    if (!ctx || !this.audio.ready) return;
+    const p = this.audio.panner(x, y, z, 5, 120);
+    p.connect(this.audio.bus('sfx'));
+    const t = ctx.currentTime + 0.005;
+    // Dypt dunk
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(120, t);
+    osc.frequency.exponentialRampToValueAtTime(38, t + 0.35);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.9, t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    osc.connect(g).connect(p);
+    osc.start(t);
+    osc.stop(t + 0.55);
+    // Trykkbølge og knitring
+    this.noise(p, t, 'lowpass', 1800, 300, 0.8, 0.003, 0.45, 0.7, 'brown');
+    this.noise(p, t + 0.01, 'highpass', 3000, 0, 0.7, 0.002, 0.18, 0.18, 'white');
+    // Magisk etterklang
+    for (const [f, d] of [[880, 0.05], [1318, 0.09], [1760, 0.13]] as const) {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = f;
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0, t + d);
+      og.gain.linearRampToValueAtTime(0.05, t + d + 0.01);
+      og.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.6);
+      o.connect(og).connect(p);
+      o.start(t + d);
+      o.stop(t + d + 0.65);
+    }
+  }
+
+  /** Tre som dunker i noe. `strength` 0–1. Tønner klinger dypere enn kasser. */
+  woodKnock(x: number, y: number, z: number, strength: number, hollow: boolean): void {
+    const ctx = this.audio.ctx;
+    if (!ctx || !this.audio.ready) return;
+    const k = Math.min(1, Math.max(0, strength));
+    const p = this.audio.panner(x, y, z, 3, 60);
+    p.connect(this.audio.bus('sfx'));
+    const t = ctx.currentTime + 0.005;
+    const v = 0.9 + Math.random() * 0.2;
+    const base = (hollow ? 150 : 230) * v;
+    // Kort resonans (treklang)
+    for (const [mul, gain] of [[1, 0.5], [2.3, 0.18], [3.9, 0.08]] as const) {
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(base * mul * 1.05, t);
+      o.frequency.exponentialRampToValueAtTime(base * mul, t + 0.05);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0, t);
+      og.gain.linearRampToValueAtTime(gain * (0.15 + k * 0.85), t + 0.003);
+      og.gain.exponentialRampToValueAtTime(0.0001, t + (hollow ? 0.3 : 0.16));
+      o.connect(og).connect(p);
+      o.start(t);
+      o.stop(t + 0.35);
+    }
+    this.noise(p, t, 'bandpass', 900 * v, 0, 1.5, 0.002, 0.06, 0.25 * (0.2 + k * 0.8), 'white');
+  }
+
+  private noise(
+    out: AudioNode,
+    t: number,
+    type: BiquadFilterType,
+    f0: number,
+    f1: number,
+    q: number,
+    attack: number,
+    decay: number,
+    gain: number,
+    kind: 'white' | 'pink' | 'brown',
+  ): void {
+    const ctx = this.audio.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.audio.noiseBuffer(kind);
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.Q.value = q;
+    f.frequency.setValueAtTime(f0, t);
+    if (f1 > 0) f.frequency.exponentialRampToValueAtTime(f1, t + attack + decay);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
+    src.connect(f).connect(g).connect(out);
+    src.start(t, Math.random() * 2);
+    src.stop(t + attack + decay + 0.05);
+  }
+}

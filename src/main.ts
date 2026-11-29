@@ -3,6 +3,7 @@ import { EventBus, type GameEvents } from './core/EventBus';
 import { FixedStepLoop } from './core/FixedStepLoop';
 import { Ambience } from './audio/Ambience';
 import { AudioEngine } from './audio/AudioEngine';
+import { MagicSounds } from './audio/MagicSounds';
 import { PlayerSounds } from './audio/PlayerSounds';
 import { surfaceAt } from './audio/surface';
 import { UiSounds } from './audio/UiSounds';
@@ -17,9 +18,12 @@ import { PlayerController } from './player/PlayerController';
 import { Viewmodel } from './player/wizard/Viewmodel';
 import { Wizard } from './player/wizard/Wizard';
 import { Renderer } from './render/Renderer';
+import { Particles } from './fx/Particles';
+import { ForceBlast } from './magic/ForceBlast';
 import { FpsCounter } from './ui/FpsCounter';
 import { Menus, type Profile } from './ui/Menus';
 import { Forest } from './world/Forest';
+import { Props } from './world/Props';
 
 /**
  * Skoglysning og magiker, med startmeny (velg magiker og våpen) og
@@ -38,6 +42,11 @@ async function main(): Promise<void> {
   const spawn = new THREE.Vector3(-7, 0, 7);
   spawn.y = forest.terrain.heightAt(spawn.x, spawn.z) + 0.05;
   const player = new PlayerController(physics.world, R, spawn);
+  const props = new Props(physics, forest.terrain);
+  gfx.scene.add(props.group);
+  const sparks = new Particles(1500, true);
+  const dust = new Particles(800, false);
+  gfx.scene.add(sparks.points, dust.points);
   const rig = new CameraRig(gfx.camera, physics.world, R);
   rig.yaw = Math.atan2(-(9 - spawn.x), -(-7 - spawn.z)) + 0.35; // se mot dammen
   const profile = load<Profile>('profile', { gender: 'boy', weapon: 'staff' });
@@ -143,6 +152,44 @@ async function main(): Promise<void> {
     if (!locked && state.state === 'playing') state.go('paused');
   });
 
+  // --- Magi: kraftstøt på venstreklikk -------------------------------------
+  const magicSounds = new MagicSounds(audio);
+  const blast = new ForceBlast(physics, sparks, dust, magicSounds, player.collider);
+  gfx.scene.add(blast.group);
+  const aimRay = new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 });
+  const aimFrom = new THREE.Vector3();
+  const aimDir = new THREE.Vector3();
+  const aimTo = new THREE.Vector3();
+  const tip = new THREE.Vector3();
+  function castForceBlast(): void {
+    if (!blast.cooldown.ready) return;
+    // Sikte: rett frem fra midten av skjermen (der siktet er)
+    gfx.camera.getWorldPosition(aimFrom);
+    gfx.camera.getWorldDirection(aimDir);
+    aimRay.origin = { x: aimFrom.x, y: aimFrom.y, z: aimFrom.z };
+    aimRay.dir = { x: aimDir.x, y: aimDir.y, z: aimDir.z };
+    const hit = physics.world.castRay(aimRay, 90, true, undefined, undefined, player.collider);
+    aimTo.copy(aimFrom).addScaledVector(aimDir, hit ? hit.timeOfImpact : 90);
+    const firstPerson = rig.bodyVisibility < 0.35;
+    if (firstPerson) viewmodel.tipWorld(tip);
+    else wizard.tipWorld(tip);
+    if (blast.fire(tip, aimTo)) {
+      wizard.turnTo(rig.yaw);
+      wizard.cast();
+      viewmodel.cast();
+    }
+  }
+
+  // Dunk når tønner og kasser treffer noe hardt
+  let physicsTime = 0;
+  physics.onContactForce = (h1, h2, force) => {
+    const prop = props.byHandle(h1) ?? props.byHandle(h2);
+    if (!prop || physicsTime - prop.lastSound < 0.12) return;
+    prop.lastSound = physicsTime;
+    const t = prop.body.translation();
+    magicSounds.woodKnock(t.x, t.y, t.z, (force - 900) / 8000, prop.kind === 'barrel');
+  };
+
   const fps = new FpsCounter(() => {
     const p = player.feet;
     return `${rig.mode === 'first' ? 'Førsteperson' : 'Tredjeperson'} · ${player.speed.toFixed(1)} m/s${player.grounded ? '' : ' · i lufta'}\nx ${p.x.toFixed(0)} y ${p.y.toFixed(1)} z ${p.z.toFixed(0)}`;
@@ -209,8 +256,11 @@ async function main(): Promise<void> {
         steps.land(surfaceUnderPlayer(), player.lastLandingSpeed);
       }
       if (player.justJumped) steps.jump(surfaceUnderPlayer());
+      if (input.pressed('attack')) castForceBlast();
       input.endFrame();
 
+      blast.fixedUpdate(dt);
+      physicsTime += dt;
       physics.step(dt);
 
       // Falt ut av verden? Tilbake til start.
@@ -240,6 +290,12 @@ async function main(): Promise<void> {
       wizard.update(feet, playing ? player.velocity : still, player.grounded || inMenu, visibility, frameDt);
       viewmodel.update(frameDt, player.speed, player.grounded, m.dx, m.dy, visibility < 0.35);
       forest.update(time);
+      blast.update(frameDt, alpha);
+      const h = gfx.renderer.domElement.height;
+      sparks.setViewportHeight(h, gfx.camera.fov);
+      dust.setViewportHeight(h, gfx.camera.fov);
+      sparks.update(frameDt);
+      dust.update(frameDt);
       ambience.update(frameDt);
       forest.grass.uniforms.uWind.value = 0.75 + ambience.gust * 0.6;
       audio.updateListener(gfx.camera);
@@ -253,7 +309,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, sparks, ready: true };
 }
 
 main().catch((err) => {

@@ -15,6 +15,17 @@ export class Viewmodel {
   private swayY = 0;
   private bob = 0;
   private time = 0;
+  private castT = 0;
+
+  cast(): void {
+    this.castT = 0.0001;
+  }
+
+  /** Hvor magien kommer ut, i verden. */
+  tipWorld(out: THREE.Vector3): THREE.Vector3 {
+    this.group.updateMatrixWorld(true);
+    return this.tip.getWorldPosition(out);
+  }
 
   constructor(private gender: Gender, private weapon: Weapon) {
     this.group.add(this.hand);
@@ -71,9 +82,17 @@ export class Viewmodel {
     const bx = Math.cos(this.bob * 0.5) * 0.018 * moving;
     const by = Math.abs(Math.sin(this.bob * 0.5)) * 0.022 * moving + Math.sin(this.time * 2) * 0.004;
 
+    // Kast: hånden støter frem og vipper toppen fremover
+    let thrust = 0;
+    if (this.castT > 0) {
+      this.castT += dt / 0.3;
+      if (this.castT >= 1) this.castT = 0;
+      const k = this.castT < 0.2 ? this.castT / 0.2 : 1 - (this.castT - 0.2) / 0.8;
+      thrust = k * k * (3 - 2 * k);
+    }
     const base = this.weapon === 'staff' ? new THREE.Vector3(0.42, -0.34, -0.75) : new THREE.Vector3(0.25, -0.21, -0.52);
-    this.hand.position.set(base.x + this.swayX + bx, base.y + this.swayY - by + (grounded ? 0 : 0.03), base.z);
-    this.hand.rotation.set(0.1 + this.swayY * 2, -0.15 + this.swayX * 2, 0);
+    this.hand.position.set(base.x + this.swayX + bx - thrust * 0.08, base.y + this.swayY - by + (grounded ? 0 : 0.03) + thrust * 0.05, base.z - thrust * 0.18);
+    this.hand.rotation.set(0.1 + this.swayY * 2 - thrust * 0.5, -0.15 + this.swayX * 2 + thrust * 0.15, 0);
     const crystal = this.hand.getObjectByName('crystal');
     if (crystal) crystal.rotation.y = this.time * 1.5;
   }

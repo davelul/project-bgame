@@ -19,6 +19,7 @@ npm run dev
 | Tast | Handling |
 | --- | --- |
 | Klikk | Lås musa for å se rundt (etter start i menyen) |
+| Venstre mus | Kraftstøt (sikt med siktet midt på skjermen) |
 | W A S D | Gå |
 | Shift | Løp |
 | Space | Hopp (hold for høyere hopp) |
