@@ -8,13 +8,14 @@ describe('trylleformler', () => {
     expect(b.current.id).toBe('force');
   });
 
-  it('kan velge ildkule, men ikke formler som ikke finnes ennå', () => {
+  it('kan velge alle sju formlene, men ikke en som ikke finnes', () => {
     const b = new SpellBook();
     expect(b.select(1)).toBe(true);
     expect(b.current.id).toBe('fire');
-    expect(b.select(6)).toBe(false);
-    expect(b.current.id).toBe('fire');
+    expect(b.select(6)).toBe(true);
+    expect(b.current.id).toBe('void');
     expect(b.select(42)).toBe(false);
+    expect(b.current.id).toBe('void');
   });
 
   it('nedkjøling per formel', () => {

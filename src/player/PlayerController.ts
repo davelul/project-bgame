@@ -33,6 +33,8 @@ export class PlayerController {
   private readonly jump = new JumpState();
 
   velocity = new THREE.Vector3();
+  /** Ekstra forflytning (m/s) dette steget, f.eks. når et svart hull drar i deg. Nullstilles etter hvert steg. */
+  readonly drift = new THREE.Vector3();
   grounded = false;
   /** Siste landing: hvor fort vi falt (brukes til kamera-dupp og lyd senere). */
   lastLandingSpeed = 0;
@@ -82,7 +84,9 @@ export class PlayerController {
     this.justJumped = j.jumped;
     this.velocity.set(h.x, j.vy, h.z);
 
-    const desired = { x: this.velocity.x * dt, y: this.velocity.y * dt, z: this.velocity.z * dt };
+    const desired = { x: (this.velocity.x + this.drift.x) * dt, y: (this.velocity.y + this.drift.y) * dt, z: (this.velocity.z + this.drift.z) * dt };
+    const drifting = this.drift.lengthSq() > 1e-6;
+    this.drift.set(0, 0, 0);
     this.controller.computeColliderMovement(this.collider, desired, undefined, PLAYER_GROUPS);
     const moved = this.controller.computedMovement();
     const wasGrounded = this.grounded;
@@ -90,8 +94,8 @@ export class PlayerController {
 
     // Traff vi noe? Juster farten til det vi faktisk fikk bevege oss.
     if (dt > 0) {
-      if (Math.abs(moved.x - desired.x) > 1e-4) this.velocity.x = moved.x / dt;
-      if (Math.abs(moved.z - desired.z) > 1e-4) this.velocity.z = moved.z / dt;
+      if (!drifting && Math.abs(moved.x - desired.x) > 1e-4) this.velocity.x = moved.x / dt;
+      if (!drifting && Math.abs(moved.z - desired.z) > 1e-4) this.velocity.z = moved.z / dt;
       // Slo hodet i noe, eller landet
       if (this.velocity.y > 0 && moved.y < desired.y - 1e-4) this.velocity.y = 0;
     }
