@@ -20,9 +20,11 @@ import { Wizard } from './player/wizard/Wizard';
 import { Renderer } from './render/Renderer';
 import { Particles } from './fx/Particles';
 import { ForceBlast } from './magic/ForceBlast';
+import { BreakSounds } from './audio/BreakSounds';
 import { FpsCounter } from './ui/FpsCounter';
 import { Menus, type Profile } from './ui/Menus';
 import { Forest } from './world/Forest';
+import { Destruction } from './world/destruction/Destruction';
 import { Props } from './world/Props';
 
 /**
@@ -180,15 +182,11 @@ async function main(): Promise<void> {
     }
   }
 
-  // Dunk når tønner og kasser treffer noe hardt
-  let physicsTime = 0;
-  physics.onContactForce = (h1, h2, force) => {
-    const prop = props.byHandle(h1) ?? props.byHandle(h2);
-    if (!prop || physicsTime - prop.lastSound < 0.12) return;
-    prop.lastSound = physicsTime;
-    const t = prop.body.translation();
-    magicSounds.woodKnock(t.x, t.y, t.z, (force - 900) / 8000, prop.kind === 'barrel');
-  };
+  // Knusing: kraftstøtet og harde støt gir skade, ting går i biter
+  const destruction = new Destruction(physics, props, dust, new BreakSounds(audio), magicSounds);
+  gfx.scene.add(destruction.group);
+  blast.onImpact = (point) => destruction.blast(point);
+  physics.onContactForce = (h1, h2, force) => destruction.contact(h1, h2, force);
 
   const fps = new FpsCounter(() => {
     const p = player.feet;
@@ -260,7 +258,7 @@ async function main(): Promise<void> {
       input.endFrame();
 
       blast.fixedUpdate(dt);
-      physicsTime += dt;
+      destruction.fixedUpdate(dt);
       physics.step(dt);
 
       // Falt ut av verden? Tilbake til start.
@@ -309,7 +307,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, sparks, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, sparks, destruction, ready: true };
 }
 
 main().catch((err) => {

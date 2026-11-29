@@ -4,6 +4,7 @@
  * fra riktig sted (3D-lyd).
  */
 import type { AudioEngine } from './AudioEngine';
+import { noiseBurst } from './noise';
 
 export class MagicSounds {
   constructor(private readonly audio: AudioEngine) {}
@@ -122,20 +123,6 @@ export class MagicSounds {
     gain: number,
     kind: 'white' | 'pink' | 'brown',
   ): void {
-    const ctx = this.audio.ctx!;
-    const src = ctx.createBufferSource();
-    src.buffer = this.audio.noiseBuffer(kind);
-    const f = ctx.createBiquadFilter();
-    f.type = type;
-    f.Q.value = q;
-    f.frequency.setValueAtTime(f0, t);
-    if (f1 > 0) f.frequency.exponentialRampToValueAtTime(f1, t + attack + decay);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(gain, t + attack);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
-    src.connect(f).connect(g).connect(out);
-    src.start(t, Math.random() * 2);
-    src.stop(t + attack + decay + 0.05);
+    noiseBurst(this.audio, out, t, type, f0, f1, q, attack, decay, gain, kind);
   }
 }
