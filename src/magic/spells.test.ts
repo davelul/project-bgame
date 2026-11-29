@@ -27,4 +27,15 @@ describe('trylleformler', () => {
     b.update(SPELLS[1].cooldown + 0.01);
     expect(b.trigger()).toBe(true);
   });
+
+  it('kan få lengre ventetid, og viser den riktig', () => {
+    const b = new SpellBook();
+    b.setCooldown(2, 3);
+    expect(b.ready(2)).toBe(false);
+    expect(b.cooldownFraction(2)).toBeCloseTo(1);
+    b.update(1.5);
+    expect(b.cooldownFraction(2)).toBeCloseTo(0.5);
+    b.update(2);
+    expect(b.ready(2)).toBe(true);
+  });
 });

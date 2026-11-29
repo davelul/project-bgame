@@ -16,7 +16,7 @@ export interface SpellInfo {
 export const SPELLS: SpellInfo[] = [
   { id: 'force', name: 'Kraftstøt', ready: true, cooldown: 0.4 },
   { id: 'fire', name: 'Ildkule', ready: true, cooldown: 1.1 },
-  { id: 'shield', name: 'Skjold', ready: false, cooldown: 0 },
+  { id: 'shield', name: 'Skjold', ready: true, cooldown: 0.4 },
   { id: 'teleport', name: 'Teleport', ready: false, cooldown: 0 },
   { id: 'cut', name: 'Kutt', ready: false, cooldown: 0 },
   { id: 'meteor', name: 'Meteor', ready: false, cooldown: 0 },
@@ -26,6 +26,7 @@ export const SPELLS: SpellInfo[] = [
 export class SpellBook {
   selected = 0;
   private readonly left: number[] = SPELLS.map(() => 0);
+  private readonly total: number[] = SPELLS.map((s) => s.cooldown);
 
   get current(): SpellInfo {
     return SPELLS[this.selected];
@@ -51,12 +52,19 @@ export class SpellBook {
   trigger(index = this.selected): boolean {
     if (!this.ready(index)) return false;
     this.left[index] = SPELLS[index].cooldown;
+    this.total[index] = SPELLS[index].cooldown;
     return true;
+  }
+
+  /** Lengre ventetid enn vanlig, f.eks. mens skjoldet lader seg opp igjen. */
+  setCooldown(index: number, seconds: number): void {
+    this.left[index] = seconds;
+    this.total[index] = seconds;
   }
 
   /** 0 = klar, 1 = nettopp brukt. */
   cooldownFraction(index: number): number {
-    const c = SPELLS[index].cooldown;
+    const c = this.total[index];
     return c > 0 ? this.left[index] / c : 0;
   }
 }

@@ -24,6 +24,9 @@ import { BreakSounds } from './audio/BreakSounds';
 import { HealthSounds } from './audio/HealthSounds';
 import { FireSounds } from './audio/FireSounds';
 import { Fireball } from './magic/Fireball';
+import { Shield } from './magic/Shield';
+import { SHIELD } from './magic/shieldMath';
+import { ShieldSounds } from './audio/ShieldSounds';
 import { FIRE_EXPLOSION, FORCE_EXPLOSION, type Explosion } from './magic/blast';
 import { RadialPicker } from './magic/radial';
 import { SpellBook, SPELLS } from './magic/spells';
@@ -201,6 +204,7 @@ async function main(): Promise<void> {
   }
   function faint(from?: THREE.Vector3, e: Explosion = FORCE_EXPLOSION): void {
     faintT = 0;
+    shield.lower(true);
     healthSounds.faint();
     ragdoll = new Ragdoll(physics.world, R, wizard.group, wizard.model.joints, player.velocity);
     wizard.limp = true;
@@ -209,6 +213,7 @@ async function main(): Promise<void> {
     if (from) ragdoll.knock(from, 1.8, e);
   }
   function wakeUp(): void {
+    shield.lower();
     ragdoll?.dispose();
     ragdoll = null;
     wizard.limp = false;
@@ -269,6 +274,13 @@ async function main(): Promise<void> {
   const fireSounds = new FireSounds(audio);
   const fireball = new Fireball(physics, sparks, dust, fireSounds, player.collider);
   gfx.scene.add(fireball.group);
+  // Kraftskjoldet: prosjektiler preller av, ting dyttes ut, smell utenfra gjør ikke vondt
+  const shield = new Shield(physics, new ShieldSounds(audio), sparks);
+  gfx.scene.add(shield.group);
+  fireball.deflector = shield;
+  blast.deflector = shield;
+  const shieldIndex = SPELLS.findIndex((s) => s.id === 'shield');
+  shield.onLower = () => spells.setCooldown(shieldIndex, SHIELD.recharge);
 
   function selectSpell(i: number): void {
     if (i === spells.selected) return;
@@ -297,6 +309,12 @@ async function main(): Promise<void> {
         fireball.fire(tip, aimTo);
         cast = true;
         break;
+      case 'shield':
+        // Klikk igjen for å ta det ned
+        if (shield.active) shield.lower();
+        else shield.raise(player.feet);
+        cast = true;
+        break;
       default:
         break;
     }
@@ -316,7 +334,9 @@ async function main(): Promise<void> {
     destruction.blast(point);
     // For nærme ditt eget smell? Det gjør litt vondt.
     const c = player.feet;
-    hurt(selfBlastDamage(Math.hypot(point.x - c.x, point.y - (c.y + 0.9), point.z - c.z)), point);
+    const dmg = selfBlastDamage(Math.hypot(point.x - c.x, point.y - (c.y + 0.9), point.z - c.z));
+    if (dmg > 0 && shield.absorb(point, dmg)) return;
+    hurt(dmg, point);
   };
   // Skogbrann: ildkula setter fyr på gress, trær og ting
   const fireFlames = new Particles(5000, true);
@@ -324,13 +344,18 @@ async function main(): Promise<void> {
   gfx.scene.add(fireFlames.points, fireSmoke.points);
   const wildfire = new Wildfire(forest, props, destruction, fireFlames, fireSmoke, fireSounds);
   gfx.scene.add(wildfire.group);
-  wildfire.onPlayerBurn = (amount) => hurt(amount);
+  wildfire.onPlayerBurn = (amount) => {
+    // Skjoldet holder flammene ute (men tæres litt)
+    if (!shield.absorbBurn(amount)) hurt(amount);
+  };
 
   fireball.onImpact = (point) => {
     destruction.blast(point, FIRE_EXPLOSION);
     wildfire.igniteAt(point, 2.2);
     const c = player.feet;
-    hurt(selfBlastDamage(Math.hypot(point.x - c.x, point.y - (c.y + 0.9), point.z - c.z), FIRE_EXPLOSION), point, FIRE_EXPLOSION);
+    const dmg = selfBlastDamage(Math.hypot(point.x - c.x, point.y - (c.y + 0.9), point.z - c.z), FIRE_EXPLOSION);
+    if (dmg > 0 && shield.absorb(point, dmg)) return;
+    hurt(dmg, point, FIRE_EXPLOSION);
   };
   physics.onContactForce = (h1, h2, force) => destruction.contact(h1, h2, force);
 
@@ -411,6 +436,7 @@ async function main(): Promise<void> {
 
       blast.fixedUpdate(dt);
       fireball.fixedUpdate(dt);
+      shield.fixedUpdate(dt, player.feet);
       wildfire.fixedUpdate(dt, player.feet);
       spells.update(dt);
       destruction.fixedUpdate(dt);
@@ -478,7 +504,8 @@ async function main(): Promise<void> {
       blast.update(frameDt, alpha);
       fireball.update(frameDt, alpha);
       wildfire.update(frameDt, playing);
-      wheel.updateBadge(spells);
+      shield.update(frameDt, alpha, gfx.camera);
+      wheel.updateBadge(spells, shield.active ? shield.level : undefined);
       const h = gfx.renderer.domElement.height;
       sparks.setViewportHeight(h, gfx.camera.fov);
       fireFlames.setViewportHeight(h, gfx.camera.fov);
@@ -501,7 +528,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, sparks, dust, destruction, fireball, wildfire, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, sparks, dust, destruction, fireball, wildfire, shield, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {
