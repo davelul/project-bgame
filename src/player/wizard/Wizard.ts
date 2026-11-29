@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { computePose, stridePhasePerMeter } from './pose';
+import { computePose, footfallsBetween, stridePhasePerMeter, type Foot } from './pose';
 import { WizardModel, type WizardOptions } from './WizardModel';
 
 /**
@@ -11,6 +11,8 @@ export class Wizard {
   model: WizardModel;
   private heading = 0;
   private phase = 0;
+  /** Kalles hver gang en fot treffer bakken (for fottrinn-lyd). */
+  onFootstep?: (foot: Foot, speed: number) => void;
   private time = 0;
   private landT = 0;
   private wasGrounded = true;
@@ -59,7 +61,11 @@ export class Wizard {
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
     this.group.rotation.y += diff * Math.min(1, dt * 12);
 
-    if (grounded) this.phase += speed * dt * stridePhasePerMeter(speed);
+    if (grounded) {
+      const prev = this.phase;
+      this.phase += speed * dt * stridePhasePerMeter(speed);
+      if (speed > 0.6) for (const foot of footfallsBetween(prev, this.phase)) this.onFootstep?.(foot, speed);
+    }
     if (grounded && !this.wasGrounded && -vel.y > 3) this.landT = 0.0001;
     this.wasGrounded = grounded;
     if (this.landT > 0) {

@@ -3,6 +3,8 @@ import { EventBus, type GameEvents } from './core/EventBus';
 import { FixedStepLoop } from './core/FixedStepLoop';
 import { Ambience } from './audio/Ambience';
 import { AudioEngine } from './audio/AudioEngine';
+import { PlayerSounds } from './audio/PlayerSounds';
+import { surfaceAt } from './audio/surface';
 import { UiSounds } from './audio/UiSounds';
 import { GameStateMachine } from './core/GameState';
 import { Input } from './core/Input';
@@ -61,6 +63,20 @@ async function main(): Promise<void> {
   const audio = new AudioEngine();
   const ambience = new Ambience(audio);
   const ui = new UiSounds(audio);
+  const steps = new PlayerSounds(audio);
+
+  // Hva står spilleren på? Stråle rett ned fra føttene.
+  const downRay = new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+  function surfaceUnderPlayer() {
+    const f = player.feet;
+    downRay.origin = { x: f.x, y: f.y + 0.25, z: f.z };
+    const hit = physics.world.castRay(downRay, 0.6, true, undefined, undefined, player.collider);
+    const onRock = !!hit && forest.rocks.colliderHandles.has(hit.collider.handle);
+    return surfaceAt(f.x, f.z, f.y, onRock);
+  }
+  wizard.onFootstep = (foot, speed) => {
+    if (state.state === 'playing') steps.footstep(surfaceUnderPlayer(), foot, speed);
+  };
 
   let settings = sanitizeSettings(load<Settings>('settings', DEFAULT_SETTINGS));
   function applySettings(s: Settings): void {
@@ -190,7 +206,9 @@ async function main(): Promise<void> {
       if (!wasGrounded && player.grounded) {
         rig.land(player.lastLandingSpeed);
         wizard.land(player.lastLandingSpeed);
+        steps.land(surfaceUnderPlayer(), player.lastLandingSpeed);
       }
+      if (player.justJumped) steps.jump(surfaceUnderPlayer());
       input.endFrame();
 
       physics.step(dt);
@@ -235,7 +253,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, ready: true };
 }
 
 main().catch((err) => {

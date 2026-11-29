@@ -51,6 +51,22 @@ export function stridePhasePerMeter(speed: number): number {
   return (Math.PI * 2) / (strideLen * 2);
 }
 
+export type Foot = 'left' | 'right';
+
+/**
+ * Hvilke føtter som treffer bakken når gangfasen går fra `prev` til `next`.
+ * Beina er lengst fra hverandre ved fase π/2 + kπ: da settes fremste fot ned.
+ * Ved π/2 er høyre bein fremme, ved 3π/2 venstre.
+ */
+export function footfallsBetween(prev: number, next: number): Foot[] {
+  const out: Foot[] = [];
+  if (next <= prev) return out;
+  const first = Math.floor((prev - Math.PI / 2) / Math.PI) + 1;
+  const last = Math.floor((next - Math.PI / 2) / Math.PI);
+  for (let k = first; k <= last; k++) out.push(((k % 2) + 2) % 2 === 0 ? 'right' : 'left');
+  return out;
+}
+
 export function computePose(i: PoseInput): Pose {
   const walk = clamp01(i.speed / WALK_SPEED_REF);
   const run = clamp01((i.speed - WALK_SPEED_REF) / (RUN_SPEED_REF - WALK_SPEED_REF));

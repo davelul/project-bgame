@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computePose, stridePhasePerMeter, type PoseInput } from './pose';
+import { computePose, footfallsBetween, stridePhasePerMeter, type PoseInput } from './pose';
 
 const base: PoseInput = { speed: 0, grounded: true, vy: 0, phase: 0, time: 0, land: 0 };
 
@@ -49,5 +49,24 @@ describe('pose', () => {
       const p = computePose({ speed: i * 0.05, grounded: i % 3 !== 0, vy: (i % 20) - 10, phase: i * 0.3, time: i * 0.1, land: (i % 10) / 10 });
       for (const v of Object.values(p)) expect(Number.isFinite(v)).toBe(true);
     }
+  });
+});
+
+describe('footfallsBetween', () => {
+  it('ingen fottrinn uten bevegelse', () => {
+    expect(footfallsBetween(1, 1)).toEqual([]);
+    expect(footfallsBetween(2, 1)).toEqual([]);
+  });
+
+  it('høyre fot ved π/2, venstre ved 3π/2', () => {
+    expect(footfallsBetween(0, Math.PI / 2 + 0.01)).toEqual(['right']);
+    expect(footfallsBetween(Math.PI, (3 * Math.PI) / 2 + 0.01)).toEqual(['left']);
+  });
+
+  it('annenhver fot over flere steg, og teller ikke samme steg to ganger', () => {
+    expect(footfallsBetween(0, 4 * Math.PI)).toEqual(['right', 'left', 'right', 'left']);
+    const a = footfallsBetween(0, 2);
+    const b = footfallsBetween(2, 4);
+    expect([...a, ...b]).toEqual(footfallsBetween(0, 4));
   });
 });
