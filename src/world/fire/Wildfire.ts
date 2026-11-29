@@ -181,7 +181,8 @@ export class Wildfire {
   }
 
   private igniteTree(t: BurningTree): void {
-    if (t.state !== 'fresh') return;
+    // Et tre som er kuttet bort helt (eller nesten) kan ikke brenne
+    if (t.state !== 'fresh' || t.info.height < 0.5) return;
     t.state = 'burning';
     t.timer = 0;
     const m = (this.sharedTreeMat as THREE.MeshStandardMaterial).clone();

@@ -155,6 +155,11 @@ export class AreaTeleport {
   onSend?: () => void;
   /** Kalles når en ting spyttes ut (så den ikke knuses av fallet). */
   onEject?: (body: RAPIER.RigidBody) => void;
+  /**
+   * Kutter alt langs kula (samme form og rotasjon som kuppelen) og gir
+   * tilbake det som skal gjennom portalen. Uten denne tas bare løse ting med.
+   */
+  cutter?: (centre: THREE.Vector3, radius: number, rotation: THREE.Quaternion) => { travel: RAPIER.RigidBody[]; cut: number; points: THREE.Vector3[] };
   /** Teksten for ekstra-tasten i hjelpelinja. */
   altKey = () => 'E';
   private readonly aimDome: THREE.Group;
@@ -406,8 +411,16 @@ export class AreaTeleport {
     const portal = this.tmp.copy(this.markCentre).setY(this.markCentre.y + this.markRadius + AREA.portalGap);
     this.source.openAt(portal, Math.max(1, this.markRadius * 0.75));
     this.sounds.portalOpen(portal.x, portal.y, portal.z);
-    // Ta med alt løst i området: koble fra fysikken, så vi kan styre det selv
-    const bodies = this.collect(this.markCentre, this.markRadius);
+    // Kutt alt nøyaktig langs kula, og ta med det som er inni
+    const report = this.cutter?.(this.markCentre, this.markRadius, this.markDome.quaternion);
+    const bodies = report ? report.travel : this.collect(this.markCentre, this.markRadius);
+    if (report?.cut) {
+      this.sounds.slice(this.markCentre.x, this.markCentre.y, this.markCentre.z, Math.min(1, report.cut / 4));
+      // Glitter langs kuttene
+      const step = Math.max(1, Math.floor(report.points.length / 90));
+      for (let i = 0; i < report.points.length; i += step) this.spark(report.points[i], 1.2, false);
+    }
+    // Koble fra fysikken, så vi kan styre tingene selv
     const list: Traveller[] = [];
     for (const body of bodies) {
       const obj = this.physics.objectOf(body);

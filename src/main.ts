@@ -45,6 +45,8 @@ import { Forest } from './world/Forest';
 import { Destruction } from './world/destruction/Destruction';
 import { Props } from './world/Props';
 import { Wildfire } from './world/fire/Wildfire';
+import { Chunks } from './world/cut/Chunks';
+import { WorldCutter } from './world/cut/WorldCutter';
 
 /**
  * Skoglysning og magiker, med startmeny (velg magiker og våpen) og
@@ -371,7 +373,8 @@ async function main(): Promise<void> {
   }
 
   // Knusing: kraftstøtet og harde støt gir skade, ting går i biter
-  const destruction = new Destruction(physics, props, dust, new BreakSounds(audio), magicSounds);
+  const breakSounds = new BreakSounds(audio);
+  const destruction = new Destruction(physics, props, dust, breakSounds, magicSounds);
   gfx.scene.add(destruction.group);
   blast.onImpact = (point) => {
     destruction.blast(point);
@@ -400,7 +403,15 @@ async function main(): Promise<void> {
     if (dmg > 0 && shield.absorb(point, dmg)) return;
     hurt(dmg, point, FIRE_EXPLOSION);
   };
-  physics.onContactForce = (h1, h2, force) => destruction.contact(h1, h2, force);
+  // Område-teleporten kutter alt nøyaktig langs kula; bitene som blir igjen har fysikk
+  const chunks = new Chunks(physics, breakSounds);
+  gfx.scene.add(chunks.group);
+  const worldCutter = new WorldCutter(physics, props, destruction, chunks, forest.trees, forest.rocks, player.collider);
+  area.cutter = (centre, radius, rotation) => worldCutter.cut(centre, radius, rotation);
+  physics.onContactForce = (h1, h2, force) => {
+    destruction.contact(h1, h2, force);
+    chunks.contact(h1, h2, force);
+  };
 
   const fps = new FpsCounter(() => {
     const p = player.feet;
@@ -485,6 +496,7 @@ async function main(): Promise<void> {
       wildfire.fixedUpdate(dt, player.feet);
       spells.update(dt);
       destruction.fixedUpdate(dt);
+      chunks.fixedUpdate(dt);
       updateHealth(dt);
       physics.step(dt);
       ragdoll?.capture();
@@ -586,7 +598,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, chunks, worldCutter, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {

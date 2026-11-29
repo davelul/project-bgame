@@ -319,6 +319,19 @@ export class Destruction {
     this.debrisByCollider.set(collider.handle, d);
   }
 
+  /** Rusk-biten med denne collideren (til kutting), hvis det er en. */
+  debrisAt(handle: number): { body: RAPIER.RigidBody; mesh: THREE.Mesh; density: number; stone: boolean } | null {
+    const d = this.debrisByCollider.get(handle);
+    if (!d) return null;
+    return { body: d.body, mesh: d.mesh, density: DENSITY[d.spec.material], stone: d.spec.material === 'stone' };
+  }
+
+  /** Fjerner en rusk-bit (den er kuttet i to). */
+  dropDebris(body: RAPIER.RigidBody): void {
+    const i = this.debris.findIndex((d) => d.body === body);
+    if (i >= 0) this.removeDebris(i);
+  }
+
   private removeDebris(i: number): void {
     const d = this.debris[i];
     this.debris.splice(i, 1);

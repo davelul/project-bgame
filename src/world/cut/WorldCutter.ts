@@ -1,0 +1,251 @@
+/**
+ * Kutter alt i verden som område-teleporten har merket: kasser, tønner,
+ * gjerder, steiner, trær, rusk og biter fra før. Det som er inni kula blir
+ * nye løse biter som sendes gjennom portalen. Det som er utenfor blir
+ * igjen: det som står i bakken står fast, og det som ikke lenger henger
+ * fast i noe faller ned.
+ */
+import type RAPIER from '@dimforge/rapier3d-compat';
+import * as THREE from 'three';
+import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
+import type { PhysicsWorld } from '../../physics/PhysicsWorld';
+import type { Destruction } from '../destruction/Destruction';
+import type { Prop, Props } from '../Props';
+import type { Rocks } from '../Rocks';
+import type { Trees } from '../Trees';
+import { type ChunkMaterial, type Chunks } from './Chunks';
+import { bakeMesh, mergeTouching, splitConnected, SphereCutter } from './sphereCut';
+
+/** Hvor nær bunnen en bit må gå for å stå fast i bakken (m). */
+const ANCHOR = 0.25;
+const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
+/** Tettheter (kg/m³) for ting som ikke har noen fra før. */
+const DENSITY = { tree: 260, rock: 900, fence: 380 } as const;
+
+interface Source {
+  parts: THREE.BufferGeometry[];
+  /** Står fast i bakken (tre, stein, gjerde). */
+  fixed: boolean;
+  density: number;
+  material: ChunkMaterial;
+  linvel?: THREE.Vector3;
+  angvel?: THREE.Vector3;
+  /** Et løst legeme som kan reise helt, uten å kuttes, hvis alt er inni kula. */
+  whole?: RAPIER.RigidBody;
+  /** Fjerner originalen. */
+  remove(): void;
+  /** For trær: det som står igjen blir treet. */
+  remains?: (parts: THREE.BufferGeometry[]) => void;
+}
+
+export interface CutReport {
+  /** Legemene som skal gjennom portalen. */
+  travel: RAPIER.RigidBody[];
+  /** Hvor mange ting som ble kuttet. */
+  cut: number;
+  /** Punkter langs kuttene (til glitter). */
+  points: THREE.Vector3[];
+}
+
+export class WorldCutter {
+  private readonly cutter = new SphereCutter(1);
+  private readonly R: typeof RAPIER;
+  private readonly box = new THREE.Box3();
+  private readonly m = new THREE.Matrix4();
+  private readonly one = new THREE.Vector3(1, 1, 1);
+
+  constructor(
+    private readonly physics: PhysicsWorld,
+    private readonly props: Props,
+    private readonly destruction: Destruction,
+    private readonly chunks: Chunks,
+    private readonly trees: Trees,
+    private readonly rocks: Rocks,
+    private readonly exclude: RAPIER.Collider,
+  ) {
+    this.R = physics.rapier;
+  }
+
+  /** Kutter langs kula (samme form og rotasjon som kuppelen). */
+  cut(centre: THREE.Vector3, radius: number, rotation: THREE.Quaternion): CutReport {
+    const report: CutReport = { travel: [], cut: 0, points: [] };
+    this.cutter.set(centre, radius, rotation);
+    const world = this.physics.world;
+
+    // 1) Finn alt som rører kula. Ikke rør fysikken inne i spørringen.
+    const hits: { handle: number; body: RAPIER.RigidBody | null }[] = [];
+    world.intersectionsWithShape(centre, IDENTITY, new this.R.Ball(radius), (c) => {
+      hits.push({ handle: c.handle, body: c.parent() });
+      return true;
+    }, undefined, undefined, this.exclude);
+
+    const sources: Source[] = [];
+    const seen = new Set<unknown>();
+    const treeIdx = new Set<number>();
+    for (const { handle, body } of hits) {
+      const prop = this.props.byHandle(handle);
+      if (prop) {
+        if (!seen.has(prop)) sources.push(this.propSource(prop));
+        seen.add(prop);
+        continue;
+      }
+      const chunk = this.chunks.byHandle(handle);
+      if (chunk) {
+        if (!seen.has(chunk) && chunk.body.isEnabled()) {
+          const parts = this.chunks.worldParts(chunk);
+          sources.push({
+            parts, fixed: chunk.fixed, density: chunk.density, material: chunk.material,
+            whole: chunk.fixed ? undefined : chunk.body, ...this.motion(chunk.body),
+            remove: () => this.chunks.remove(chunk),
+          });
+        }
+        seen.add(chunk);
+        continue;
+      }
+      const debris = this.destruction.debrisAt(handle);
+      if (debris) {
+        if (!seen.has(debris.body)) {
+          sources.push({
+            parts: [bakeMesh(debris.mesh, this.poseOf(debris.body))], fixed: false, density: debris.density,
+            material: debris.stone ? 'stone' : 'wood', whole: debris.body, ...this.motion(debris.body),
+            remove: () => this.destruction.dropDebris(debris.body),
+          });
+        }
+        seen.add(debris.body);
+        continue;
+      }
+      const rock = this.rocks.indexOf(handle);
+      if (rock >= 0) {
+        const mesh = this.rocks.group.children[rock] as THREE.Mesh;
+        mesh.updateMatrixWorld();
+        sources.push({ parts: [bakeMesh(mesh)], fixed: true, density: DENSITY.rock, material: 'stone', remove: () => this.rocks.remove(rock, world) });
+        continue;
+      }
+      const tree = this.trees.indexOf(handle);
+      if (tree >= 0) {
+        treeIdx.add(tree);
+        continue;
+      }
+      // Noe annet løst (som ikke kan kuttes): blir med hvis midten er inni
+      if (body && body.isDynamic() && !seen.has(body) && this.physics.objectOf(body)) {
+        const t = body.translation();
+        if (this.cutter.contains(new THREE.Vector3(t.x, t.y, t.z))) report.travel.push(body);
+        seen.add(body);
+      }
+    }
+    // Trekronene har ingen kollider: sjekk formen til hvert tre
+    this.trees.group.children.forEach((obj, i) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.visible) return;
+      mesh.updateMatrixWorld();
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      this.box.copy(mesh.geometry.boundingBox!).applyMatrix4(mesh.matrixWorld);
+      if (this.box.distanceToPoint(centre) < radius) treeIdx.add(i);
+    });
+    for (const i of treeIdx) sources.push(this.treeSource(i));
+
+    // 2) Kutt hver ting
+    for (const s of sources) {
+      const res = this.cutter.cut(s.parts);
+      if (!res) continue;
+      if (!res.outside.length && s.whole) {
+        // Helt inni: reiser som den er
+        report.travel.push(s.whole);
+        continue;
+      }
+      report.cut++;
+      report.points.push(...res.cutPoints);
+      s.remove();
+      for (const group of mergeTouching(res.inside)) {
+        const c = this.chunks.spawn(group.map((i) => res.inside[i]), { fixed: false, density: s.density, material: s.material });
+        if (c) report.travel.push(c.body);
+      }
+      let bottom = Infinity;
+      for (const p of s.parts) {
+        p.computeBoundingBox();
+        bottom = Math.min(bottom, p.boundingBox!.min.y);
+      }
+      const anchored: THREE.BufferGeometry[] = [];
+      for (const group of mergeTouching(res.outside)) {
+        const parts = group.map((i) => res.outside[i]);
+        let low = Infinity;
+        for (const p of parts) low = Math.min(low, p.boundingBox!.min.y);
+        const stays = s.fixed && low <= bottom + ANCHOR;
+        if (stays && s.remains) {
+          anchored.push(...parts);
+          continue;
+        }
+        let angvel = s.angvel;
+        if (!stays && s.fixed) {
+          // Noe som sto fast og nå er løst (toppen av et tre): vipper litt, så det velter
+          const a = Math.random() * Math.PI * 2;
+          angvel = new THREE.Vector3(Math.cos(a) * 0.35, 0, Math.sin(a) * 0.35);
+        }
+        const c = this.chunks.spawn(parts, { fixed: stays, density: s.density, material: s.material, linvel: s.linvel, angvel });
+        if (c && stays && s.material === 'stone') this.rocks.colliderHandles.add(c.collider.handle);
+      }
+      s.remains?.(anchored);
+    }
+    return report;
+  }
+
+  private propSource(prop: Prop): Source {
+    const pose = this.poseOf(prop.body);
+    const parts: THREE.BufferGeometry[] = [];
+    for (const child of prop.object.children) {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh) continue;
+      mesh.updateMatrix();
+      const matrix = pose.clone().multiply(mesh.matrix);
+      if (prop.kind === 'rock') {
+        // Steinen har små sprekker i formen; kutt det lukkede skallet rundt den i stedet
+        const pts: THREE.Vector3[] = [];
+        const pos = mesh.geometry.getAttribute('position');
+        for (let i = 0; i < pos.count; i++) pts.push(new THREE.Vector3().fromBufferAttribute(pos, i));
+        const hull = new THREE.Mesh(new ConvexGeometry(pts), mesh.material);
+        parts.push(bakeMesh(hull, matrix));
+        hull.geometry.dispose();
+      } else parts.push(bakeMesh(mesh, matrix));
+    }
+    const fixed = prop.body.isFixed();
+    return {
+      parts,
+      fixed,
+      density: fixed ? DENSITY.fence : prop.collider.density(),
+      material: prop.kind === 'rock' ? 'stone' : 'wood',
+      whole: fixed ? undefined : prop.body,
+      ...this.motion(prop.body),
+      remove: () => this.props.remove(prop),
+    };
+  }
+
+  private treeSource(i: number): Source {
+    let parts = this.trees.parts[i];
+    if (!parts) {
+      const mesh = this.trees.group.children[i] as THREE.Mesh;
+      mesh.updateMatrixWorld();
+      // Treet er satt sammen av lukkede former (stamme, røtter, klumper): kutt hver for seg
+      parts = splitConnected(bakeMesh(mesh), false);
+    }
+    return {
+      parts: parts.map((p) => p.clone()),
+      fixed: true,
+      density: DENSITY.tree,
+      material: 'wood',
+      remove: () => undefined,
+      remains: (rest) => this.trees.setRemains(i, rest, this.physics.world, this.R),
+    };
+  }
+
+  private poseOf(body: RAPIER.RigidBody): THREE.Matrix4 {
+    const t = body.translation();
+    const r = body.rotation();
+    return this.m.clone().compose(new THREE.Vector3(t.x, t.y, t.z), new THREE.Quaternion(r.x, r.y, r.z, r.w), this.one);
+  }
+
+  private motion(body: RAPIER.RigidBody): { linvel: THREE.Vector3; angvel: THREE.Vector3 } {
+    const v = body.linvel();
+    const w = body.angvel();
+    return { linvel: new THREE.Vector3(v.x, v.y, v.z), angvel: new THREE.Vector3(w.x, w.y, w.z) };
+  }
+}
