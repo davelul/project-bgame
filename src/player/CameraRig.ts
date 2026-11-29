@@ -1,5 +1,6 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { PLAYER_GROUPS } from '../physics/groups';
 import { BODY } from './PlayerController';
 
 /**
@@ -95,7 +96,7 @@ export class CameraRig {
     // Ikke la kameraet gå gjennom trær og steiner
     if (wanted > 0.01) {
       const ray = new this.R.Ray(pivot, back);
-      const hit = this.world.castRay(ray, wanted + 0.3, true, undefined, undefined, exclude);
+      const hit = this.world.castRay(ray, wanted + 0.3, true, undefined, PLAYER_GROUPS, exclude);
       if (hit) wanted = Math.max(0.2, Math.min(wanted, hit.timeOfImpact - 0.3));
     }
     // Trekk inn raskt, slipp ut rolig

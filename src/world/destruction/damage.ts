@@ -1,0 +1,42 @@
+/**
+ * Hvor mye ting tåler, og hvor mye skade de tar av kraftstøt og harde støt.
+ */
+import { BLAST } from '../../magic/blast';
+
+export type DestructibleKind = 'barrel' | 'crate' | 'smallCrate' | 'fence' | 'rock';
+
+/** Liv for hver type. Kasser er skjøre, steiner tåler mye. */
+export const MAX_HP: Record<DestructibleKind, number> = {
+  smallCrate: 25,
+  crate: 40,
+  fence: 30,
+  barrel: 60,
+  rock: 75,
+};
+
+/** Skade fra kraftstøtet ved midten av trykkbølgen. */
+export const BLAST_DAMAGE = 50;
+/** Hvor langt unna midten skaden når, i tillegg til tingens størrelse (m). Kortere enn dyttet. */
+export const BLAST_DAMAGE_REACH = BLAST.radius * 0.55;
+
+/**
+ * Skade fra et kraftstøt `dist` meter unna tingens midte. `size` er omtrent
+ * tingens radius, så store ting kan treffes litt lenger unna.
+ */
+export function blastDamage(dist: number, size: number): number {
+  const reach = BLAST_DAMAGE_REACH + size;
+  if (dist >= reach) return 0;
+  const f = 1 - dist / reach;
+  return BLAST_DAMAGE * f * f * (3 - 2 * f);
+}
+
+/**
+ * Skade fra et hardt støt. `force` er kraften (N) i ett fysikk-steg, delt på
+ * massen blir det hvor brått tingen ble stoppet. Å stå stille, bli dyttet
+ * eller falle litt gir ingen skade.
+ */
+export const IMPACT_THRESHOLD = 220;
+export function impactDamage(force: number, mass: number): number {
+  if (mass <= 0) return 0;
+  return Math.max(0, (force / mass - IMPACT_THRESHOLD) / 7);
+}

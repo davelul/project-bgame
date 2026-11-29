@@ -1,5 +1,6 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { PLAYER_GROUPS } from '../physics/groups';
 import { horizontalVelocity, JumpState } from './movement';
 
 /**
@@ -49,7 +50,10 @@ export class PlayerController {
     this.body = world.createRigidBody(
       R.RigidBodyDesc.kinematicPositionBased().setTranslation(spawn.x, spawn.y + BODY.centerY, spawn.z),
     );
-    this.collider = world.createCollider(R.ColliderDesc.capsule(BODY.halfHeight, BODY.radius), this.body);
+    this.collider = world.createCollider(
+      R.ColliderDesc.capsule(BODY.halfHeight, BODY.radius).setCollisionGroups(PLAYER_GROUPS),
+      this.body,
+    );
 
     this.controller = world.createCharacterController(0.02);
     this.controller.setUp({ x: 0, y: 1, z: 0 });
@@ -79,7 +83,7 @@ export class PlayerController {
     this.velocity.set(h.x, j.vy, h.z);
 
     const desired = { x: this.velocity.x * dt, y: this.velocity.y * dt, z: this.velocity.z * dt };
-    this.controller.computeColliderMovement(this.collider, desired);
+    this.controller.computeColliderMovement(this.collider, desired, undefined, PLAYER_GROUPS);
     const moved = this.controller.computedMovement();
     const wasGrounded = this.grounded;
     this.grounded = this.controller.computedGrounded();
