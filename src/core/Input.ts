@@ -3,7 +3,18 @@
  * taster. Da kan keybinds endres i innstillinger (milepæl 2) uten å røre
  * spillkoden.
  */
-export type Action = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'sprint' | 'toggleView';
+import { MouseSpikeFilter } from './MouseFilter';
+
+export type Action =
+  | 'forward'
+  | 'back'
+  | 'left'
+  | 'right'
+  | 'jump'
+  | 'sprint'
+  | 'toggleView'
+  | 'switchCharacter'
+  | 'switchWeapon';
 
 export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   forward: ['KeyW', 'ArrowUp'],
@@ -13,6 +24,9 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   jump: ['Space'],
   sprint: ['ShiftLeft', 'ShiftRight'],
   toggleView: ['KeyV'],
+  // Midlertidig til karaktervalget kommer i menyen (milepæl 2)
+  switchCharacter: ['KeyC'],
+  switchWeapon: ['KeyX'],
 };
 
 export class Input {
@@ -25,6 +39,7 @@ export class Input {
   pointerLocked = false;
 
   private down = new Set<string>();
+  private readonly mouseFilter = new MouseSpikeFilter();
   private pressedThisFrame = new Set<string>();
 
   constructor(target: HTMLElement) {
@@ -37,13 +52,21 @@ export class Input {
     window.addEventListener('blur', () => this.down.clear());
 
     target.addEventListener('click', () => {
-      if (!this.pointerLocked) void target.requestPointerLock();
+      if (!this.pointerLocked) this.lockPointer(target);
     });
     document.addEventListener('pointerlockchange', () => {
       this.pointerLocked = document.pointerLockElement === target;
+      this.mouseFilter.reset();
+      // Første hendelse etter låsing kan inneholde et stort hopp
+      this.skipNextMove = true;
     });
     document.addEventListener('mousemove', (e) => {
       if (!this.pointerLocked) return;
+      if (this.skipNextMove) {
+        this.skipNextMove = false;
+        return;
+      }
+      if (!this.mouseFilter.accept(e.movementX, e.movementY)) return;
       this.mouseDX += e.movementX;
       this.mouseDY += e.movementY;
     });
@@ -51,6 +74,27 @@ export class Input {
       this.wheel += Math.sign(e.deltaY);
       e.preventDefault();
     }, { passive: false });
+  }
+
+  private skipNextMove = false;
+
+  /**
+   * Låser musa. «unadjustedMovement» gir rå musebevegelse uten
+   * Windows-akselerasjon, og unngår de fleste falske hopp. Nettlesere som
+   * ikke støtter det faller tilbake til vanlig lås.
+   */
+  private lockPointer(target: HTMLElement): void {
+    try {
+      const result = (target.requestPointerLock as (o?: { unadjustedMovement?: boolean }) => Promise<void> | void)
+        .call(target, { unadjustedMovement: true });
+      if (result && typeof result.catch === 'function') {
+        result.catch(() => {
+          void target.requestPointerLock();
+        });
+      }
+    } catch {
+      void target.requestPointerLock();
+    }
   }
 
   private isBound(code: string): boolean {

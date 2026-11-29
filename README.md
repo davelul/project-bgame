@@ -24,6 +24,8 @@ npm run dev
 | Space | Hopp (hold for høyere hopp) |
 | V | Bytt mellom første- og tredjeperson |
 | Musehjul | Zoom i tredjeperson |
+| C | Bytt mellom gutt og jente (midlertidig, flyttes til menyen) |
+| X | Bytt mellom stav og tryllestav (midlertidig) |
 | Esc | Slipp musa |
 
 ## Kommandoer
