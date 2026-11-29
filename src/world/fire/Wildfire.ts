@@ -165,6 +165,11 @@ export class Wildfire {
     return this.burningProps.size;
   }
 
+  /** Brenner det i gresset her? */
+  isBurningAt(x: number, z: number): boolean {
+    return this.grid.isBurning(x, z);
+  }
+
   /** Setter fyr på alt rundt et punkt (ildkula). */
   igniteAt(point: THREE.Vector3, radius: number): void {
     this.grid.ignite(point.x, point.z, radius, this.rng);
