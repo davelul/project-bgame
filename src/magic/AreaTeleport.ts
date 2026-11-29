@@ -166,6 +166,12 @@ export class AreaTeleport {
   private readonly markCentre = new THREE.Vector3();
   private readonly destCentre = new THREE.Vector3();
   private readonly aimPoint = new THREE.Vector3();
+  /** Når du merker oppe i et tre eller mot en stein: midten av kula der siktet traff. */
+  private readonly airPoint = new THREE.Vector3();
+  private aimInAir = false;
+  /** Ting siktet kan treffe som ikke har egen fysikk (trekronene). */
+  solids: THREE.Object3D[] = [];
+  private readonly raycaster = new THREE.Raycaster();
   private aimValid = false;
   private markRadius: number = AREA.radius;
   private travellers: Traveller[] = [];
@@ -241,7 +247,7 @@ export class AreaTeleport {
         return 'none';
       }
       this.markRadius = this.radius;
-      this.markCentre.copy(this.aimPoint).setY(this.aimPoint.y + this.markRadius * AREA.centerUp);
+      this.aimCentre(this.markCentre, this.markRadius);
       this.mode = 'marked';
       this.sounds.mark();
       this.glitter();
@@ -266,6 +272,18 @@ export class AreaTeleport {
       return;
     }
     const g = this.groundAt(from, dir);
+    this.aimInAir = false;
+    if (this.mode === 'aim') {
+      // Oppe i et tre eller mot en stein? Da legges kula der siktet traff.
+      const air = this.airHit(from, dir);
+      if (air) {
+        this.airPoint.copy(air);
+        this.aimInAir = true;
+        this.aimValid = true;
+        if (g) this.aimPoint.copy(g);
+        return;
+      }
+    }
     this.aimValid = !!g;
     if (!g) return;
     this.aimPoint.copy(g);
@@ -336,7 +354,7 @@ export class AreaTeleport {
     // Kuppelen som følger siktet
     this.aimDome.visible = aiming && this.aimValid;
     if (this.aimDome.visible) {
-      this.aimDome.position.copy(this.aimPoint).setY(this.aimPoint.y + this.radius * AREA.centerUp);
+      this.aimCentre(this.aimDome.position, this.radius);
       this.aimDome.scale.setScalar(this.radius);
       this.aimDome.rotation.y += dt * 0.4;
     }
@@ -490,6 +508,38 @@ export class AreaTeleport {
       return true;
     }, undefined, undefined, this.exclude);
     return [...this.bodies.values()];
+  }
+
+  /** Midten av kula du sikter med: der siktet traff i lufta, ellers litt over bakken. */
+  private aimCentre(out: THREE.Vector3, radius: number): THREE.Vector3 {
+    if (this.aimInAir) return out.copy(this.airPoint);
+    return out.copy(this.aimPoint).setY(this.aimPoint.y + radius * AREA.centerUp);
+  }
+
+  /**
+   * Treffer siktet noe som står opp fra bakken (en trestamme, en trekrone,
+   * siden av en stein) før det treffer bakken? Da er det punktet.
+   */
+  private airHit(from: THREE.Vector3, dir: THREE.Vector3): THREE.Vector3 | null {
+    let best: number = TELEPORT.range;
+    let point: THREE.Vector3 | null = null;
+    // Trekronene og stammene, nøyaktig etter formen
+    this.raycaster.set(from, dir);
+    this.raycaster.far = TELEPORT.range;
+    const hits = this.raycaster.intersectObjects(this.solids, false);
+    if (hits.length && hits[0].distance < best) {
+      best = hits[0].distance;
+      point = hits[0].point.clone();
+    }
+    // Bratte flater i fysikken (steiner, gjerder): ikke bakken
+    this.ray.origin = { x: from.x, y: from.y, z: from.z };
+    this.ray.dir = { x: dir.x, y: dir.y, z: dir.z };
+    const hit = this.physics.world.castRayAndGetNormal(this.ray, best, true, this.R.QueryFilterFlags.EXCLUDE_DYNAMIC, PLAYER_GROUPS, this.exclude);
+    if (hit) {
+      if (hit.normal.y > 0.75) return null; // bakken (eller flat topp) er nærmest
+      point = new THREE.Vector3().copy(from).addScaledVector(dir, hit.timeOfImpact);
+    }
+    return point;
   }
 
   /** Bakken der siktet treffer (eller under punktet lengst ute). */

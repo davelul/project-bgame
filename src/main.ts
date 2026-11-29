@@ -292,6 +292,7 @@ async function main(): Promise<void> {
   const teleportIndex = SPELLS.findIndex((s) => s.id === 'teleport');
   area.onSend = () => spells.setCooldown(teleportIndex, AREA.cooldown);
   area.onEject = (body) => destruction.protect(body, 2.5);
+  area.solids = forest.trees.group.children;
   area.altKey = () => keyLabel(bindings.altCast[0] || bindings.altCast[1] || 'KeyE');
   const shieldIndex = SPELLS.findIndex((s) => s.id === 'shield');
   shield.onLower = () => spells.setCooldown(shieldIndex, SHIELD.recharge);
