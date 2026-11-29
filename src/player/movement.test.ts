@@ -83,3 +83,19 @@ describe('hopp', () => {
     expect(js.update(-1, false, true, true, dt).jumped).toBe(false);
   });
 });
+
+describe('glatt bakke', () => {
+  it('du sklir lenger før du stopper når det er vått', () => {
+    const dt = 1 / 60;
+    const stop = (grip: number): number => {
+      let v: { x: number; z: number } = { x: MOVE.sprintSpeed, z: 0 };
+      let dist = 0;
+      for (let i = 0; i < 600 && v.x > 0.01; i++) {
+        v = horizontalVelocity(v, { x: 0, z: 0 }, false, true, dt, grip);
+        dist += v.x * dt;
+      }
+      return dist;
+    };
+    expect(stop(0.32)).toBeGreaterThan(stop(1) * 5);
+  });
+});

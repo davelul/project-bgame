@@ -1,5 +1,5 @@
 import { ACTIONS, DEFAULT_BINDINGS, cloneBindings, keyLabel, rebind, RESERVED, unboundActions, type Action, type Bindings } from '../core/keybinds';
-import { DEFAULT_SETTINGS, LIMITS, type Quality, type Settings } from '../core/settings';
+import { DEFAULT_SETTINGS, LIMITS, type Settings } from '../core/settings';
 import type { Gender, Weapon } from '../player/wizard/WizardModel';
 
 /**
@@ -203,6 +203,16 @@ export class Menus {
       ]),
       this.toggle('Vis FPS', 'showFps'),
     );
+    general.append(el('h2', 'menu-label', 'Vær'));
+    general.append(
+      this.segmented('Vær', 'weather', [
+        { value: 'auto', label: 'Auto', sub: 'Skifter' },
+        { value: 'sun', label: 'Sol', sub: 'Klart' },
+        { value: 'rain', label: 'Regn', sub: 'Glatt' },
+        { value: 'fog', label: 'Tåke', sub: 'Tett' },
+        { value: 'wind', label: 'Vind', sub: 'Blåser' },
+      ]),
+    );
     general.append(el('h2', 'menu-label', 'Lyd'));
     general.append(this.toggle('Lyd', 'soundOn'));
     const volume = this.slider('Lydstyrke', 'volume', LIMITS.volume, (v) => `${Math.round(v * 100)} %`);
@@ -361,7 +371,11 @@ export class Menus {
     return b;
   }
 
-  private segmented(label: string, key: 'quality', options: { value: Quality; label: string; sub: string }[]): HTMLDivElement {
+  private segmented<K extends 'quality' | 'weather'>(
+    label: string,
+    key: K,
+    options: { value: Settings[K]; label: string; sub: string }[],
+  ): HTMLDivElement {
     const row = el('div', 'setting-row setting-seg');
     row.append(el('span', 'setting-name', label));
     const group = el('div', 'seg');

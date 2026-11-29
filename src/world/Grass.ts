@@ -11,14 +11,17 @@ import { isInPond } from './terrainHeight';
 export interface WindUniforms {
   uTime: { value: number };
   uWind: { value: number };
+  /** Vinden som vektor (x, z): gresset lener seg med den. */
+  uLean: { value: THREE.Vector2 };
 }
 
 function windMaterial(base: THREE.MeshStandardMaterial, uniforms: WindUniforms, bendy: number): THREE.MeshStandardMaterial {
   base.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;
     shader.uniforms.uWind = uniforms.uWind;
+    shader.uniforms.uLean = uniforms.uLean;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uWind;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uWind;\nuniform vec2 uLean;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -26,8 +29,9 @@ function windMaterial(base: THREE.MeshStandardMaterial, uniforms: WindUniforms, 
         float sway = sin(uTime * 1.7 + wp.x * 0.35 + wp.z * 0.25) * 0.6
                    + sin(uTime * 3.1 + wp.x * 0.9) * 0.25;
         float bend = max(position.y, 0.0) * ${bendy.toFixed(2)} * uWind;
-        transformed.x += sway * bend;
-        transformed.z += sway * bend * 0.5;`,
+        float lean = max(position.y, 0.0) * ${bendy.toFixed(2)};
+        transformed.x += sway * bend + uLean.x * lean;
+        transformed.z += sway * bend * 0.5 + uLean.y * lean;`,
       );
   };
   return base;
@@ -35,7 +39,7 @@ function windMaterial(base: THREE.MeshStandardMaterial, uniforms: WindUniforms, 
 
 export class Grass {
   readonly group = new THREE.Group();
-  readonly uniforms: WindUniforms = { uTime: { value: 0 }, uWind: { value: 1 } };
+  readonly uniforms: WindUniforms = { uTime: { value: 0 }, uWind: { value: 1 }, uLean: { value: new THREE.Vector2() } };
   private readonly meshes: { mesh: THREE.InstancedMesh; full: number }[] = [];
   /** Gress og blomster som kan brenne (se fire/Wildfire.ts). */
   readonly burnables: THREE.InstancedMesh[] = [];

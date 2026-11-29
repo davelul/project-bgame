@@ -17,9 +17,11 @@ export class Forest {
   readonly grass: Grass;
   readonly pond: Pond;
   readonly motes: MagicMotes;
+  readonly sky: THREE.Mesh;
 
   constructor(scene: THREE.Scene, sunDirection: THREE.Vector3) {
-    scene.add(createSky(sunDirection));
+    this.sky = createSky(sunDirection);
+    scene.add(this.sky);
     this.terrain = new Terrain();
     this.trees = new Trees(this.terrain);
     this.rocks = new Rocks(this.terrain);

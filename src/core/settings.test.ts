@@ -7,7 +7,7 @@ describe('sanitizeSettings', () => {
   });
 
   it('beholder gyldige verdier', () => {
-    const s = { sensitivity: 1.5, invertY: true, fov: 90, quality: 'low', soundOn: false, volume: 0.3, showFps: false } as const;
+    const s = { sensitivity: 1.5, invertY: true, fov: 90, quality: 'low', soundOn: false, volume: 0.3, showFps: false, weather: 'rain' } as const;
     expect(sanitizeSettings(s)).toEqual(s);
   });
 
@@ -19,12 +19,13 @@ describe('sanitizeSettings', () => {
   });
 
   it('avviser feil typer og ukjente verdier', () => {
-    const s = sanitizeSettings({ sensitivity: 'fort', fov: NaN, quality: 'ultra', invertY: 'ja', showFps: 1 });
+    const s = sanitizeSettings({ sensitivity: 'fort', fov: NaN, quality: 'ultra', invertY: 'ja', showFps: 1, weather: 'snø' });
     expect(s.sensitivity).toBe(DEFAULT_SETTINGS.sensitivity);
     expect(s.fov).toBe(DEFAULT_SETTINGS.fov);
     expect(s.quality).toBe(DEFAULT_SETTINGS.quality);
     expect(s.invertY).toBe(false);
     expect(s.showFps).toBe(true);
+    expect(s.weather).toBe('auto');
   });
 
   it('runder synsfelt til hele grader', () => {

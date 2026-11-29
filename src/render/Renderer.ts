@@ -7,6 +7,7 @@ export class Renderer {
   readonly scene: THREE.Scene;
   readonly camera: THREE.PerspectiveCamera;
   readonly sun: THREE.DirectionalLight;
+  readonly hemi: THREE.HemisphereLight;
   readonly sunDirection = new THREE.Vector3(0.55, 0.75, 0.35).normalize();
 
   constructor(container: HTMLElement) {
@@ -25,8 +26,8 @@ export class Renderer {
 
     this.camera = new THREE.PerspectiveCamera(65, container.clientWidth / container.clientHeight, 0.1, 900);
 
-    const hemi = new THREE.HemisphereLight('#d6ecff', '#5d8a45', 1.25);
-    this.scene.add(hemi);
+    this.hemi = new THREE.HemisphereLight('#d6ecff', '#5d8a45', 1.25);
+    this.scene.add(this.hemi);
 
     this.sun = new THREE.DirectionalLight('#fff0d0', 2.6);
     this.sun.position.copy(this.sunDirection).multiplyScalar(60);

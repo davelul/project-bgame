@@ -1,3 +1,4 @@
+import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { EventBus, type GameEvents } from './core/EventBus';
 import { FixedStepLoop } from './core/FixedStepLoop';
@@ -57,6 +58,10 @@ import { Chunks } from './world/cut/Chunks';
 import { Buildings } from './world/buildings/Buildings';
 import { WorldCutter } from './world/cut/WorldCutter';
 import { CutMagic } from './magic/CutMagic';
+import { groundGrip, WeatherState, WIND } from './world/weather/weather';
+import { WeatherFx } from './world/weather/WeatherFx';
+import { pushWithWind } from './world/weather/windPush';
+import { createRng } from './core/random';
 import { rayThrough, strokeWedge } from './magic/cutMath';
 import { CutSounds } from './audio/CutSounds';
 
@@ -107,6 +112,25 @@ async function main(): Promise<void> {
 
   const audio = new AudioEngine();
   const ambience = new Ambience(audio);
+  // Været: skifter av seg selv, eller fast fra innstillingene
+  const weather = new WeatherState(createRng(Date.now() % 100000));
+  const weatherFx = new WeatherFx(
+    gfx.scene,
+    forest.sky,
+    gfx.sun,
+    gfx.hemi,
+    gfx.renderer,
+    forest.terrain.mesh,
+    dust,
+    (x, z) => forest.terrain.heightAt(x, z),
+  );
+  // Står noe over et punkt (et tak)? Da når verken vind eller regn dit.
+  const upRay = new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 });
+  function sheltered(x: number, y: number, z: number, body?: RAPIER.RigidBody): boolean {
+    upRay.origin = { x, y, z };
+    return !!physics.world.castRay(upRay, 7, true, undefined, undefined, player.collider, body);
+  }
+  let rainShelter = 0;
   const ui = new UiSounds(audio);
   const steps = new PlayerSounds(audio);
 
@@ -135,6 +159,8 @@ async function main(): Promise<void> {
     forest.setQuality(q);
     fps.setVisible(s.showFps && state.state !== 'menu');
     audio.setVolume(s.volume, s.soundOn);
+    weather.clock.choose(s.weather);
+    weatherFx.setQuality(s.quality);
   }
 
   const bindings = sanitizeBindings(load<Bindings>('keybinds', DEFAULT_BINDINGS));
@@ -562,6 +588,10 @@ async function main(): Promise<void> {
     gfx.camera.quaternion.slerp(showQuat, k);
   }
 
+  if (settings.weather !== 'auto') {
+    weather.snap(settings.weather);
+    weather.clock.choice = settings.weather;
+  } else weather.snap('sun');
   applySettings(settings);
   gfx.camera.fov = settings.fov;
   gfx.camera.updateProjectionMatrix();
@@ -583,6 +613,14 @@ async function main(): Promise<void> {
       const wish = new THREE.Vector3().addScaledVector(fwd, f).addScaledVector(right, s);
       if (wish.lengthSq() > 1) wish.normalize();
 
+      // Været: glatt på våt bakke, og vinden skyver deg (ikke under tak)
+      const roof = (weather.wet > 0.02 || weather.strength >= WIND.calm) && sheltered(player.feet.x, player.feet.y + 1.9, player.feet.z);
+      player.grip = roof ? 1 : groundGrip(weather.wet);
+      if (!roof && weather.strength >= WIND.calm && faintT < 0) {
+        const push = player.grounded ? WIND.player : WIND.playerAir;
+        player.drift.x += weather.wind.x * push;
+        player.drift.z += weather.wind.z * push;
+      }
       const wasGrounded = player.grounded;
       player.step(
         {
@@ -609,6 +647,12 @@ async function main(): Promise<void> {
       });
       input.endFrame();
 
+      fireball.wind.set(weather.wind.x * WIND.fireball, 0, weather.wind.z * WIND.fireball);
+      wildfire.weather = weather.fire;
+      pushWithWind(physics.world, player.feet, weather.wind, weather.strength, dt, (b) => {
+        const t = b.translation();
+        return sheltered(t.x, t.y + 0.6, t.z, b);
+      });
       blast.fixedUpdate(dt);
       meteor.fixedUpdate(dt);
       if (faintT < 0) blackHole.fixedUpdate(dt, player);
@@ -730,7 +774,16 @@ async function main(): Promise<void> {
       fireSmoke.update(frameDt);
       dust.update(frameDt);
       ambience.update(frameDt);
-      forest.grass.uniforms.uWind.value = 0.75 + ambience.gust * 0.6;
+      weather.update(frameDt, ambience.gust);
+      const wp = weather.params;
+      ambience.setWeather(wp.wind, wp.rain * (1 - rainShelter * 0.45), wp.fog);
+      // Regnet vises ikke inne i husene
+      gfx.camera.getWorldPosition(aimFrom);
+      const under = wp.rain > 0.01 && sheltered(aimFrom.x, aimFrom.y + 0.3, aimFrom.z);
+      rainShelter += ((under ? 1 : 0) - rainShelter) * Math.min(1, frameDt * 5);
+      weatherFx.update(frameDt, weather, gfx.camera, feet, playing, rainShelter);
+      forest.grass.uniforms.uWind.value = 0.7 + weather.strength * 1.5 + ambience.gust * 0.25;
+      forest.grass.uniforms.uLean.value.set(weather.wind.x, weather.wind.z).multiplyScalar(0.12);
       audio.updateListener(gfx.camera);
       gfx.render();
       fps.update(frameDt);
@@ -757,7 +810,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {

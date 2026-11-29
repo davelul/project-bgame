@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../../core/random';
+import type { FireWeather } from '../weather/weather';
 import { CellState, FIRE_GRID, FireGrid } from './FireGrid';
 
 const full = () => 1;
 
-function run(g: FireGrid, seconds: number, rng = createRng(7)): void {
-  for (let t = 0; t < seconds; t += 0.1) g.step(0.1, rng);
+function run(g: FireGrid, seconds: number, rng = createRng(7), weather?: FireWeather): void {
+  for (let t = 0; t < seconds; t += 0.1) g.step(0.1, rng, weather);
+}
+
+function touched(g: FireGrid): number {
+  let n = 0;
+  for (let i = 0; i < g.state.length; i++) if (g.state[i] !== CellState.Fresh) n++;
+  return n;
 }
 
 describe('brann i gresset', () => {
@@ -54,3 +61,32 @@ describe('brann i gresset', () => {
     expect(g.ignite(0, 0, 1, rng)).toBe(0);
   });
 });
+
+describe('brann og vær', () => {
+  it('regn slokker brannen før den rekker å spre seg', () => {
+    const dry = new FireGrid(20, full);
+    const wet = new FireGrid(20, full);
+    dry.ignite(0, 0, 1, createRng(1));
+    wet.ignite(0, 0, 1, createRng(1));
+    run(dry, 8);
+    run(wet, 8, createRng(7), { damp: 1, windX: 0, windZ: 0 });
+    expect(wet.burningCount).toBe(0);
+    expect(touched(wet)).toBeLessThan(touched(dry) / 3);
+  });
+
+  it('vinden driver brannen med seg', () => {
+    const g = new FireGrid(30, full);
+    g.ignite(0, 0, 1, createRng(1));
+    run(g, 10, createRng(7), { damp: 0, windX: 1.2, windZ: 0 });
+    let down = 0;
+    let up = 0;
+    for (let i = 0; i < g.state.length; i++) {
+      if (g.state[i] === CellState.Fresh) continue;
+      const c = g.centre(i);
+      if (c.x > 3) down++;
+      if (c.x < -3) up++;
+    }
+    expect(down).toBeGreaterThan(up * 2);
+  });
+});
+
