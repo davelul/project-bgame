@@ -34,6 +34,9 @@ import { ShieldSounds } from './audio/ShieldSounds';
 import { HouseSounds } from './audio/HouseSounds';
 import { FIRE_EXPLOSION, FORCE_EXPLOSION, METEOR, METEOR_EXPLOSION, shakeAt, type Explosion } from './magic/blast';
 import { Meteor } from './magic/Meteor';
+import { BlackHole } from './magic/BlackHole';
+import { VoidSounds } from './audio/VoidSounds';
+import { collapseExplosion } from './magic/voidMath';
 import { MeteorSounds } from './audio/MeteorSounds';
 import { pushBodies } from './magic/push';
 import { CRATER } from './world/crater';
@@ -364,6 +367,9 @@ async function main(): Promise<void> {
       case 'meteor':
         cast = meteor.call(player.feet);
         break;
+      case 'void':
+        cast = blackHole.open(gfx.camera.getWorldPosition(new THREE.Vector3()));
+        break;
       case 'cut':
         // Klikk med Kutt valgt: tegnemodus (selve kuttet skjer når streken slippes)
         cutMagic.enter();
@@ -501,6 +507,26 @@ async function main(): Promise<void> {
     if (dmg > 0 && shield.absorb(point, dmg)) return;
     hurt(dmg, point, METEOR_EXPLOSION);
   };
+  // Svart hull: drar alt inn i en virvel, spiser det og kollapser til slutt
+  const blackHole = new BlackHole(physics, props, chunks, destruction, sparks, dust, new VoidSounds(audio), player.collider);
+  gfx.scene.add(blackHole.group);
+  const holeQ = new THREE.Quaternion();
+  blackHole.onBite = (centre, radius) => {
+    holeQ.setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6));
+    worldCutter.cut(centre, radius, holeQ);
+  };
+  blackHole.onHurt = (amount, from) => hurt(amount, from);
+  blackHole.onCollapse = (centre, eaten) => {
+    const e = collapseExplosion(eaten);
+    pushBodies(physics, centre, e);
+    destruction.blast(centre, e);
+    const c = player.feet;
+    const dist = Math.hypot(centre.x - c.x, centre.y - (c.y + 0.9), centre.z - c.z);
+    rig.shake(shakeAt(dist, e.radius) * 0.8);
+    const dmg = selfBlastDamage(dist, e);
+    if (dmg > 0 && shield.absorb(centre, dmg)) return;
+    hurt(dmg, centre, e);
+  };
   physics.onContactForce = (h1, h2, force) => {
     destruction.contact(h1, h2, force);
     chunks.contact(h1, h2, force);
@@ -585,6 +611,8 @@ async function main(): Promise<void> {
 
       blast.fixedUpdate(dt);
       meteor.fixedUpdate(dt);
+      if (faintT < 0) blackHole.fixedUpdate(dt, player);
+      else blackHole.fixedUpdate(dt, { feet: player.feet, drift: new THREE.Vector3() });
       fireball.fixedUpdate(dt);
       shield.fixedUpdate(dt, player.feet);
       area.fixedUpdate(dt);
@@ -670,6 +698,13 @@ async function main(): Promise<void> {
       }
       meteor.aim(aimFrom, aimDir, meteorAim);
       meteor.update(frameDt, alpha);
+      const holeAim = playing && faintT < 0 && !wheel.open && spells.current.id === 'void';
+      if (holeAim) {
+        gfx.camera.getWorldPosition(aimFrom);
+        gfx.camera.getWorldDirection(aimDir);
+      }
+      blackHole.aim(aimFrom, aimDir, holeAim);
+      blackHole.update(frameDt);
       wildfire.update(frameDt, playing);
       shield.update(frameDt, alpha, gfx.camera);
       // Markør der du havner hvis du teleporterer nå
@@ -722,7 +757,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, meteor, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {
