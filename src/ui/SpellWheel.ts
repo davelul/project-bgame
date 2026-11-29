@@ -80,7 +80,8 @@ export class SpellWheel {
   }
 
   /** Merket nede på skjermen: valgt formel og nedkjøling. */
-  updateBadge(book: SpellBook): void {
+  /** `active` = hvor mye som er igjen (0–1) av en formel som varer, som skjoldet. */
+  updateBadge(book: SpellBook, active?: number): void {
     if (this.shownSelected !== book.selected) {
       this.shownSelected = book.selected;
       this.badgeIcon.innerHTML = SPELL_ICONS[book.current.id];
@@ -90,6 +91,11 @@ export class SpellWheel {
       this.badge.classList.add('pop');
     }
     const f = book.cooldownFraction(book.selected);
-    this.badgeCool.style.background = f > 0 ? `conic-gradient(rgba(10, 6, 30, 0.7) ${(f * 360).toFixed(1)}deg, transparent 0)` : 'none';
+    if (active !== undefined && book.current.id === 'shield') {
+      // Lysende ring som krymper etter hvert som skjoldet tæres
+      this.badgeCool.style.background = `conic-gradient(rgba(120, 210, 255, 0.45) ${(active * 360).toFixed(1)}deg, transparent 0)`;
+    } else {
+      this.badgeCool.style.background = f > 0 ? `conic-gradient(rgba(10, 6, 30, 0.7) ${(f * 360).toFixed(1)}deg, transparent 0)` : 'none';
+    }
   }
 }

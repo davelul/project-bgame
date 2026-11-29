@@ -5,6 +5,7 @@ import type { Particles } from '../fx/Particles';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { FIRE, FIRE_EXPLOSION } from './blast';
 import { pushBodies } from './push';
+import type { Deflector } from './shieldMath';
 
 /**
  * Ildkula: en flammende kule med røykhale som flyr dit siktet peker og
@@ -46,6 +47,8 @@ export class Fireball {
   private scorches: Scorch[] = [];
   private readonly flashLight = new THREE.PointLight('#ff9a3c', 0, 22, 1.5);
   private readonly orbLight = new THREE.PointLight('#ff8a2a', 0, 9, 1.6);
+  /** Skjold som prosjektilene preller av. */
+  deflector?: Deflector;
   private readonly R: typeof RAPIER;
   private readonly ray: RAPIER.Ray;
   private readonly coreGeo = new THREE.IcosahedronGeometry(0.16, 1);
@@ -108,6 +111,13 @@ export class Fireball {
       this.ray.origin = { x: p.pos.x, y: p.pos.y, z: p.pos.z };
       this.ray.dir = { x: p.dir.x, y: p.dir.y, z: p.dir.z };
       const hit = world.castRayAndGetNormal(this.ray, step, true, undefined, undefined, this.exclude);
+      // Preller av kraftskjoldet?
+      const shieldT = this.deflector?.hitDistance(p.pos, p.dir, step) ?? null;
+      if (shieldT !== null && (!hit || shieldT < hit.timeOfImpact)) {
+        this.deflector!.deflect(p.pos, p.dir, shieldT, 1);
+        p.traveled += shieldT;
+        continue;
+      }
       if (hit) {
         const point = p.pos.clone().addScaledVector(p.dir, hit.timeOfImpact);
         const n = new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z);

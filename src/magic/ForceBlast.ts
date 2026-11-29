@@ -5,6 +5,7 @@ import type { Particles } from '../fx/Particles';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { BLAST, Cooldown, FORCE_EXPLOSION } from './blast';
 import { pushBodies } from './push';
+import type { Deflector } from './shieldMath';
 
 /**
  * Kraftstøtet: en glødende kule som flyr fra staven dit siktet peker og
@@ -38,6 +39,8 @@ export class ForceBlast {
   private waves: Shockwave[] = [];
   private readonly flashLight = new THREE.PointLight('#9be7ff', 0, 14, 1.6);
   private readonly orbLight = new THREE.PointLight('#8fdcff', 0, 6, 1.8);
+  /** Skjold som prosjektilene preller av. */
+  deflector?: Deflector;
   private readonly R: typeof RAPIER;
   private readonly ray: RAPIER.Ray;
   private readonly ringGeo = new THREE.RingGeometry(0.85, 1, 40);
@@ -86,6 +89,13 @@ export class ForceBlast {
       this.ray.origin = { x: p.pos.x, y: p.pos.y, z: p.pos.z };
       this.ray.dir = { x: p.dir.x, y: p.dir.y, z: p.dir.z };
       const hit = world.castRayAndGetNormal(this.ray, step, true, undefined, undefined, this.exclude);
+      // Preller av kraftskjoldet?
+      const shieldT = this.deflector?.hitDistance(p.pos, p.dir, step) ?? null;
+      if (shieldT !== null && (!hit || shieldT < hit.timeOfImpact)) {
+        this.deflector!.deflect(p.pos, p.dir, shieldT, 0.5);
+        p.traveled += shieldT;
+        continue;
+      }
       if (hit) {
         const point = p.pos.clone().addScaledVector(p.dir, hit.timeOfImpact);
         const n = new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z);
