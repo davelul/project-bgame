@@ -216,8 +216,8 @@ export class Wildfire {
 
     // Trær
     for (const t of this.trees) {
-      // I regnet brenner trærne fortere ut
-      t.timer += t.state === 'burning' ? dt * burn : dt;
+      // I regnet brenner trærne fortere ut (men et tre brenner lenger enn gress)
+      t.timer += t.state === 'burning' ? dt * (1 + (burn - 1) * 0.5) : dt;
       if (t.state === 'fresh') {
         // Brennende gress ved stammen kan tenne treet
         if (g.isBurning(t.info.x, t.info.z) && this.rng() < WILDFIRE.treeCatch * catchK * dt) this.igniteTree(t);

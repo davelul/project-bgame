@@ -17,17 +17,23 @@ const SKY = {
   overcast: { top: new THREE.Color('#7d8c9c'), horizon: new THREE.Color('#bcc5cc'), bottom: new THREE.Color('#a9b5ad') },
   fog: new THREE.Color('#c8d0d3'),
   sun: new THREE.Color('#fff2c4'),
+  storm: { top: new THREE.Color('#353d48'), horizon: new THREE.Color('#68717a'), bottom: new THREE.Color('#5b6660') },
+  flash: new THREE.Color('#e4eaff'),
 };
 const FOG = {
   clear: new THREE.Color('#cde6f5'),
   rain: new THREE.Color('#a9b4bc'),
   fog: new THREE.Color('#c8d0d3'),
+  storm: new THREE.Color('#6d767e'),
 };
 const SUN = { intensity: 2.6, hemi: 1.25, exposure: 1.05 };
 const WET_GROUND = new THREE.Color('#8d9590');
 const LEAVES = ['#d98a2b', '#c9a43a', '#9cbc4a', '#b4642c', '#e0b84a'].map((c) => new THREE.Color(c));
 const SPLASH = new THREE.Color('#d8e6f2');
 const GREY_CLOUD = new THREE.Color('#9aa3ab');
+const STORM_CLOUD = new THREE.Color('#4f5862');
+const CLOUD_GLOW = new THREE.Color('#5a6670');
+const STORM_GLOW = new THREE.Color('#242a31');
 
 /** Antall regndråper per grafikkvalg. */
 const RAIN_DROPS: Record<Quality, number> = { low: 1800, medium: 4000, high: 7000 };
@@ -191,24 +197,27 @@ export class WeatherFx {
   }
 
   /** `shelter` 0–1: hvor mye kameraet står under tak (da skjules regnet). */
-  update(dt: number, w: WeatherState, camera: THREE.Camera, player: THREE.Vector3, active: boolean, shelter = 0): void {
+  update(dt: number, w: WeatherState, camera: THREE.Camera, player: THREE.Vector3, active: boolean, shelter = 0, flash = 0): void {
     this.time += dt;
     const p = w.params;
     const cloud = p.cloud;
 
     // --- Himmel og lys
     const grey = Math.min(1, cloud * 1.15);
-    (this.skyU.topColor.value as THREE.Color).copy(SKY.clear.top).lerp(SKY.overcast.top, grey).lerp(SKY.fog, p.fog * 0.85);
-    (this.skyU.horizonColor.value as THREE.Color).copy(SKY.clear.horizon).lerp(SKY.overcast.horizon, grey).lerp(SKY.fog, p.fog);
-    (this.skyU.bottomColor.value as THREE.Color).copy(SKY.clear.bottom).lerp(SKY.overcast.bottom, grey).lerp(SKY.fog, p.fog);
+    // Storm gjør alt mørkt; et lynglimt lyser opp hele himmelen
+    const st = p.storm;
+    const fl = Math.min(1, flash);
+    (this.skyU.topColor.value as THREE.Color).copy(SKY.clear.top).lerp(SKY.overcast.top, grey).lerp(SKY.fog, p.fog * 0.85).lerp(SKY.storm.top, st).lerp(SKY.flash, fl * 0.75);
+    (this.skyU.horizonColor.value as THREE.Color).copy(SKY.clear.horizon).lerp(SKY.overcast.horizon, grey).lerp(SKY.fog, p.fog).lerp(SKY.storm.horizon, st).lerp(SKY.flash, fl * 0.85);
+    (this.skyU.bottomColor.value as THREE.Color).copy(SKY.clear.bottom).lerp(SKY.overcast.bottom, grey).lerp(SKY.fog, p.fog).lerp(SKY.storm.bottom, st).lerp(SKY.flash, fl * 0.5);
     const sunny = Math.pow(1 - Math.min(1, cloud), 1.6);
     (this.skyU.sunColor.value as THREE.Color).copy(SKY.sun).multiplyScalar(sunny * (1 - p.fog));
-    this.sun.intensity = SUN.intensity * (0.3 + 0.7 * sunny) * (1 - p.fog * 0.35);
-    this.hemi.intensity = SUN.hemi * (1 - cloud * 0.18);
-    this.gl.toneMappingExposure = SUN.exposure * (1 - p.rain * 0.08);
+    this.sun.intensity = SUN.intensity * (0.3 + 0.7 * sunny) * (1 - p.fog * 0.35) * (1 - st * 0.55);
+    this.hemi.intensity = SUN.hemi * (1 - cloud * 0.18) * (1 - st * 0.3) + fl * 1.6;
+    this.gl.toneMappingExposure = SUN.exposure * (1 - p.rain * 0.08) + fl * 0.25;
 
     // --- Tåke: tettere i regn, veldig tett i tåka
-    this.fog.color.copy(FOG.clear).lerp(FOG.rain, p.rain).lerp(FOG.fog, p.fog);
+    this.fog.color.copy(FOG.clear).lerp(FOG.rain, p.rain).lerp(FOG.fog, p.fog).lerp(FOG.storm, st).lerp(SKY.flash, fl * 0.6);
     this.fog.near = THREE.MathUtils.lerp(THREE.MathUtils.lerp(55, 22, p.rain), 3, p.fog);
     this.fog.far = THREE.MathUtils.lerp(THREE.MathUtils.lerp(160, 95, p.rain), 42, p.fog);
 
@@ -219,7 +228,8 @@ export class WeatherFx {
     // --- Skyer
     const shown = Math.round(CLOUDS * Math.min(1, 0.18 + cloud * 0.95));
     this.clouds.count = shown * PUFFS;
-    this.cloudMat.color.setRGB(1, 1, 1).lerp(GREY_CLOUD, Math.max(0, cloud - 0.3) * 1.2);
+    this.cloudMat.color.setRGB(1, 1, 1).lerp(GREY_CLOUD, Math.max(0, cloud - 0.3) * 1.2).lerp(STORM_CLOUD, st);
+    this.cloudMat.emissive.copy(CLOUD_GLOW).lerp(STORM_GLOW, st).lerp(SKY.flash, fl * 0.8);
     // I tåka forsvinner skyene i det grå
     this.cloudMat.opacity = 1 - p.fog * 0.92;
     this.clouds.visible = this.cloudMat.opacity > 0.02;
