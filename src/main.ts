@@ -37,6 +37,7 @@ import { Menus, type Profile } from './ui/Menus';
 import { Forest } from './world/Forest';
 import { Destruction } from './world/destruction/Destruction';
 import { Props } from './world/Props';
+import { Wildfire } from './world/fire/Wildfire';
 
 /**
  * Skoglysning og magiker, med startmeny (velg magiker og våpen) og
@@ -185,12 +186,17 @@ async function main(): Promise<void> {
   const tmpCentre = new THREE.Vector3();
   // Først flyr/faller kroppen slapt, så blir skjermen mørk og du våkner ved start
   const FAINT = { fadeOut: 3.2, dark: 4.0, respawn: 4.2, text: [3.5, 4.9], fadeIn: 4.9, done: 5.7 } as const;
+  let lastHurtSound = -1;
   function hurt(amount: number, from?: THREE.Vector3, e: Explosion = FORCE_EXPLOSION): void {
     const lost = health.damage(amount);
     if (lost <= 0) return;
     hud.hurt(lost);
-    healthSounds.hurt(lost);
-    rig.land(6 + lost * 0.3); // kameraet får et lite støt
+    // Små, jevne skader (som flammer) gir ikke lyd og kamerastøt hver gang
+    if (lost >= 8 || time - lastHurtSound > 0.9) {
+      lastHurtSound = time;
+      healthSounds.hurt(lost);
+      rig.land(6 + lost * 0.3); // kameraet får et lite støt
+    }
     if (health.dead) faint(from, e);
   }
   function faint(from?: THREE.Vector3, e: Explosion = FORCE_EXPLOSION): void {
@@ -260,7 +266,8 @@ async function main(): Promise<void> {
   const picker = new RadialPicker(SPELLS.length);
   const wheel = new SpellWheel();
   let wheelHover: number | null = null;
-  const fireball = new Fireball(physics, sparks, dust, new FireSounds(audio), player.collider);
+  const fireSounds = new FireSounds(audio);
+  const fireball = new Fireball(physics, sparks, dust, fireSounds, player.collider);
   gfx.scene.add(fireball.group);
 
   function selectSpell(i: number): void {
@@ -311,8 +318,17 @@ async function main(): Promise<void> {
     const c = player.feet;
     hurt(selfBlastDamage(Math.hypot(point.x - c.x, point.y - (c.y + 0.9), point.z - c.z)), point);
   };
+  // Skogbrann: ildkula setter fyr på gress, trær og ting
+  const fireFlames = new Particles(5000, true);
+  const fireSmoke = new Particles(2500, false);
+  gfx.scene.add(fireFlames.points, fireSmoke.points);
+  const wildfire = new Wildfire(forest, props, destruction, fireFlames, fireSmoke, fireSounds);
+  gfx.scene.add(wildfire.group);
+  wildfire.onPlayerBurn = (amount) => hurt(amount);
+
   fireball.onImpact = (point) => {
     destruction.blast(point, FIRE_EXPLOSION);
+    wildfire.igniteAt(point, 2.2);
     const c = player.feet;
     hurt(selfBlastDamage(Math.hypot(point.x - c.x, point.y - (c.y + 0.9), point.z - c.z), FIRE_EXPLOSION), point, FIRE_EXPLOSION);
   };
@@ -395,6 +411,7 @@ async function main(): Promise<void> {
 
       blast.fixedUpdate(dt);
       fireball.fixedUpdate(dt);
+      wildfire.fixedUpdate(dt, player.feet);
       spells.update(dt);
       destruction.fixedUpdate(dt);
       updateHealth(dt);
@@ -460,11 +477,16 @@ async function main(): Promise<void> {
       forest.update(time);
       blast.update(frameDt, alpha);
       fireball.update(frameDt, alpha);
+      wildfire.update(frameDt, playing);
       wheel.updateBadge(spells);
       const h = gfx.renderer.domElement.height;
       sparks.setViewportHeight(h, gfx.camera.fov);
+      fireFlames.setViewportHeight(h, gfx.camera.fov);
+      fireSmoke.setViewportHeight(h, gfx.camera.fov);
       dust.setViewportHeight(h, gfx.camera.fov);
       sparks.update(frameDt);
+      fireFlames.update(frameDt);
+      fireSmoke.update(frameDt);
       dust.update(frameDt);
       ambience.update(frameDt);
       forest.grass.uniforms.uWind.value = 0.75 + ambience.gust * 0.6;
@@ -479,7 +501,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, sparks, dust, destruction, fireball, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, sparks, dust, destruction, fireball, wildfire, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {
