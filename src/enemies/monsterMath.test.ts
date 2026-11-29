@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../core/random';
-import { blastDamage, decideMode, inStroke, MONSTERS, pickSpawn, SLIME, SLIME_SENSES, splitInto } from './monsterMath';
+import { blastDamage, decideMode, inStroke, MONSTERS, pickSpawn, SLIME, SLIME_SENSES, slamHits, splitInto, steer, TROLL, TROLL_SENSES, turnToward } from './monsterMath';
 
 describe('monstre', () => {
   it('vandrer, oppdager deg, jager og angriper', () => {
@@ -57,5 +57,39 @@ describe('monstre', () => {
       expect(p!.x).toBeGreaterThan(0);
     }
     expect(pickSpawn(rng, player, () => false)).toBeNull();
+  });
+
+  it('trollet er tregere enn deg, seigere enn slim, og tåler et kutt', () => {
+    expect(TROLL.run).toBeLessThan(4.6);
+    expect(TROLL.hp).toBeGreaterThan(SLIME[2].hp * 3);
+    expect(TROLL.cutDamage).toBeLessThan(TROLL.hp);
+    expect(TROLL.pushResist).toBeLessThan(1);
+    // Oppdager deg på lengre hold enn slimet, og må stå nær for å slå
+    expect(TROLL_SENSES.notice).toBeGreaterThan(SLIME_SENSES.notice);
+    expect(TROLL_SENSES.reach).toBeLessThan(TROLL.slamReach);
+  });
+
+  it('slaget treffer bare foran og innenfor rekkevidde', () => {
+    expect(slamHits(1, 1)).toBe(true);
+    expect(slamHits(TROLL.slamReach + 0.1, 1)).toBe(false);
+    expect(slamHits(1, -0.5)).toBe(false); // bak trollet
+    expect(slamHits(1, 0.6)).toBe(true); // litt på skrå
+  });
+
+  it('går rundt hindringer, helst til samme side', () => {
+    expect(steer(0, 1, () => false)).toBe(0);
+    // Rett fram er sperret: prøver først den siden det valgte sist
+    expect(steer(0, 1, (a) => Math.abs(a) < 0.3)).toBeCloseTo(0.6);
+    expect(steer(0, -1, (a) => Math.abs(a) < 0.3)).toBeCloseTo(-0.6);
+    // Bare venstre er åpen
+    expect(steer(0, 1, (a) => a > -1)).toBeCloseTo(-1.2);
+    expect(steer(0, 1, () => true)).toBeNull();
+  });
+
+  it('snur seg korteste vei, men ikke fortere enn lov', () => {
+    expect(turnToward(0, 1, 0.2)).toBeCloseTo(0.2);
+    expect(turnToward(0, 0.1, 0.2)).toBeCloseTo(0.1);
+    // Fra nesten +π til nesten -π er bare et lite stykke
+    expect(turnToward(3, -3, 0.5)).toBeCloseTo(3 + 0.28, 1);
   });
 });

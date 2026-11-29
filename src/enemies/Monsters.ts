@@ -7,11 +7,13 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { SlimeSounds } from '../audio/SlimeSounds';
+import type { TrollSounds } from '../audio/TrollSounds';
 import type { Explosion } from '../magic/blast';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Monster, MonsterWorld } from './Monster';
 import { blastDamage, inStroke, MONSTERS, pickSpawn, splitInto, type SlimeSize, type Vec3 } from './monsterMath';
 import { Slime, SLIME_COLORS } from './Slime';
+import { Troll, TROLL_SKINS } from './Troll';
 
 export class Monsters {
   readonly group = new THREE.Group();
@@ -26,6 +28,7 @@ export class Monsters {
   constructor(
     private readonly physics: PhysicsWorld,
     private readonly slimeSounds: SlimeSounds,
+    private readonly trollSounds: TrollSounds,
     /** Er (x, z) et lovlig sted å dukke opp (ikke i vann eller hus)? */
     private readonly spawnOk: (x: number, z: number) => boolean,
   ) {
@@ -46,6 +49,20 @@ export class Monsters {
     return s;
   }
 
+  spawnTroll(skin: string, at: THREE.Vector3, rng: () => number): Troll {
+    const t = new Troll(this.physics, skin, at, this.trollSounds, rng);
+    this.list.push(t);
+    this.byCollider.set(t.collider.handle, t);
+    this.group.add(t.root);
+    return t;
+  }
+
+  /** Hvor mye av et smell monsteret med dette legemet tar imot (trollet er tungt). */
+  pushResist(body: RAPIER.RigidBody): number {
+    if (body.numColliders() === 0) return 1;
+    return this.byCollider.get(body.collider(0).handle)?.pushResist ?? 1;
+  }
+
   /** Hvor mange «store slim» som er ute (to middels = ett stort). */
   private slimeLoad(): number {
     let n = 0;
@@ -62,7 +79,14 @@ export class Monsters {
     this.spawnT -= dt;
     if (this.spawnT <= 0) {
       this.spawnT = MONSTERS.spawnEvery * (0.7 + w.rng() * 0.6);
-      if (this.slimeLoad() < MONSTERS.maxSlimes) {
+      const trolls = this.list.filter((m) => m instanceof Troll && !m.dead).length;
+      if (trolls < MONSTERS.maxTrolls && w.rng() < MONSTERS.trollChance) {
+        const p = pickSpawn(w.rng, w.player, this.spawnOk);
+        if (p) {
+          const skin = TROLL_SKINS[Math.floor(w.rng() * TROLL_SKINS.length)];
+          this.spawnTroll(skin, new THREE.Vector3(p.x, w.groundAt(p.x, p.z) + 0.1, p.z), w.rng);
+        }
+      } else if (this.slimeLoad() < MONSTERS.maxSlimes) {
         const p = pickSpawn(w.rng, w.player, this.spawnOk);
         if (p) {
           const size: SlimeSize = w.rng() < 0.65 ? 2 : 1;
@@ -74,10 +98,15 @@ export class Monsters {
     for (const m of this.list) m.fixedUpdate(dt, w);
     // Falt ut av verden?
     for (const m of this.list) if (!m.dead && m.centre().y < -30) m.damage(1e6);
-    // De som døde i dette steget
+    // De som døde i dette steget, og de som har ligget døde lenge nok
     for (let i = this.list.length - 1; i >= 0; i--) {
       const m = this.list[i];
-      if (m.dead) this.die(m, w, true);
+      if (!m.dead) continue;
+      if (!m.handled) this.die(m, w, true);
+      if (m.deadT >= m.linger) {
+        m.onRemoved(w);
+        this.remove(m);
+      }
     }
   }
 
@@ -98,7 +127,7 @@ export class Monsters {
       if (m.dead) continue;
       const c = m.centre();
       if (inStroke(eye, a, b, reach, c, m.radius)) {
-        m.damage(1e6);
+        m.damage(m.cutDamage);
         hit.push({ ...c });
       }
     }
@@ -109,13 +138,17 @@ export class Monsters {
   eat(body: RAPIER.RigidBody): boolean {
     const m = this.list.find((x) => x.body === body);
     if (!m) return false;
+    if (!m.handled) this.defeated++;
     m.dead = true;
+    m.handled = true;
     this.remove(m);
-    this.defeated++;
     return true;
   }
 
+  /** Døden: slim sprekker (og deler seg), andre blir liggende en stund. */
   private die(m: Monster, w: MonsterWorld, split: boolean): void {
+    m.handled = true;
+    this.defeated++;
     const c = m.centre();
     const at = new THREE.Vector3(c.x, c.y, c.z);
     if (m instanceof Slime) {
@@ -132,8 +165,6 @@ export class Monsters {
         });
       }
     }
-    this.defeated++;
-    this.remove(m);
   }
 
   /** Slimsprut i slimets farge. */

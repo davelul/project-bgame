@@ -113,7 +113,77 @@ export const MONSTERS = {
   burn: 14,
   /** Hvor hardt du dyttes bakover når et monster treffer deg (m/s). */
   knock: 6,
+  /** Så mange troll kan være ute samtidig. */
+  maxTrolls: 2,
+  /** Sjansen for at et nytt monster er et troll. */
+  trollChance: 0.3,
 } as const;
+
+/**
+ * Skogtrollet: stort, tregt og seigt, og slår hardt med klubba. Det
+ * løfter klubba en god stund før det slår, så du rekker å komme deg unna.
+ */
+export const TROLL = {
+  /** Kroppen er en kapsel: radius og halv høyde på midtstykket (m). Hele trollet er 3 m høyt. */
+  radius: 0.75,
+  halfHeight: 0.75,
+  hp: 260,
+  /** Skade når klubba treffer deg. */
+  smash: 28,
+  /** Hvor hardt du dyttes bort av slaget (m/s). */
+  knock: 11,
+  /** Fart når det vandrer og når det jager (m/s). Du går fortere (4.6). */
+  walk: 1.2,
+  run: 3.3,
+  /** Hvor fort det snur seg (rad/s), og mens det løfter klubba. */
+  turn: 2.8,
+  aimTurn: 1.1,
+  /** Tiden fra det løfter klubba til den treffer (s). */
+  windup: 0.8,
+  /** Tiden det står etter slaget (s). */
+  recover: 0.9,
+  /** Tid mellom to slag (s). */
+  cooldown: 2.4,
+  /** Hvor langt slaget når fra trollets kant (m). */
+  slamReach: 2.1,
+  /** Skade fra kuttet: ett kutt er ikke nok. */
+  cutDamage: 110,
+  /** Hvor mye av dyttet fra smell trollet tar imot (det er tungt). */
+  pushResist: 0.35,
+  /** Tiden den døde steinstatuen står før den smuldrer (s). */
+  linger: 4,
+} as const;
+
+export const TROLL_SENSES: Senses = { notice: 18, giveUp: 32, reach: 1.3 };
+
+/** Treffer slaget? `dist` = avstand fra trollets kant til deg, `facing` = cos til vinkelen mellom blikket og deg. */
+export function slamHits(dist: number, facing: number): boolean {
+  return dist <= TROLL.slamReach && facing > 0.25;
+}
+
+/**
+ * Velger en retning rundt hindringer. Prøver rett mot målet først, så
+ * litt til siden (helst den siden det valgte sist), så mer. `blocked(a)`
+ * sier om det står noe i veien i retning `a` (radianer). Gir null hvis
+ * alt er sperret.
+ */
+export function steer(want: number, side: 1 | -1, blocked: (a: number) => boolean): number | null {
+  if (!blocked(want)) return want;
+  for (const off of [0.6, 1.2, 1.8, 2.4]) {
+    for (const s of [side, -side]) {
+      const a = want + off * s;
+      if (!blocked(a)) return a;
+    }
+  }
+  return null;
+}
+
+/** Snur vinkelen `from` mot `to`, men høyst `max` radianer. */
+export function turnToward(from: number, to: number, max: number): number {
+  let d = to - from;
+  d = Math.atan2(Math.sin(d), Math.cos(d));
+  return from + Math.max(-max, Math.min(max, d));
+}
 
 /** Hva et slim deler seg i når det dør: to mindre, eller ingenting. */
 export function splitInto(size: SlimeSize): SlimeSize[] {

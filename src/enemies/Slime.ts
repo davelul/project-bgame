@@ -180,7 +180,13 @@ export class Slime extends Monster {
     this.sounds.hop(c.x, c.y, c.z, this.size);
   }
 
+  private hurtAt = 0;
+
   protected onHurt(): void {
+    // I flammene tar det skade hvert steg: pip bare av og til
+    const now = performance.now();
+    if (now - this.hurtAt < 250) return;
+    this.hurtAt = now;
     const c = this.body.translation();
     this.squashV -= 10;
     this.sounds.hurt(c.x, c.y, c.z, this.size);

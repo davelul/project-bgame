@@ -72,7 +72,8 @@ import { WORLD } from './world/layout';
 import { Monsters } from './enemies/Monsters';
 import type { MonsterWorld } from './enemies/Monster';
 import { SlimeSounds } from './audio/SlimeSounds';
-import { blastListeners } from './magic/push';
+import { TrollSounds } from './audio/TrollSounds';
+import { blastListeners, blastResist } from './magic/push';
 import type { PieceMaterial } from './world/destruction/pieces';
 import { CUT, rayThrough, strokeWedge } from './magic/cutMath';
 import { CutSounds } from './audio/CutSounds';
@@ -506,7 +507,7 @@ async function main(): Promise<void> {
     if (deb) return { material: deb.stone ? 'stone' : 'wood', half: sizeOf(deb.mesh) };
     // Monstre (slim) flyter og guppet
     const mon = monsters.byHandle(h);
-    if (mon) return { material: 'wood', half: mon.radius };
+    if (mon) return { material: mon.kind === 'troll' ? 'stone' : 'wood', half: mon.radius };
     return { material: 'other', half: 0.3 };
   }
   const water = new Water(
@@ -527,9 +528,9 @@ async function main(): Promise<void> {
   wildfire.onDoused = (x, y, z) => water.steam(x, y, z, 0.8);
   let wadeT = 0;
   let wasWading = false;
-  // Monstre: slim (og senere troll og edderkopper) som dukker opp i skogen
+  // Monstre: slim og troll (og senere edderkopper) som dukker opp i skogen
   const spawnBall = new R.Ball(0.9);
-  const monsters = new Monsters(physics, new SlimeSounds(audio), (x, z) => {
+  const monsters = new Monsters(physics, new SlimeSounds(audio), new TrollSounds(audio), (x, z) => {
     if (water.depthAt(x, z) > 0) return false;
     // Ingen trær, steiner eller hus der det skal stå
     const y = forest.terrain.heightAt(x, z) + 1.3;
@@ -542,6 +543,7 @@ async function main(): Promise<void> {
   });
   gfx.scene.add(monsters.group);
   blastListeners.push((point, e) => monsters.blast(point, e));
+  blastResist.of = (body) => monsters.pushResist(body);
   const knock = new THREE.Vector3();
   const monsterRng = createRng(Date.now() % 104729);
   const monsterWorld: MonsterWorld = {
@@ -561,6 +563,11 @@ async function main(): Promise<void> {
       knock.set(x, 0, z);
     },
     goo: dust,
+    dust,
+    shake: (amount, x, z) => {
+      const d = Math.hypot(x - player.feet.x, z - player.feet.z);
+      rig.shake(amount * Math.max(0, 1 - d / 16));
+    },
   };
   const worldCutter = new WorldCutter(physics, props, destruction, chunks, forest.trees, forest.rocks, player.collider);
   area.cutter = (centre, radius, rotation) => worldCutter.cut(centre, radius, rotation);
@@ -967,8 +974,9 @@ async function main(): Promise<void> {
   // kutting), så spillet ikke hakker første gang noe nytt kommer i bildet.
   // Skjulte ting (portaler, kupler, skjoldet) vises et øyeblikk mens det bygges.
   // Lys røres ikke: antallet lys må være det samme som når spillet kjører.
-  // Et usynlig slim langt under bakken, så slimets materialer bygges nå
+  // Et usynlig slim og troll langt under bakken, så materialene deres bygges nå
   monsters.spawnSlime(1, '#6fd36a', new THREE.Vector3(0, -60, 0), Math.random).body.setEnabled(false);
+  monsters.spawnTroll('#7f9a5a', new THREE.Vector3(4, -60, 0), Math.random).body.setEnabled(false);
   chunks.warmup(true);
   const hidden: THREE.Object3D[] = [];
   gfx.scene.traverse((o) => {
