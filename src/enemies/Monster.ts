@@ -10,7 +10,7 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Particles } from '../fx/Particles';
 import { decideMode, MONSTERS, type MonsterMode, type Senses, type Vec3 } from './monsterMath';
 
-export type MonsterKind = 'slime';
+export type MonsterKind = 'slime' | 'troll';
 
 /** Det et monster trenger fra resten av spillet hvert steg. */
 export interface MonsterWorld {
@@ -27,6 +27,10 @@ export interface MonsterWorld {
   /** Dytter magikeren bort (m/s). */
   knockPlayer(x: number, z: number): void;
   goo: Particles;
+  /** Støv og grus (trollets slag og skritt). */
+  dust: Particles;
+  /** Rister kameraet (0–1), f.eks. når trollet slår i bakken nær deg. */
+  shake(amount: number, x: number, z: number): void;
 }
 
 const BAR_W = 1.1;
@@ -38,6 +42,16 @@ export abstract class Monster {
   readonly root = new THREE.Group();
   hp: number;
   dead = false;
+  /** Tid siden det døde (s). */
+  deadT = 0;
+  /** Så lenge det blir liggende etter døden før det fjernes (s). */
+  readonly linger: number = 0;
+  /** Skaden kuttet gjør (et slim deles alltid). */
+  readonly cutDamage: number = 1e6;
+  /** Hvor mye av dyttet fra smell det tar imot (1 = alt). */
+  readonly pushResist: number = 1;
+  /** Er døden alt telt og tatt hånd om? */
+  handled = false;
   mode: MonsterMode = 'wander';
   protected attackT = 0;
   protected flashT = 0;
@@ -95,7 +109,11 @@ export abstract class Monster {
   }
 
   fixedUpdate(dt: number, w: MonsterWorld): void {
-    if (this.dead) return;
+    if (this.dead) {
+      this.deadT += dt;
+      this.dying(dt, w);
+      return;
+    }
     const c = this.centre();
     const dist = this.distanceToPlayer(w);
     this.mode = decideMode(this.mode, dist, this.senses, w.playerAlive);
@@ -107,6 +125,14 @@ export abstract class Monster {
   /** Oppførselen til hver type monster. */
   protected abstract think(dt: number, w: MonsterWorld, dist: number): void;
   protected abstract onHurt(amount: number): void;
+  /** Hvor høyt over midten livsmåleren henger. */
+  protected barHeight(): number {
+    return this.radius + 0.45;
+  }
+  /** Hva som skjer mens det ligger dødt (før det fjernes). */
+  protected dying(_dt: number, _w: MonsterWorld): void {}
+  /** Rett før det fjernes fra verden (ikke når det svarte hullet spiser det). */
+  onRemoved(_w: MonsterWorld): void {}
 
   update(dt: number, camera: THREE.Camera): void {
     this.flashT = Math.max(0, this.flashT - dt);
@@ -116,7 +142,7 @@ export abstract class Monster {
     this.barT -= dt;
     this.bar.visible = this.barT > 0 && !this.dead;
     if (this.bar.visible) {
-      this.bar.position.set(0, this.radius + 0.45, 0);
+      this.bar.position.set(0, this.barHeight(), 0);
       camera.getWorldQuaternion(this.bar.quaternion);
       // Røttene roterer ikke (låst rotasjon), men pass på likevel
       this.bar.quaternion.premultiply(this.root.quaternion.clone().invert());

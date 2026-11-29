@@ -11,6 +11,9 @@ const toward = new THREE.Vector3();
  */
 export const blastListeners: ((point: THREE.Vector3, e: Explosion) => void)[] = [];
 
+/** Hvor mye av dyttet et legeme tar imot (1 = alt). Tunge monstre tar imot mindre. */
+export const blastResist: { of: (body: RAPIER.RigidBody) => number } = { of: () => 1 };
+
 /**
  * Dytter alle løse ting innenfor smellets radius bort fra `point`.
  * Rapier tillater ikke å endre legemer mens en spørring pågår, så alt
@@ -27,7 +30,7 @@ export function pushBodies(physics: PhysicsWorld, point: THREE.Vector3, e: Explo
   });
   for (const body of bodies.values()) {
     const com = body.translation();
-    const imp = blastImpulse(point, com, body.mass(), e);
+    const imp = blastImpulse(point, com, body.mass() * blastResist.of(body), e);
     if (!imp) continue;
     // Treffer litt under midten på siden mot smellet, så ting velter og spinner
     toward.set(point.x - com.x, 0, point.z - com.z).normalize().multiplyScalar(0.15);
