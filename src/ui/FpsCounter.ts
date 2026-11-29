@@ -11,6 +11,10 @@ export class FpsCounter {
     document.body.appendChild(this.el);
   }
 
+  setVisible(visible: boolean): void {
+    this.el.classList.toggle('hidden', !visible);
+  }
+
   update(frameDt: number): void {
     this.frames++;
     this.elapsed += frameDt;

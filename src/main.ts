@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { EventBus, type GameEvents } from './core/EventBus';
 import { FixedStepLoop } from './core/FixedStepLoop';
+import { GameStateMachine } from './core/GameState';
 import { Input } from './core/Input';
+import { load, save } from './core/storage';
 import { PhysicsWorld } from './physics/PhysicsWorld';
 import { CameraRig } from './player/CameraRig';
 import { PlayerController } from './player/PlayerController';
@@ -9,11 +11,12 @@ import { Viewmodel } from './player/wizard/Viewmodel';
 import { Wizard } from './player/wizard/Wizard';
 import { Renderer } from './render/Renderer';
 import { FpsCounter } from './ui/FpsCounter';
+import { Menus, type Profile } from './ui/Menus';
 import { Forest } from './world/Forest';
 
 /**
- * Milepæl 1: Skoglysning og magiker. Du går, løper og hopper rundt i
- * lysningen som magiker, i første- eller tredjeperson.
+ * Skoglysning og magiker, med startmeny (velg magiker og våpen) og
+ * pausemeny på Esc.
  */
 async function main(): Promise<void> {
   const container = document.getElementById('app')!;
@@ -30,29 +33,63 @@ async function main(): Promise<void> {
   const player = new PlayerController(physics.world, R, spawn);
   const rig = new CameraRig(gfx.camera, physics.world, R);
   rig.yaw = Math.atan2(-(9 - spawn.x), -(-7 - spawn.z)) + 0.35; // se mot dammen
-  const wizard = new Wizard({ gender: 'boy', weapon: 'staff' });
+  const profile = load<Profile>('profile', { gender: 'boy', weapon: 'staff' });
+  const wizard = new Wizard(profile);
+  wizard.face(rig.yaw + Math.PI); // står med ryggen mot dammen i menyen
   gfx.scene.add(wizard.group);
-  const viewmodel = new Viewmodel('boy', 'staff');
+  const viewmodel = new Viewmodel(profile.gender, profile.weapon);
   gfx.camera.add(viewmodel.group);
   gfx.scene.add(gfx.camera);
 
   const input = new Input(gfx.renderer.domElement);
 
-  const hint = document.createElement('div');
-  hint.className = 'hint';
-  hint.innerHTML =
-    '<b>Klikk</b> for å styre med musa · <b>WASD</b> gå · <b>Shift</b> løp · <b>Space</b> hopp · <b>V</b> bytt kamera · <b>Hjul</b> zoom · <b>Esc</b> slipp musa<br>' +
-    '<b>C</b> bytt gutt/jente · <b>X</b> bytt stav/tryllestav';
-  document.body.appendChild(hint);
+  input.clickToLock = false;
+  const canvas = gfx.renderer.domElement;
+
   const crosshair = document.createElement('div');
-  crosshair.className = 'crosshair';
+  crosshair.className = 'crosshair hidden';
   document.body.appendChild(crosshair);
-  document.addEventListener('pointerlockchange', () => {
-    const locked = document.pointerLockElement === gfx.renderer.domElement;
-    hint.classList.toggle('hidden', locked);
-    crosshair.classList.toggle('hidden', !locked);
+
+  const state = new GameStateMachine('menu');
+  let menuBlend = 1; // 1 = menykamera, 0 = vanlig kamera
+
+  const menus = new Menus(profile, {
+    onProfileChange: (p) => {
+      wizard.setOptions(p);
+      viewmodel.setOptions(p.gender, p.weapon);
+      save('profile', p);
+    },
+    onStart: () => {
+      wizard.turnTo(rig.yaw); // snu seg samme vei som kameraet ser
+      if (state.go('playing')) input.lock();
+    },
+    onResume: () => {
+      if (state.go('playing')) input.lock();
+    },
+    onRespawn: () => {
+      player.teleport(spawn);
+      if (state.go('playing')) input.lock();
+    },
+    onMainMenu: () => {
+      state.go('menu');
+    },
   });
-  crosshair.classList.add('hidden');
+
+  state.onChange((to) => {
+    menus.showMain(to === 'menu');
+    menus.showPause(to === 'paused');
+    fps.setVisible(to !== 'menu');
+    input.clickToLock = to === 'playing';
+    input.releaseAll();
+    if (to !== 'playing') input.unlock();
+  });
+
+  document.addEventListener('pointerlockchange', () => {
+    const locked = document.pointerLockElement === canvas;
+    crosshair.classList.toggle('hidden', !locked);
+    // Esc slipper musa i nettleseren: da pauser vi spillet
+    if (!locked && state.state === 'playing') state.go('paused');
+  });
 
   const fps = new FpsCounter(() => {
     const p = player.feet;
@@ -63,19 +100,36 @@ async function main(): Promise<void> {
   const right = new THREE.Vector3();
   const feet = new THREE.Vector3();
   let time = 0;
+  const still = new THREE.Vector3();
+
+  // Menykamera: foran magikeren, litt til siden så menyen får plass til venstre
+  const showPos = new THREE.Vector3();
+  const showLook = new THREE.Vector3();
+  const showQuat = new THREE.Quaternion();
+  const lookHelper = new THREE.PerspectiveCamera();
+  function showcase(at: THREE.Vector3, heading: number, t: number, blend: number): void {
+    const a = heading + 0.35 + Math.sin(t * 0.12) * 0.18;
+    showPos.set(at.x - Math.sin(a) * 3.6, at.y + 1.55, at.z - Math.cos(a) * 3.6);
+    // Se litt til venstre for magikeren, så han står til høyre i bildet
+    const side = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a));
+    showLook.set(at.x, at.y + 1.05, at.z).addScaledVector(side, 1.15);
+    lookHelper.position.copy(showPos);
+    lookHelper.lookAt(showLook);
+    showQuat.copy(lookHelper.quaternion);
+    const k = blend * blend * (3 - 2 * blend); // myk overgang
+    gfx.camera.position.lerp(showPos, k);
+    gfx.camera.quaternion.slerp(showQuat, k);
+  }
+
+  fps.setVisible(false);
 
   const loop = new FixedStepLoop({
     fixedUpdate: (dt) => {
-      if (input.pressed('toggleView')) rig.toggle();
-      if (input.pressed('switchCharacter') || input.pressed('switchWeapon')) {
-        const o = wizard.options;
-        const next = {
-          gender: input.pressed('switchCharacter') ? (o.gender === 'boy' ? 'girl' : 'boy') : o.gender,
-          weapon: input.pressed('switchWeapon') ? (o.weapon === 'staff' ? 'wand' : 'staff') : o.weapon,
-        } as const;
-        wizard.setOptions(next);
-        viewmodel.setOptions(next.gender, next.weapon);
+      if (state.state !== 'playing') {
+        input.endFrame();
+        return;
       }
+      if (input.pressed('toggleView')) rig.toggle();
 
       rig.forward(fwd);
       rig.right(right);
@@ -109,14 +163,26 @@ async function main(): Promise<void> {
     render: (alpha, frameDt) => {
       time += frameDt;
       physics.sync(alpha);
+      const playing = state.state === 'playing';
       const m = input.consumeMouse();
-      rig.look(m.dx, m.dy);
-      if (m.wheel) rig.zoom(m.wheel);
+      if (playing) {
+        rig.look(m.dx, m.dy);
+        if (m.wheel) rig.zoom(m.wheel);
+      }
+      menus.showLockHint(playing && !input.pointerLocked);
 
       player.renderFeet(alpha, feet);
       rig.update(feet, player.speed, player.grounded, input.held('sprint'), frameDt, player.collider);
-      wizard.update(feet, player.velocity, player.grounded, rig.bodyVisibility, frameDt);
-      viewmodel.update(frameDt, player.speed, player.grounded, m.dx, m.dy, rig.bodyVisibility < 0.35);
+
+      // I menyen viser kameraet magikeren forfra. Glir over til vanlig kamera.
+      const inMenu = state.state === 'menu';
+      menuBlend += ((inMenu ? 1 : 0) - menuBlend) * Math.min(1, frameDt * 3.5);
+      if (!inMenu && menuBlend < 0.002) menuBlend = 0;
+      const visibility = Math.max(rig.bodyVisibility, menuBlend);
+      if (menuBlend > 0) showcase(feet, wizard.group.rotation.y, time, menuBlend);
+
+      wizard.update(feet, playing ? player.velocity : still, player.grounded || inMenu, visibility, frameDt);
+      viewmodel.update(frameDt, player.speed, player.grounded, m.dx, m.dy, visibility < 0.35);
       forest.update(time);
       gfx.render();
       fps.update(frameDt);
@@ -128,7 +194,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, ready: true };
 }
 
 main().catch((err) => {

@@ -32,6 +32,17 @@ export class Wizard {
     this.group.add(this.model.root);
   }
 
+  /** Snur magikeren mot en retning med en gang (samme vinkel som kameraets yaw). */
+  face(heading: number): void {
+    this.heading = heading;
+    this.group.rotation.y = heading;
+  }
+
+  /** Lar magikeren snu seg rolig mot en retning. */
+  turnTo(heading: number): void {
+    this.heading = heading;
+  }
+
   /** Lager en kort landings-dukk, sterkere ved hardt fall. */
   land(fallSpeed: number): void {
     if (fallSpeed > 3) this.landT = 0.0001;
