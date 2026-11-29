@@ -153,7 +153,7 @@ export class Teleport {
       });
     }
     // Et lite dytt på løse ting der du lander
-    pushBodies(this.physics, this.tmp.copy(to.feet).setY(to.feet.y + 0.3), { ...FORCE_EXPLOSION, radius: 2.4, strength: 4, lift: 0.6 });
+    pushBodies(this.physics, this.tmp.copy(to.feet).setY(to.feet.y + 0.3), { ...FORCE_EXPLOSION, radius: 2.4, strength: 4, lift: 0.6, damage: 0 });
     this.light.position.copy(to.feet).setY(to.feet.y + 1.2);
     this.light.intensity = 30;
   }

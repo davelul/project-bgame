@@ -19,6 +19,8 @@ export interface Settings {
   showFps: boolean;
   /** Fast vær, eller «auto» så det skifter av seg selv. */
   weather: WeatherChoice;
+  /** Monstre i skogen (av = fredelig skog). */
+  monsters: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -30,6 +32,7 @@ export const DEFAULT_SETTINGS: Settings = {
   volume: 0.8,
   showFps: true,
   weather: 'auto',
+  monsters: true,
 };
 
 export const LIMITS = {
@@ -58,6 +61,7 @@ export function sanitizeSettings(raw: Partial<Record<keyof Settings, unknown>>):
     soundOn: bool(raw.soundOn, d.soundOn),
     volume: num(raw.volume, d.volume, LIMITS.volume),
     showFps: bool(raw.showFps, d.showFps),
+    monsters: bool(raw.monsters, d.monsters),
     weather: WEATHER_CHOICES.includes(raw.weather as WeatherChoice) ? (raw.weather as WeatherChoice) : d.weather,
   };
 }

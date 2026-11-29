@@ -1,0 +1,180 @@
+/**
+ * Alle monstrene i skogen: dukker opp et stykke unna deg, lever, tar skade
+ * fra magien og dør (slim sprekker i mindre slim). Alle smell i spillet
+ * når hit gjennom `blast`, kuttet gjennom `cut`, og det svarte hullet kan
+ * spise dem med `eatNear`.
+ */
+import type RAPIER from '@dimforge/rapier3d-compat';
+import * as THREE from 'three';
+import type { SlimeSounds } from '../audio/SlimeSounds';
+import type { Explosion } from '../magic/blast';
+import type { PhysicsWorld } from '../physics/PhysicsWorld';
+import type { Monster, MonsterWorld } from './Monster';
+import { blastDamage, inStroke, MONSTERS, pickSpawn, splitInto, type SlimeSize, type Vec3 } from './monsterMath';
+import { Slime, SLIME_COLORS } from './Slime';
+
+export class Monsters {
+  readonly group = new THREE.Group();
+  readonly list: Monster[] = [];
+  /** Monstre på eller av (innstillingene). */
+  enabled = true;
+  /** Hvor mange monstre du har beseiret. */
+  defeated = 0;
+  private spawnT = 3;
+  private readonly byCollider = new Map<number, Monster>();
+
+  constructor(
+    private readonly physics: PhysicsWorld,
+    private readonly slimeSounds: SlimeSounds,
+    /** Er (x, z) et lovlig sted å dukke opp (ikke i vann eller hus)? */
+    private readonly spawnOk: (x: number, z: number) => boolean,
+  ) {
+    this.group.name = 'monsters';
+  }
+
+  /** Monsteret med denne collideren, om noen. */
+  byHandle(collider: number): Monster | undefined {
+    return this.byCollider.get(collider);
+  }
+
+  spawnSlime(size: SlimeSize, color: string, at: THREE.Vector3, rng: () => number, vel?: Vec3): Slime {
+    const s = new Slime(this.physics, size, color, at, this.slimeSounds, rng);
+    if (vel) s.body.setLinvel(vel, true);
+    this.list.push(s);
+    this.byCollider.set(s.collider.handle, s);
+    this.group.add(s.root);
+    return s;
+  }
+
+  /** Hvor mange «store slim» som er ute (to middels = ett stort). */
+  private slimeLoad(): number {
+    let n = 0;
+    for (const m of this.list) if (m instanceof Slime) n += m.size === 2 ? 1 : m.size === 1 ? 0.5 : 0.25;
+    return n;
+  }
+
+  fixedUpdate(dt: number, w: MonsterWorld): void {
+    if (!this.enabled) {
+      if (this.list.length) this.clear();
+      return;
+    }
+    // Nye monstre dukker opp et stykke unna
+    this.spawnT -= dt;
+    if (this.spawnT <= 0) {
+      this.spawnT = MONSTERS.spawnEvery * (0.7 + w.rng() * 0.6);
+      if (this.slimeLoad() < MONSTERS.maxSlimes) {
+        const p = pickSpawn(w.rng, w.player, this.spawnOk);
+        if (p) {
+          const size: SlimeSize = w.rng() < 0.65 ? 2 : 1;
+          const color = SLIME_COLORS[Math.floor(w.rng() * SLIME_COLORS.length)];
+          this.spawnSlime(size, color, new THREE.Vector3(p.x, w.groundAt(p.x, p.z) + 0.2, p.z), w.rng);
+        }
+      }
+    }
+    for (const m of this.list) m.fixedUpdate(dt, w);
+    // Falt ut av verden?
+    for (const m of this.list) if (!m.dead && m.centre().y < -30) m.damage(1e6);
+    // De som døde i dette steget
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const m = this.list[i];
+      if (m.dead) this.die(m, w, true);
+    }
+  }
+
+  /** Et smell: skader monstrene etter avstand (dyttet tar fysikken seg av). */
+  blast(point: THREE.Vector3, e: Explosion): void {
+    for (const m of this.list) {
+      if (m.dead) continue;
+      const c = m.centre();
+      const d = Math.hypot(c.x - point.x, c.y - point.y, c.z - point.z);
+      m.damage(blastDamage(d, e.radius, e.damage, m.radius));
+    }
+  }
+
+  /** Kuttet: alt det treffer, deles. Gir hvor mange som ble truffet. */
+  cut(eye: Vec3, a: Vec3, b: Vec3, reach: number): Vec3[] {
+    const hit: Vec3[] = [];
+    for (const m of this.list) {
+      if (m.dead) continue;
+      const c = m.centre();
+      if (inStroke(eye, a, b, reach, c, m.radius)) {
+        m.damage(1e6);
+        hit.push({ ...c });
+      }
+    }
+    return hit;
+  }
+
+  /** Det svarte hullet spiser et monster: borte, ingen deling. */
+  eat(body: RAPIER.RigidBody): boolean {
+    const m = this.list.find((x) => x.body === body);
+    if (!m) return false;
+    m.dead = true;
+    this.remove(m);
+    this.defeated++;
+    return true;
+  }
+
+  private die(m: Monster, w: MonsterWorld, split: boolean): void {
+    const c = m.centre();
+    const at = new THREE.Vector3(c.x, c.y, c.z);
+    if (m instanceof Slime) {
+      this.goo(at, m.color, m.size, w);
+      this.slimeSounds.pop(c.x, c.y, c.z, m.size);
+      if (split) {
+        const kids = splitInto(m.size);
+        kids.forEach((size, i) => {
+          const a = w.rng() * Math.PI * 2 + i * Math.PI;
+          const out = 3 + w.rng() * 1.5;
+          const off = new THREE.Vector3(Math.cos(a) * m.radius * 0.5, 0.1, Math.sin(a) * m.radius * 0.5);
+          const kid = this.spawnSlime(size, m.color, at.clone().add(off).setY(at.y - 0.3), w.rng, { x: Math.cos(a) * out, y: 4.5, z: Math.sin(a) * out });
+          kid.mode = 'chase';
+        });
+      }
+    }
+    this.defeated++;
+    this.remove(m);
+  }
+
+  /** Slimsprut i slimets farge. */
+  private goo(at: THREE.Vector3, color: string, size: SlimeSize, w: MonsterWorld): void {
+    const col = new THREE.Color(color);
+    const n = 14 + size * 14;
+    for (let i = 0; i < n; i++) {
+      const a = w.rng() * Math.PI * 2;
+      const s = 2 + w.rng() * 4;
+      w.goo.spawn({
+        x: at.x,
+        y: at.y,
+        z: at.z,
+        vx: Math.cos(a) * s,
+        vy: 2 + w.rng() * 5,
+        vz: Math.sin(a) * s,
+        color: col.clone().multiplyScalar(0.8 + w.rng() * 0.4),
+        life: 0.6 + w.rng() * 0.6,
+        size: 0.12 + w.rng() * 0.14 + size * 0.04,
+        gravity: 14,
+      });
+    }
+  }
+
+  private remove(m: Monster): void {
+    const i = this.list.indexOf(m);
+    if (i >= 0) this.list.splice(i, 1);
+    for (const [h, x] of this.byCollider) if (x === m) this.byCollider.delete(h);
+    this.group.remove(m.root);
+    this.physics.unlink(m.body);
+    if (this.physics.alive(m.body)) this.physics.world.removeRigidBody(m.body);
+    m.dispose();
+  }
+
+  /** Fjerner alle monstrene (monstre slått av, eller ny verden). */
+  clear(): void {
+    for (const m of [...this.list]) this.remove(m);
+    this.spawnT = 3;
+  }
+
+  update(dt: number, camera: THREE.Camera): void {
+    for (const m of this.list) m.update(dt, camera);
+  }
+}

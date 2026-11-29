@@ -69,8 +69,12 @@ import { WaterSounds } from './audio/WaterSounds';
 import { Water, type FloatInfo } from './world/water/Water';
 import { wadeFactor } from './world/water/waterMath';
 import { WORLD } from './world/layout';
+import { Monsters } from './enemies/Monsters';
+import type { MonsterWorld } from './enemies/Monster';
+import { SlimeSounds } from './audio/SlimeSounds';
+import { blastListeners } from './magic/push';
 import type { PieceMaterial } from './world/destruction/pieces';
-import { rayThrough, strokeWedge } from './magic/cutMath';
+import { CUT, rayThrough, strokeWedge } from './magic/cutMath';
 import { CutSounds } from './audio/CutSounds';
 
 /**
@@ -168,6 +172,7 @@ async function main(): Promise<void> {
     fps.setVisible(s.showFps && state.state !== 'menu');
     audio.setVolume(s.volume, s.soundOn);
     weather.clock.choose(s.weather);
+    monsters.enabled = s.monsters;
     weatherFx.setQuality(s.quality);
   }
 
@@ -499,6 +504,9 @@ async function main(): Promise<void> {
     if (chunk) return { material: chunk.material === 'stone' ? 'stone' : 'wood', half: sizeOf(chunk.mesh) };
     const deb = destruction.debrisAt(h);
     if (deb) return { material: deb.stone ? 'stone' : 'wood', half: sizeOf(deb.mesh) };
+    // Monstre (slim) flyter og guppet
+    const mon = monsters.byHandle(h);
+    if (mon) return { material: 'wood', half: mon.radius };
     return { material: 'other', half: 0.3 };
   }
   const water = new Water(
@@ -519,6 +527,41 @@ async function main(): Promise<void> {
   wildfire.onDoused = (x, y, z) => water.steam(x, y, z, 0.8);
   let wadeT = 0;
   let wasWading = false;
+  // Monstre: slim (og senere troll og edderkopper) som dukker opp i skogen
+  const spawnBall = new R.Ball(0.9);
+  const monsters = new Monsters(physics, new SlimeSounds(audio), (x, z) => {
+    if (water.depthAt(x, z) > 0) return false;
+    // Ingen trær, steiner eller hus der det skal stå
+    const y = forest.terrain.heightAt(x, z) + 1.3;
+    let blocked = false;
+    physics.world.intersectionsWithShape({ x, y, z }, { x: 0, y: 0, z: 0, w: 1 }, spawnBall, () => {
+      blocked = true;
+      return false;
+    });
+    return !blocked;
+  });
+  gfx.scene.add(monsters.group);
+  blastListeners.push((point, e) => monsters.blast(point, e));
+  const knock = new THREE.Vector3();
+  const monsterRng = createRng(Date.now() % 104729);
+  const monsterWorld: MonsterWorld = {
+    physics,
+    rng: monsterRng,
+    player: player.feet,
+    playerAlive: true,
+    groundAt: (x, z) => forest.terrain.heightAt(x, z),
+    burningAt: (x, z) => wildfire.isBurningAt(x, z),
+    hurtPlayer: (amount, from) => {
+      if (faintT >= 0) return;
+      if (shield.absorb(from, amount)) return;
+      hurt(amount, from);
+    },
+    knockPlayer: (x, z) => {
+      if (shield.active) return;
+      knock.set(x, 0, z);
+    },
+    goo: dust,
+  };
   const worldCutter = new WorldCutter(physics, props, destruction, chunks, forest.trees, forest.rocks, player.collider);
   area.cutter = (centre, radius, rotation) => worldCutter.cut(centre, radius, rotation);
   // Kuttemagi: tegn en strek, og alt den går over kuttes i to langs streken
@@ -536,6 +579,12 @@ async function main(): Promise<void> {
     const wedge = strokeWedge(cutEye, rayThrough(gfx.camera, st.ax, st.ay, cutEye), rayThrough(gfx.camera, st.bx, st.by, cutEye));
     if (!wedge) return;
     const report = worldCutter.slice(wedge.geometry, wedge.normal);
+    // Monstre i kuttet deles
+    const dirA = rayThrough(gfx.camera, st.ax, st.ay, cutEye);
+    const dirB = rayThrough(gfx.camera, st.bx, st.by, cutEye);
+    const cutMonsters = monsters.cut(cutEye, dirA, dirB, CUT.reach);
+    report.cut += cutMonsters.length;
+    for (const c of cutMonsters) report.points.push(new THREE.Vector3(c.x, c.y, c.z));
     spells.trigger(cutIndex);
     wizard.turnTo(rig.yaw);
     wizard.cast();
@@ -635,6 +684,7 @@ async function main(): Promise<void> {
     worldCutter.cut(centre, radius, holeQ);
   };
   blackHole.onHurt = (amount, from) => hurt(amount, from);
+  blackHole.eatOther = (body) => monsters.eat(body);
   blackHole.onCollapse = (centre, eaten) => {
     const e = collapseExplosion(eaten);
     pushBodies(physics, centre, e);
@@ -718,6 +768,11 @@ async function main(): Promise<void> {
         player.drift.x += weather.wind.x * push;
         player.drift.z += weather.wind.z * push;
       }
+      // Et monster traff deg: du dyttes bakover en liten stund
+      if (knock.lengthSq() > 0.01) {
+        player.drift.add(knock);
+        knock.multiplyScalar(Math.exp(-dt * 7));
+      } else knock.set(0, 0, 0);
       const wasGrounded = player.grounded;
       player.step(
         {
@@ -765,6 +820,8 @@ async function main(): Promise<void> {
       else blackHole.fixedUpdate(dt, { feet: player.feet, drift: new THREE.Vector3() });
       fireball.fixedUpdate(dt);
       water.fixedUpdate(dt);
+      monsterWorld.playerAlive = faintT < 0 && !health.dead;
+      monsters.fixedUpdate(dt, monsterWorld);
       shield.fixedUpdate(dt, player.feet);
       area.fixedUpdate(dt);
       buildings.fixedUpdate(dt);
@@ -898,6 +955,7 @@ async function main(): Promise<void> {
         water.ripple(WORLD.pond.x + Math.cos(a) * r, WORLD.pond.z + Math.sin(a) * r, 0.35 + Math.random() * 0.3);
       }
       water.update(frameDt);
+      monsters.update(frameDt, gfx.camera);
       forest.grass.uniforms.uWind.value = 0.7 + weather.strength * 1.5 + ambience.gust * 0.25;
       forest.grass.uniforms.uLean.value.set(weather.wind.x, weather.wind.z).multiplyScalar(0.12);
       audio.updateListener(gfx.camera);
@@ -909,6 +967,8 @@ async function main(): Promise<void> {
   // kutting), så spillet ikke hakker første gang noe nytt kommer i bildet.
   // Skjulte ting (portaler, kupler, skjoldet) vises et øyeblikk mens det bygges.
   // Lys røres ikke: antallet lys må være det samme som når spillet kjører.
+  // Et usynlig slim langt under bakken, så slimets materialer bygges nå
+  monsters.spawnSlime(1, '#6fd36a', new THREE.Vector3(0, -60, 0), Math.random).body.setEnabled(false);
   chunks.warmup(true);
   const hidden: THREE.Object3D[] = [];
   gfx.scene.traverse((o) => {
@@ -920,13 +980,14 @@ async function main(): Promise<void> {
   gfx.renderer.compile(gfx.scene, gfx.camera);
   for (const o of hidden) o.visible = false;
   chunks.warmup(false);
+  monsters.clear();
   loop.start();
 
   document.getElementById('loading')?.remove();
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {

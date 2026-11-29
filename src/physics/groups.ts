@@ -10,6 +10,7 @@ export const GROUP = {
   PLAYER: 0x0002,
   DEBRIS: 0x0004,
   RAGDOLL: 0x0008,
+  MONSTER: 0x0010,
 } as const;
 
 export function groups(membership: number, filter: number): number {

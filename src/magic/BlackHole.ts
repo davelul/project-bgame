@@ -84,6 +84,8 @@ export class BlackHole {
   onBite?: (centre: THREE.Vector3, radius: number) => void;
   /** Hullet kollapser: smell rundt `centre`. */
   onCollapse?: (centre: THREE.Vector3, eaten: number) => void;
+  /** Andre ting hullet kan spise (monstre). Gir true hvis den ble spist. */
+  eatOther?: (body: RAPIER.RigidBody) => boolean;
   /** Du er helt inntil hullet: skade dette steget. */
   onHurt?: (amount: number, from: THREE.Vector3) => void;
   private hole: Hole | null = null;
@@ -285,6 +287,7 @@ export class BlackHole {
         big = body.mass() > 60;
         this.chunks.remove(chunk);
       } else if (this.destruction.debrisAt(collider)) this.destruction.dropDebris(body);
+      else if (this.eatOther?.(body)) big = body.mass() > 40;
       else return;
     }
     h.eaten += big ? 2 : 1;

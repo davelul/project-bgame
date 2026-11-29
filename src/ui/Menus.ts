@@ -203,7 +203,7 @@ export class Menus {
       ]),
       this.toggle('Vis FPS', 'showFps'),
     );
-    general.append(el('h2', 'menu-label', 'Vær'));
+    general.append(el('h2', 'menu-label', 'Verden'));
     general.append(
       this.segmented('Vær', 'weather', [
         { value: 'auto', label: 'Auto', sub: 'Skifter' },
@@ -213,6 +213,7 @@ export class Menus {
         { value: 'wind', label: 'Vind', sub: 'Blåser' },
         { value: 'storm', label: 'Storm', sub: 'Lyn' },
       ]),
+      this.toggle('Monstre i skogen', 'monsters'),
     );
     general.append(el('h2', 'menu-label', 'Lyd'));
     general.append(this.toggle('Lyd', 'soundOn'));
@@ -360,7 +361,7 @@ export class Menus {
     return row;
   }
 
-  private toggle(label: string, key: 'invertY' | 'showFps' | 'soundOn'): HTMLButtonElement {
+  private toggle(label: string, key: 'invertY' | 'showFps' | 'soundOn' | 'monsters'): HTMLButtonElement {
     const b = el('button', 'setting-row setting-toggle', `<span class="setting-name">${label}</span><span class="switch"><span></span></span>`);
     b.addEventListener('click', () => this.set(key, !this.settings[key]));
     const refresh = (): void => {

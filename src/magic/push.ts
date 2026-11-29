@@ -6,11 +6,18 @@ import { blastImpulse, type Explosion } from './blast';
 const toward = new THREE.Vector3();
 
 /**
+ * Alle som vil vite om smell (f.eks. monstrene, som tar skade). Hvert smell
+ * i spillet går gjennom `pushBodies`, så ingen formel trenger å huske dem.
+ */
+export const blastListeners: ((point: THREE.Vector3, e: Explosion) => void)[] = [];
+
+/**
  * Dytter alle løse ting innenfor smellets radius bort fra `point`.
  * Rapier tillater ikke å endre legemer mens en spørring pågår, så alt
  * samles først og dyttes etterpå.
  */
 export function pushBodies(physics: PhysicsWorld, point: THREE.Vector3, e: Explosion): void {
+  for (const l of blastListeners) l(point, e);
   const R = physics.rapier;
   const bodies = new Map<number, RAPIER.RigidBody>();
   physics.world.intersectionsWithShape(point, { x: 0, y: 0, z: 0, w: 1 }, new R.Ball(e.radius), (c) => {

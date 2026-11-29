@@ -33,6 +33,8 @@ export const SHIELD_PULSE = {
   radius: 3.4,
   strength: 6,
   lift: 0.35,
+  /** Pulsen dytter mest, men gjør litt vondt for monstre. */
+  damage: 18,
 } as const;
 
 /**
