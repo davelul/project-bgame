@@ -37,6 +37,8 @@ export class Grass {
   readonly group = new THREE.Group();
   readonly uniforms: WindUniforms = { uTime: { value: 0 }, uWind: { value: 1 } };
   private readonly meshes: { mesh: THREE.InstancedMesh; full: number }[] = [];
+  /** Gress og blomster som kan brenne (se fire/Wildfire.ts). */
+  readonly burnables: THREE.InstancedMesh[] = [];
 
   constructor(terrain: Terrain, density = 1) {
     const rng = createRng(WORLD.seed + 3);
@@ -127,6 +129,7 @@ export class Grass {
         heads.setMatrixAt(i, m);
         stems.setMatrixAt(i, m);
         heads.setColorAt(i, c.set(color));
+        stems.setColorAt(i, c.set('#ffffff'));
         i++;
       }
     }
@@ -135,6 +138,7 @@ export class Grass {
     this.group.add(heads, stems);
     this.group.name = 'grass';
     this.meshes.push({ mesh: grass, full: count }, { mesh: heads, full: fCount }, { mesh: stems, full: fCount });
+    this.burnables.push(grass, heads, stems);
   }
 
   /** Viser bare en andel (0–1) av gresset og blomstene, for bedre ytelse. */

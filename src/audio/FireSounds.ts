@@ -6,7 +6,54 @@ import type { AudioEngine } from './AudioEngine';
 import { noiseBurst, ping } from './noise';
 
 export class FireSounds {
+  /** Brølet fra en brann som pågår (én lydkilde som flyttes dit brannen er). */
+  private blaze: { gain: GainNode; panner: PannerNode; filter: BiquadFilterNode } | null = null;
+
   constructor(private readonly audio: AudioEngine) {}
+
+  /**
+   * Hvor kraftig brannen er (0–1) og hvor den er. Kalles jevnlig. Lager et
+   * dovent brus og knitring fra stedet.
+   */
+  setBlaze(intensity: number, x: number, y: number, z: number, dt: number): void {
+    const ctx = this.audio.ctx;
+    if (!ctx || !this.audio.ready) return;
+    if (!this.blaze) {
+      if (intensity <= 0) return;
+      const src = ctx.createBufferSource();
+      src.buffer = this.audio.noiseBuffer('brown');
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 500;
+      filter.Q.value = 0.6;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      const panner = this.audio.panner(x, y, z, 8, 140);
+      src.connect(filter).connect(gain).connect(panner).connect(this.audio.bus('sfx'));
+      src.start();
+      this.blaze = { gain, panner, filter };
+    }
+    const t = ctx.currentTime;
+    const k = Math.min(1, Math.max(0, intensity));
+    this.blaze.gain.gain.setTargetAtTime(k * 0.7, t, 0.4);
+    this.blaze.filter.frequency.setTargetAtTime(350 + k * 700 + Math.random() * 150, t, 0.2);
+    this.blaze.panner.positionX.setTargetAtTime(x, t, 0.3);
+    this.blaze.panner.positionY.setTargetAtTime(y, t, 0.3);
+    this.blaze.panner.positionZ.setTargetAtTime(z, t, 0.3);
+    // Knitring: flere klikk jo større brannen er
+    const clicks = k * 30 * dt;
+    let n = Math.floor(clicks) + (Math.random() < clicks % 1 ? 1 : 0);
+    while (n-- > 0) {
+      const d = Math.random() * dt;
+      noiseBurst(this.audio, this.blaze.panner, t + 0.01 + d, 'bandpass', 1200 + Math.random() * 5000, 0, 3, 0.001, 0.008 + Math.random() * 0.03, (0.08 + Math.random() * 0.22) * (0.4 + k * 0.6), 'white');
+    }
+    // Av og til et dypere knekk (en grein som brenner av)
+    if (Math.random() < k * dt * 0.6) {
+      noiseBurst(this.audio, this.blaze.panner, t + 0.01, 'bandpass', 700, 0, 1.5, 0.001, 0.06, 0.35 * k, 'white');
+      ping(ctx, this.blaze.panner, t + 0.01, 'triangle', 240, 200, 0.06 * k, 0.12);
+    }
+  }
 
   cast(): void {
     const ctx = this.audio.ctx;

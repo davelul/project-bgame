@@ -21,6 +21,7 @@ export class PhysicsWorld {
   private readonly events = new RAPIER.EventQueue(true);
   /** Kalles etter hvert steg for harde støt (colliders med CONTACT_FORCE_EVENTS). */
   onContactForce?: (handle1: number, handle2: number, force: number) => void;
+  private readonly contactBuf: number[] = [];
 
   private constructor() {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
@@ -65,10 +66,18 @@ export class PhysicsWorld {
       l.prevRot.copy(l.currRot);
     }
     this.world.step(this.events);
+    // Samle opp først og håndter etterpå: kode som kjører inne i Rapier sin
+    // tilbakekalling må aldri røre fysikkverdenen, og en feil der inne ville
+    // låst verdenen for godt («recursive use of an object»).
+    const contacts = this.contactBuf;
+    contacts.length = 0;
     this.events.drainContactForceEvents((e) => {
-      this.onContactForce?.(e.collider1(), e.collider2(), e.totalForceMagnitude());
+      contacts.push(e.collider1(), e.collider2(), e.totalForceMagnitude());
     });
     this.events.drainCollisionEvents(() => undefined);
+    if (this.onContactForce) {
+      for (let i = 0; i < contacts.length; i += 3) this.onContactForce(contacts[i], contacts[i + 1], contacts[i + 2]);
+    }
     for (const l of this.links) {
       const t = l.body.translation();
       const r = l.body.rotation();
