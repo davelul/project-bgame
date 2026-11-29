@@ -128,7 +128,7 @@ export class Teleport {
   /** Effekter og lyd: du forsvinner fra `from` og dukker opp i `to`. */
   jump(from: THREE.Vector3, to: TeleportTarget): void {
     this.sounds.depart(from.x, from.y + 1, from.z);
-    this.sounds.arrive();
+    this.sounds.arrive(to.feet.x, to.feet.y + 1, to.feet.z);
     this.addPillar(from, false);
     this.addPillar(to.feet, true);
     // Glitter som suges inn der du var

@@ -26,7 +26,8 @@ import { FireSounds } from './audio/FireSounds';
 import { Fireball } from './magic/Fireball';
 import { Shield } from './magic/Shield';
 import { Teleport } from './magic/Teleport';
-import { TELEPORT } from './magic/teleportMath';
+import { AreaTeleport } from './magic/AreaTeleport';
+import { AREA, TELEPORT } from './magic/teleportMath';
 import { TeleportSounds } from './audio/TeleportSounds';
 import { SHIELD } from './magic/shieldMath';
 import { ShieldSounds } from './audio/ShieldSounds';
@@ -34,7 +35,7 @@ import { FIRE_EXPLOSION, FORCE_EXPLOSION, type Explosion } from './magic/blast';
 import { RadialPicker } from './magic/radial';
 import { SpellBook, SPELLS } from './magic/spells';
 import { SpellWheel } from './ui/SpellWheel';
-import { SPELL_ACTIONS } from './core/keybinds';
+import { keyLabel, SPELL_ACTIONS } from './core/keybinds';
 import { fallDamage, Health, selfBlastDamage } from './player/health';
 import { Hud } from './ui/Hud';
 import { Ragdoll } from './player/wizard/Ragdoll';
@@ -208,6 +209,7 @@ async function main(): Promise<void> {
   function faint(from?: THREE.Vector3, e: Explosion = FORCE_EXPLOSION): void {
     faintT = 0;
     shield.lower(true);
+    area.cancel();
     healthSounds.faint();
     ragdoll = new Ragdoll(physics.world, R, wizard.group, wizard.model.joints, player.velocity);
     wizard.limp = true;
@@ -282,14 +284,25 @@ async function main(): Promise<void> {
   gfx.scene.add(shield.group);
   fireball.deflector = shield;
   blast.deflector = shield;
-  const teleport = new Teleport(physics, new TeleportSounds(audio), sparks, player.collider);
+  const teleportSounds = new TeleportSounds(audio);
+  const teleport = new Teleport(physics, teleportSounds, sparks, player.collider);
   gfx.scene.add(teleport.group);
+  const area = new AreaTeleport(physics, teleportSounds, sparks, player.collider);
+  gfx.scene.add(area.group);
+  const teleportIndex = SPELLS.findIndex((s) => s.id === 'teleport');
+  area.onSend = () => spells.setCooldown(teleportIndex, AREA.cooldown);
+  area.onEject = (body) => destruction.protect(body, 2.5);
+  area.solids = forest.trees.group.children;
+  area.altKey = () => keyLabel(bindings.altCast[0] || bindings.altCast[1] || 'KeyE');
   const shieldIndex = SPELLS.findIndex((s) => s.id === 'shield');
   shield.onLower = () => spells.setCooldown(shieldIndex, SHIELD.recharge);
 
   function selectSpell(i: number): void {
     if (i === spells.selected) return;
-    if (spells.select(i)) ui.play('select');
+    if (spells.select(i)) {
+      ui.play('select');
+      if (SPELLS[i].id !== 'teleport') area.cancel();
+    }
   }
 
   /** Kaster den valgte trylleformelen mot siktet. */
@@ -315,7 +328,15 @@ async function main(): Promise<void> {
         cast = true;
         break;
       case 'teleport': {
-        gfx.camera.getWorldDirection(aimDir);
+        if (area.active) {
+          // Område-teleport: første klikk merker, andre sender
+          if (area.click() !== 'none') {
+            wizard.turnTo(rig.yaw);
+            wizard.cast();
+            viewmodel.cast();
+          }
+          break;
+        }
         const target = teleport.findTarget(aimFrom, aimDir, player.feet);
         if (target) {
           teleport.jump(player.feet.clone(), target);
@@ -342,6 +363,12 @@ async function main(): Promise<void> {
     }
   }
   const castForceBlast = castSpell;
+  /** Ekstra-tasten: slår på teleportering av et område (eller avbryter). */
+  function altCast(): void {
+    if (area.mode === 'transit') return;
+    if (!area.active) selectSpell(teleportIndex);
+    if (spells.current.id === 'teleport') area.toggle();
+  }
 
   // Knusing: kraftstøtet og harde støt gir skade, ting går i biter
   const destruction = new Destruction(physics, props, dust, new BreakSounds(audio), magicSounds);
@@ -445,6 +472,7 @@ async function main(): Promise<void> {
       }
       if (player.justJumped) steps.jump(surfaceUnderPlayer());
       if (awake && !wheel.open && input.pressed('attack')) castSpell();
+      if (awake && !wheel.open && input.pressed('altCast')) altCast();
       SPELL_ACTIONS.forEach((a, i) => {
         if (awake && input.pressed(a)) selectSpell(i);
       });
@@ -453,6 +481,7 @@ async function main(): Promise<void> {
       blast.fixedUpdate(dt);
       fireball.fixedUpdate(dt);
       shield.fixedUpdate(dt, player.feet);
+      area.fixedUpdate(dt);
       wildfire.fixedUpdate(dt, player.feet);
       spells.update(dt);
       destruction.fixedUpdate(dt);
@@ -493,7 +522,9 @@ async function main(): Promise<void> {
         }
       } else if (playing) {
         rig.look(m.dx, m.dy);
-        if (m.wheel) rig.zoom(m.wheel);
+        // Hjulet endrer størrelsen på området når du merker et område
+        if (area.mode === 'aim') area.wheel(m.wheel);
+        else if (m.wheel) rig.zoom(m.wheel);
       }
       menus.showLockHint(playing && !input.pointerLocked);
 
@@ -525,8 +556,12 @@ async function main(): Promise<void> {
       if (playing && faintT < 0 && !wheel.open && spells.current.id === 'teleport') {
         gfx.camera.getWorldPosition(aimFrom);
         gfx.camera.getWorldDirection(aimDir);
-        teleport.showMarker(teleport.findTarget(aimFrom, aimDir, player.feet));
+        if (area.active) {
+          teleport.showMarker(null);
+          area.aim(aimFrom, aimDir, player.feet);
+        } else teleport.showMarker(teleport.findTarget(aimFrom, aimDir, player.feet));
       } else teleport.showMarker(null);
+      area.update(frameDt, playing && faintT < 0 && !wheel.open);
       teleport.update(frameDt);
       wheel.updateBadge(spells, shield.active ? shield.level : undefined);
       const h = gfx.renderer.domElement.height;
@@ -551,7 +586,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, sparks, dust, destruction, fireball, wildfire, shield, teleport, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {
