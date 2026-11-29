@@ -1,3 +1,4 @@
+import { ACTIONS, DEFAULT_BINDINGS, cloneBindings, keyLabel, rebind, RESERVED, unboundActions, type Action, type Bindings } from '../core/keybinds';
 import { DEFAULT_SETTINGS, LIMITS, type Quality, type Settings } from '../core/settings';
 import type { Gender, Weapon } from '../player/wizard/WizardModel';
 
@@ -17,7 +18,10 @@ export interface MenuCallbacks {
   onRespawn: () => void;
   onMainMenu: () => void;
   onSettingsChange: (s: Settings) => void;
+  onBindingsChange: (b: Bindings) => void;
 }
+
+type SettingsTab = 'general' | 'keys';
 
 const HAT_WIZARD = `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 L46 44 H18 Z" fill="#3653c9"/><path d="M8 46 Q32 38 56 46 Q32 54 8 46Z" fill="#2c46a8"/><rect x="19" y="38" width="26" height="5" fill="#ffd45a"/><path d="M33 18 l2 5 5 .5-4 3.5 1.2 5-4.2-2.8-4.2 2.8 1.2-5-4-3.5 5-.5z" fill="#ffe27a"/></svg>`;
 const HAT_WITCH = `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M30 4 Q44 10 42 22 L46 44 H18 L26 18 Q24 8 30 4Z" fill="#2e2552"/><path d="M2 46 Q32 36 62 46 Q32 56 2 46Z" fill="#241d42"/><rect x="19" y="37" width="26" height="6" fill="#a35cff"/><rect x="29" y="37" width="7" height="6" fill="#ffd45a"/></svg>`;
@@ -41,11 +45,21 @@ export class Menus {
   /** Menyen innstillingene ble åpnet fra, og som vises igjen ved «Tilbake». */
   private settingsFrom: HTMLDivElement | null = null;
   private readonly refreshers: (() => void)[] = [];
+  private bindings: Bindings;
+  private readonly keyRefreshers: (() => void)[] = [];
+  private keysHint!: HTMLParagraphElement;
+  private keyNotice!: HTMLParagraphElement;
+  private tab: SettingsTab = 'general';
+  private readonly tabRefreshers: (() => void)[] = [];
+  /** Plassen som venter på en ny tast. */
+  private capturing: { action: Action; slot: 0 | 1 } | null = null;
+  private ignoreClicksUntil = 0;
   private readonly choiceButtons: HTMLButtonElement[] = [];
 
-  constructor(initial: Profile, settings: Settings, private readonly cb: MenuCallbacks) {
+  constructor(initial: Profile, settings: Settings, bindings: Bindings, private readonly cb: MenuCallbacks) {
     this.profile = { ...initial };
     this.settings = { ...settings };
+    this.bindings = cloneBindings(bindings);
 
     // --- Hovedmeny -----------------------------------------------------
     this.main = el('div', 'menu menu-main');
@@ -76,13 +90,9 @@ export class Menus {
     const mainSettings = el('button', 'menu-button subtle', 'Innstillinger');
     mainSettings.addEventListener('click', () => this.openSettings(this.main));
     panel.append(mainSettings);
-    panel.append(
-      el(
-        'p',
-        'menu-keys',
-        '<b>WASD</b> gå · <b>Shift</b> løp · <b>Space</b> hopp · <b>V</b> bytt kamera · <b>Hjul</b> zoom · <b>Esc</b> pause',
-      ),
-    );
+    this.keysHint = el('p', 'menu-keys');
+    panel.append(this.keysHint);
+    this.refreshKeysHint();
     this.main.append(panel);
     document.body.append(this.main);
 
@@ -117,6 +127,40 @@ export class Menus {
       if (e.code === 'Escape' && !this.settingsEl.classList.contains('hidden')) this.closeSettings();
     });
 
+    // Fanger neste tast eller museknapp når en tast skal endres. Lytter i
+    // «capture»-fasen så spillet og andre menyer ikke ser trykket.
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (!this.capturing) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (e.code === 'Escape') this.finishCapture(null);
+        else if (e.code === 'Backspace' || e.code === 'Delete') this.finishCapture('');
+        else if (RESERVED.has(e.code)) this.keyNotice.textContent = `${keyLabel(e.code)} kan ikke brukes. Velg en annen tast.`;
+        else this.finishCapture(e.code);
+      },
+      true,
+    );
+    window.addEventListener(
+      'mousedown',
+      (e) => {
+        if (!this.capturing) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        this.ignoreClicksUntil = performance.now() + 400;
+        this.finishCapture(`Mouse${e.button}`);
+      },
+      true,
+    );
+    window.addEventListener(
+      'contextmenu',
+      (e) => {
+        if (performance.now() < this.ignoreClicksUntil) e.preventDefault();
+      },
+      true,
+    );
+
     this.refreshChoices();
   }
 
@@ -127,14 +171,30 @@ export class Menus {
     const panel = el('div', 'menu-panel small settings-panel');
     panel.append(el('h1', 'menu-title', 'Innstillinger'));
 
-    panel.append(el('h2', 'menu-label', 'Kontroller'));
-    panel.append(
+    // Faner
+    const tabs = el('div', 'seg tabs');
+    const general = el('div', 'settings-page');
+    const keys = el('div', 'settings-page');
+    for (const [id, label] of [['general', 'Generelt'], ['keys', 'Taster']] as const) {
+      const b = el('button', 'seg-option', label);
+      b.addEventListener('click', () => this.setTab(id));
+      this.tabRefreshers.push(() => b.classList.toggle('selected', this.tab === id));
+      tabs.append(b);
+    }
+    this.tabRefreshers.push(() => {
+      general.classList.toggle('hidden', this.tab !== 'general');
+      keys.classList.toggle('hidden', this.tab !== 'keys');
+    });
+    panel.append(tabs, general, keys);
+
+    // --- Generelt
+    general.append(el('h2', 'menu-label', 'Kontroller'));
+    general.append(
       this.slider('Musefølsomhet', 'sensitivity', LIMITS.sensitivity, (v) => `${v.toFixed(2)}×`),
       this.toggle('Inverter mus opp/ned', 'invertY'),
     );
-
-    panel.append(el('h2', 'menu-label', 'Bilde'));
-    panel.append(
+    general.append(el('h2', 'menu-label', 'Bilde'));
+    general.append(
       this.slider('Synsfelt', 'fov', LIMITS.fov, (v) => `${Math.round(v)}°`),
       this.segmented('Grafikk', 'quality', [
         { value: 'low', label: 'Lav', sub: 'Laptop' },
@@ -143,24 +203,113 @@ export class Menus {
       ]),
       this.toggle('Vis FPS', 'showFps'),
     );
-
-    panel.append(el('h2', 'menu-label', 'Lyd'));
-    panel.append(this.toggle('Lyd', 'soundOn'));
+    general.append(el('h2', 'menu-label', 'Lyd'));
+    general.append(this.toggle('Lyd', 'soundOn'));
     const volume = this.slider('Lydstyrke', 'volume', LIMITS.volume, (v) => `${Math.round(v * 100)} %`);
-    panel.append(volume);
+    general.append(volume);
     this.refreshers.push(() => volume.classList.toggle('disabled', !this.settings.soundOn));
-    panel.append(el('p', 'settings-note', 'Lydeffektene kommer i neste milepæl.'));
+    general.append(el('p', 'settings-note', 'Lydeffektene kommer i neste milepæl.'));
+
+    // --- Taster
+    keys.append(el('p', 'settings-note', 'Klikk på en tast og trykk den nye tasten eller museknappen. Esc avbryter, Backspace tømmer.'));
+    const head = el('div', 'key-row key-head', '<span>Handling</span><span>Tast</span><span>Ekstra</span>');
+    keys.append(head);
+    for (const { action, label } of ACTIONS) keys.append(this.keyRow(action, label));
+    const fixed = el(
+      'div',
+      'key-fixed',
+      '<span>Se rundt</span><b>Mus</b><span>Zoom</span><b>Musehjul</b><span>Pause</span><b>Esc</b>',
+    );
+    keys.append(fixed);
+    this.keyNotice = el('p', 'key-notice');
+    keys.append(this.keyNotice);
 
     const buttons = el('div', 'settings-buttons');
     const reset = el('button', 'menu-button', 'Tilbakestill');
-    reset.addEventListener('click', () => this.update({ ...DEFAULT_SETTINGS }));
+    reset.addEventListener('click', () => {
+      if (this.tab === 'general') this.update({ ...DEFAULT_SETTINGS });
+      else {
+        this.keyNotice.textContent = 'Alle taster er satt tilbake til standard.';
+        this.updateBindings(cloneBindings(DEFAULT_BINDINGS));
+      }
+    });
     const back = el('button', 'menu-button primary', 'Tilbake');
     back.addEventListener('click', () => this.closeSettings());
     buttons.append(reset, back);
     panel.append(buttons);
 
     root.append(panel);
+    for (const f of this.tabRefreshers) f();
     return root;
+  }
+
+  private setTab(tab: SettingsTab): void {
+    this.cancelCapture();
+    this.tab = tab;
+    for (const f of this.tabRefreshers) f();
+  }
+
+  private keyRow(action: Action, label: string): HTMLDivElement {
+    const row = el('div', 'key-row');
+    row.append(el('span', 'key-name', label));
+    for (const slot of [0, 1] as const) {
+      const b = el('button', 'key-button');
+      b.addEventListener('click', () => {
+        if (performance.now() < this.ignoreClicksUntil) return;
+        this.capturing = { action, slot };
+        this.keyNotice.textContent = `Trykk en ny tast for «${label}» …`;
+        this.refreshKeys();
+      });
+      this.keyRefreshers.push(() => {
+        const waiting = this.capturing?.action === action && this.capturing.slot === slot;
+        b.classList.toggle('waiting', waiting);
+        b.classList.toggle('empty', !this.bindings[action][slot]);
+        b.textContent = waiting ? '…' : keyLabel(this.bindings[action][slot]);
+      });
+      row.append(b);
+    }
+    this.keyRefreshers.push(() => row.classList.toggle('unbound', unboundActions(this.bindings).includes(action)));
+    return row;
+  }
+
+  /** `code = null` avbryter, `''` tømmer plassen. */
+  private finishCapture(code: string | null): void {
+    const c = this.capturing;
+    this.capturing = null;
+    if (!c || code === null) {
+      this.keyNotice.textContent = '';
+      this.refreshKeys();
+      return;
+    }
+    const { bindings, takenFrom } = rebind(this.bindings, c.action, c.slot, code);
+    const from = ACTIONS.find((a) => a.action === takenFrom);
+    this.keyNotice.textContent = from ? `${keyLabel(code)} ble flyttet fra «${from.label}».` : '';
+    this.updateBindings(bindings);
+  }
+
+  private cancelCapture(): void {
+    if (this.capturing) this.finishCapture(null);
+  }
+
+  private updateBindings(b: Bindings): void {
+    this.bindings = b;
+    this.refreshKeys();
+    this.refreshKeysHint();
+    this.cb.onBindingsChange(cloneBindings(b));
+  }
+
+  private refreshKeys(): void {
+    for (const f of this.keyRefreshers) f();
+  }
+
+  /** Tastehjelpen i hovedmenyen følger tastene spilleren har valgt. */
+  private refreshKeysHint(): void {
+    const k = (a: Action): string => keyLabel(this.bindings[a][0] || this.bindings[a][1]);
+    const move = (['forward', 'left', 'back', 'right'] as const).map(k);
+    const moveText = move.every((m) => m.length === 1) ? move.join('') : move.join(' ');
+    this.keysHint.innerHTML =
+      `<b>${moveText}</b> gå · <b>${k('sprint')}</b> løp · <b>${k('jump')}</b> hopp · ` +
+      `<b>${k('toggleView')}</b> bytt kamera · <b>Hjul</b> zoom · <b>Esc</b> pause`;
   }
 
   private update(next: Settings): void {
@@ -229,11 +378,14 @@ export class Menus {
 
   private openSettings(from: HTMLDivElement): void {
     this.settingsFrom = from;
+    this.keyNotice.textContent = '';
+    this.refreshKeys();
     from.classList.add('hidden');
     this.settingsEl.classList.remove('hidden');
   }
 
   private closeSettings(): void {
+    this.cancelCapture();
     this.settingsEl.classList.add('hidden');
     this.settingsFrom?.classList.remove('hidden');
     this.settingsFrom = null;
@@ -279,6 +431,7 @@ export class Menus {
   }
 
   private hideSettings(): void {
+    this.cancelCapture();
     this.settingsEl.classList.add('hidden');
     this.settingsFrom = null;
   }

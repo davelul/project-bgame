@@ -26,6 +26,8 @@ npm run dev
 | Musehjul | Zoom i tredjeperson |
 | Esc | Pause (fortsett, tilbake til start, bytt magiker, innstillinger) |
 
+Alle tastene kan endres under Innstillinger → Taster.
+
 ## Kommandoer
 
 | Kommando | Hva den gjør |
