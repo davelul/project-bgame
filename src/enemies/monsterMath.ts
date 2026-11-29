@@ -116,7 +116,10 @@ export const MONSTERS = {
   /** Så mange troll kan være ute samtidig. */
   maxTrolls: 2,
   /** Sjansen for at et nytt monster er et troll. */
-  trollChance: 0.3,
+  trollChance: 0.25,
+  /** Så mange edderkopper kan være ute samtidig, og sjansen for at et nytt monster er edderkopper. */
+  maxSpiders: 4,
+  spiderChance: 0.3,
 } as const;
 
 /**
@@ -208,4 +211,51 @@ export function pickSpawn(rng: Rng, player: Vec3, ok: (x: number, z: number) => 
     return { x, z };
   }
   return null;
+}
+
+/**
+ * Edderkoppen: liten, rask og spretten. Den klatrer opp vegger, steiner og
+ * trær, kan sitte på lur oppe i en stamme, og hopper på deg fra flere
+ * meters hold. Lite liv, så den dør av et godt treff.
+ */
+export const SPIDER = {
+  /** Kroppen er en kule (m). Med beina er den nesten to meter bred. */
+  radius: 0.42,
+  hp: 34,
+  bite: 8,
+  /** Fart når den løper etter deg (raskere enn du går, tregere enn du løper) og når den vandrer (m/s). */
+  run: 6.2,
+  walk: 2.6,
+  /** Klatrefart opp en vegg (m/s). */
+  climb: 3.4,
+  gravityScale: 1.4,
+  /** Hopper på deg fra så langt unna (m)… */
+  pounceMin: 2.2,
+  pounceMax: 7.5,
+  /** …med denne farten bortover (m/s). */
+  pounceSpeed: 10,
+  /** Tiden den dukker seg før hoppet, og tid mellom hoppene (s). */
+  crouch: 0.32,
+  pounceEvery: 2.6,
+  /** Tid mellom to bitt (s). */
+  biteEvery: 0.9,
+  /** Hvor lenge den ligger død før den forsvinner (s). */
+  linger: 1.6,
+  /** Høyeste klatring før den gir opp og hopper ned (m over bakken). */
+  maxClimb: 6,
+} as const;
+
+export const SPIDER_SENSES: Senses = { notice: 16, giveUp: 30, reach: 0.3 };
+
+/**
+ * Farten et hopp må ha for å lande i `to` fra `from`, med tyngdekraft `g`
+ * (m/s², positiv). Flytiden følger avstanden, men et kort hopp er aldri
+ * kortere enn `minT` og et langt aldri lenger enn `maxT`.
+ */
+export function pounceVelocity(from: Vec3, to: Vec3, g: number, speed: number, minT = 0.35, maxT = 0.9): Vec3 {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const d = Math.hypot(dx, dz);
+  const t = Math.max(minT, Math.min(maxT, d / speed));
+  return { x: dx / t, y: (to.y - from.y + 0.5 * g * t * t) / t, z: dz / t };
 }

@@ -10,7 +10,7 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Particles } from '../fx/Particles';
 import { decideMode, MONSTERS, type MonsterMode, type Senses, type Vec3 } from './monsterMath';
 
-export type MonsterKind = 'slime' | 'troll';
+export type MonsterKind = 'slime' | 'troll' | 'spider';
 
 /** Det et monster trenger fra resten av spillet hvert steg. */
 export interface MonsterWorld {

@@ -7,12 +7,14 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { SlimeSounds } from '../audio/SlimeSounds';
+import type { SpiderSounds } from '../audio/SpiderSounds';
 import type { TrollSounds } from '../audio/TrollSounds';
 import type { Explosion } from '../magic/blast';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Monster, MonsterWorld } from './Monster';
 import { blastDamage, inStroke, MONSTERS, pickSpawn, splitInto, type SlimeSize, type Vec3 } from './monsterMath';
 import { Slime, SLIME_COLORS } from './Slime';
+import { Spider, SPIDER_COLORS } from './Spider';
 import { Troll, TROLL_SKINS } from './Troll';
 
 export class Monsters {
@@ -29,6 +31,7 @@ export class Monsters {
     private readonly physics: PhysicsWorld,
     private readonly slimeSounds: SlimeSounds,
     private readonly trollSounds: TrollSounds,
+    private readonly spiderSounds: SpiderSounds,
     /** Er (x, z) et lovlig sted å dukke opp (ikke i vann eller hus)? */
     private readonly spawnOk: (x: number, z: number) => boolean,
   ) {
@@ -57,6 +60,14 @@ export class Monsters {
     return t;
   }
 
+  spawnSpider(colors: [string, string], at: THREE.Vector3, rng: () => number): Spider {
+    const s = new Spider(this.physics, colors, at, this.spiderSounds, rng);
+    this.list.push(s);
+    this.byCollider.set(s.collider.handle, s);
+    this.group.add(s.root);
+    return s;
+  }
+
   /** Hvor mye av et smell monsteret med dette legemet tar imot (trollet er tungt). */
   pushResist(body: RAPIER.RigidBody): number {
     if (body.numColliders() === 0) return 1;
@@ -80,7 +91,20 @@ export class Monsters {
     if (this.spawnT <= 0) {
       this.spawnT = MONSTERS.spawnEvery * (0.7 + w.rng() * 0.6);
       const trolls = this.list.filter((m) => m instanceof Troll && !m.dead).length;
-      if (trolls < MONSTERS.maxTrolls && w.rng() < MONSTERS.trollChance) {
+      const spiders = this.list.filter((m) => m instanceof Spider && !m.dead).length;
+      const roll = w.rng();
+      if (spiders < MONSTERS.maxSpiders - 1 && roll < MONSTERS.spiderChance) {
+        // Edderkopper kommer gjerne to sammen
+        const p = pickSpawn(w.rng, w.player, this.spawnOk);
+        if (p) {
+          const colors = SPIDER_COLORS[Math.floor(w.rng() * SPIDER_COLORS.length)];
+          const n = w.rng() < 0.6 ? 2 : 1;
+          for (let i = 0; i < n; i++) {
+            const x = p.x + i * 1.6;
+            this.spawnSpider(colors, new THREE.Vector3(x, w.groundAt(x, p.z) + 0.1, p.z), w.rng);
+          }
+        }
+      } else if (trolls < MONSTERS.maxTrolls && roll < MONSTERS.spiderChance + MONSTERS.trollChance) {
         const p = pickSpawn(w.rng, w.player, this.spawnOk);
         if (p) {
           const skin = TROLL_SKINS[Math.floor(w.rng() * TROLL_SKINS.length)];
