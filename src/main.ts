@@ -3,6 +3,7 @@ import { EventBus, type GameEvents } from './core/EventBus';
 import { FixedStepLoop } from './core/FixedStepLoop';
 import { GameStateMachine } from './core/GameState';
 import { Input } from './core/Input';
+import { DEFAULT_BINDINGS, sanitizeBindings, type Bindings } from './core/keybinds';
 import { DEFAULT_SETTINGS, QUALITY_PRESETS, sanitizeSettings, type Settings } from './core/settings';
 import { load, save } from './core/storage';
 import { PhysicsWorld } from './physics/PhysicsWorld';
@@ -66,7 +67,10 @@ async function main(): Promise<void> {
     // Lyd (soundOn, volume) tas i bruk i milepæl 3
   }
 
-  const menus = new Menus(profile, settings, {
+  const bindings = sanitizeBindings(load<Bindings>('keybinds', DEFAULT_BINDINGS));
+  input.setBindings(bindings);
+
+  const menus = new Menus(profile, settings, bindings, {
     onProfileChange: (p) => {
       wizard.setOptions(p);
       viewmodel.setOptions(p.gender, p.weapon);
@@ -85,6 +89,10 @@ async function main(): Promise<void> {
     },
     onMainMenu: () => {
       state.go('menu');
+    },
+    onBindingsChange: (b) => {
+      input.setBindings(b);
+      save('keybinds', b);
     },
     onSettingsChange: (s) => {
       settings = s;

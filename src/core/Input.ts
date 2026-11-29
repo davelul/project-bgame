@@ -3,29 +3,14 @@
  * taster. Da kan keybinds endres i innstillinger (milepæl 2) uten å røre
  * spillkoden.
  */
+import { cloneBindings, DEFAULT_BINDINGS, type Action, type Bindings } from './keybinds';
 import { MouseSpikeFilter } from './MouseFilter';
 
-export type Action =
-  | 'forward'
-  | 'back'
-  | 'left'
-  | 'right'
-  | 'jump'
-  | 'sprint'
-  | 'toggleView';
-
-export const DEFAULT_BINDINGS: Record<Action, string[]> = {
-  forward: ['KeyW', 'ArrowUp'],
-  back: ['KeyS', 'ArrowDown'],
-  left: ['KeyA', 'ArrowLeft'],
-  right: ['KeyD', 'ArrowRight'],
-  jump: ['Space'],
-  sprint: ['ShiftLeft', 'ShiftRight'],
-  toggleView: ['KeyV'],
-};
+export type { Action } from './keybinds';
 
 export class Input {
-  bindings: Record<Action, string[]> = structuredClone(DEFAULT_BINDINGS);
+  private bindings: Bindings = cloneBindings(DEFAULT_BINDINGS);
+
   /** Musebevegelse siden forrige gang den ble lest (piksler). */
   mouseDX = 0;
   mouseDY = 0;
@@ -48,6 +33,18 @@ export class Input {
     });
     window.addEventListener('keyup', (e) => this.down.delete(e.code));
     window.addEventListener('blur', () => this.down.clear());
+
+    // Museknapper kan også bindes (Mouse0 = venstre, Mouse2 = høyre ...)
+    window.addEventListener('mousedown', (e) => {
+      if (!this.pointerLocked) return;
+      const code = `Mouse${e.button}`;
+      this.pressedThisFrame.add(code);
+      this.down.add(code);
+    });
+    window.addEventListener('mouseup', (e) => this.down.delete(`Mouse${e.button}`));
+    window.addEventListener('contextmenu', (e) => {
+      if (this.pointerLocked) e.preventDefault();
+    });
 
     this.target = target;
     target.addEventListener('click', () => {
@@ -105,13 +102,18 @@ export class Input {
     }
   }
 
+  setBindings(b: Bindings): void {
+    this.bindings = cloneBindings(b);
+    this.releaseAll();
+  }
+
   private isBound(code: string): boolean {
-    return Object.values(this.bindings).some((codes) => codes.includes(code));
+    return !!code && Object.values(this.bindings).some((codes) => codes.includes(code));
   }
 
   /** Holdes handlingen inne akkurat nå? */
   held(action: Action): boolean {
-    return this.bindings[action].some((c) => this.down.has(c));
+    return this.bindings[action].some((c) => c !== '' && this.down.has(c));
   }
 
   unlock(): void {
@@ -127,7 +129,7 @@ export class Input {
 
   /** Ble handlingen trykket ned siden forrige `endFrame()`? */
   pressed(action: Action): boolean {
-    return this.bindings[action].some((c) => this.pressedThisFrame.has(c));
+    return this.bindings[action].some((c) => c !== '' && this.pressedThisFrame.has(c));
   }
 
   /** Henter og nullstiller musebevegelsen. */
