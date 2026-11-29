@@ -187,7 +187,8 @@ export class Buildings {
     this.time += dt;
     for (const l of this.lamps) {
       if (l.prop?.broken) {
-        l.light.visible = false;
+        // Styrke 0, ikke usynlig: å fjerne et lys bygger alle materialene på nytt (frys)
+        l.light.intensity = 0;
         continue;
       }
       if (l.prop) {

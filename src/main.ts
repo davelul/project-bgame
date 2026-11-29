@@ -607,6 +607,21 @@ async function main(): Promise<void> {
       fps.update(frameDt);
     },
   });
+  // Bygg alle materialene med en gang (også de inne i husene og bitene etter
+  // kutting), så spillet ikke hakker første gang noe nytt kommer i bildet.
+  // Skjulte ting (portaler, kupler, skjoldet) vises et øyeblikk mens det bygges.
+  // Lys røres ikke: antallet lys må være det samme som når spillet kjører.
+  chunks.warmup(true);
+  const hidden: THREE.Object3D[] = [];
+  gfx.scene.traverse((o) => {
+    if (!o.visible && !(o as THREE.Light).isLight) {
+      hidden.push(o);
+      o.visible = true;
+    }
+  });
+  gfx.renderer.compile(gfx.scene, gfx.camera);
+  for (const o of hidden) o.visible = false;
+  chunks.warmup(false);
   loop.start();
 
   document.getElementById('loading')?.remove();
