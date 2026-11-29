@@ -17,7 +17,7 @@ export const SPELLS: SpellInfo[] = [
   { id: 'force', name: 'Kraftstøt', ready: true, cooldown: 0.4 },
   { id: 'fire', name: 'Ildkule', ready: true, cooldown: 1.1 },
   { id: 'shield', name: 'Skjold', ready: true, cooldown: 0.4 },
-  { id: 'teleport', name: 'Teleport', ready: false, cooldown: 0 },
+  { id: 'teleport', name: 'Teleport', ready: true, cooldown: 1.2 },
   { id: 'cut', name: 'Kutt', ready: false, cooldown: 0 },
   { id: 'meteor', name: 'Meteor', ready: false, cooldown: 0 },
   { id: 'void', name: 'Svart hull', ready: false, cooldown: 0 },
