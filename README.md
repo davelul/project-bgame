@@ -18,15 +18,13 @@ npm run dev
 
 | Tast | Handling |
 | --- | --- |
-| Klikk | Lås musa for å se rundt |
+| Klikk | Lås musa for å se rundt (etter start i menyen) |
 | W A S D | Gå |
 | Shift | Løp |
 | Space | Hopp (hold for høyere hopp) |
 | V | Bytt mellom første- og tredjeperson |
 | Musehjul | Zoom i tredjeperson |
-| C | Bytt mellom gutt og jente (midlertidig, flyttes til menyen) |
-| X | Bytt mellom stav og tryllestav (midlertidig) |
-| Esc | Slipp musa |
+| Esc | Pause (fortsett, tilbake til start, bytt magiker) |
 
 ## Kommandoer
 

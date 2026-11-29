@@ -12,9 +12,7 @@ export type Action =
   | 'right'
   | 'jump'
   | 'sprint'
-  | 'toggleView'
-  | 'switchCharacter'
-  | 'switchWeapon';
+  | 'toggleView';
 
 export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   forward: ['KeyW', 'ArrowUp'],
@@ -24,9 +22,6 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   jump: ['Space'],
   sprint: ['ShiftLeft', 'ShiftRight'],
   toggleView: ['KeyV'],
-  // Midlertidig til karaktervalget kommer i menyen (milepæl 2)
-  switchCharacter: ['KeyC'],
-  switchWeapon: ['KeyX'],
 };
 
 export class Input {
@@ -37,6 +32,9 @@ export class Input {
   /** Musehjul siden forrige lesing (positiv = rulle mot deg). */
   wheel = 0;
   pointerLocked = false;
+  /** Om et klikk på spillet skal låse musa (av i menyer). */
+  clickToLock = true;
+  private readonly target: HTMLElement;
 
   private down = new Set<string>();
   private readonly mouseFilter = new MouseSpikeFilter();
@@ -51,8 +49,9 @@ export class Input {
     window.addEventListener('keyup', (e) => this.down.delete(e.code));
     window.addEventListener('blur', () => this.down.clear());
 
+    this.target = target;
     target.addEventListener('click', () => {
-      if (!this.pointerLocked) this.lockPointer(target);
+      if (!this.pointerLocked && this.clickToLock) this.lock();
     });
     document.addEventListener('pointerlockchange', () => {
       this.pointerLocked = document.pointerLockElement === target;
@@ -83,17 +82,26 @@ export class Input {
    * Windows-akselerasjon, og unngår de fleste falske hopp. Nettlesere som
    * ikke støtter det faller tilbake til vanlig lås.
    */
-  private lockPointer(target: HTMLElement): void {
+  lock(): void {
+    const target = this.target;
     try {
       const result = (target.requestPointerLock as (o?: { unadjustedMovement?: boolean }) => Promise<void> | void)
         .call(target, { unadjustedMovement: true });
       if (result && typeof result.catch === 'function') {
-        result.catch(() => {
-          void target.requestPointerLock();
-        });
+        result.catch(() => this.fallbackLock());
       }
     } catch {
-      void target.requestPointerLock();
+      this.fallbackLock();
+    }
+  }
+
+  /** Vanlig lås uten ekstra valg. Feil meldes via «pointerlockerror». */
+  private fallbackLock(): void {
+    try {
+      const r = this.target.requestPointerLock() as unknown as Promise<void> | undefined;
+      if (r && typeof r.catch === 'function') r.catch(() => undefined);
+    } catch {
+      // Nettleseren nektet. Spilleren kan klikke igjen.
     }
   }
 
@@ -104,6 +112,17 @@ export class Input {
   /** Holdes handlingen inne akkurat nå? */
   held(action: Action): boolean {
     return this.bindings[action].some((c) => this.down.has(c));
+  }
+
+  unlock(): void {
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  /** Slipper alle taster (f.eks. når spillet pauses). */
+  releaseAll(): void {
+    this.down.clear();
+    this.pressedThisFrame.clear();
+    this.consumeMouse();
   }
 
   /** Ble handlingen trykket ned siden forrige `endFrame()`? */
