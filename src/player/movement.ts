@@ -36,13 +36,15 @@ export interface Vec2 {
 /**
  * Ny horisontal hastighet. `wish` er ønsket retning (lengde 0–1) i verdens-
  * koordinater. På bakken svinger og stopper vi raskt, i lufta har vi mindre
- * kontroll.
+ * kontroll. `grip` under 1 gjør bakken glatt (våt etter regn): du bruker
+ * lengre tid på å komme i gang, svinge og stoppe.
  */
-export function horizontalVelocity(vel: Vec2, wish: Vec2, sprint: boolean, grounded: boolean, dt: number): Vec2 {
+export function horizontalVelocity(vel: Vec2, wish: Vec2, sprint: boolean, grounded: boolean, dt: number, grip = 1): Vec2 {
   const speed = sprint ? MOVE.sprintSpeed : MOVE.walkSpeed;
   const target = { x: wish.x * speed, z: wish.z * speed };
   const moving = wish.x !== 0 || wish.z !== 0;
-  const accel = grounded ? (moving ? MOVE.groundAccel : MOVE.groundDecel) : MOVE.airAccel;
+  // Å stoppe på glatt bakke er verst: du sklir
+  const accel = grounded ? (moving ? MOVE.groundAccel * grip : MOVE.groundDecel * grip * grip) : MOVE.airAccel;
 
   const dx = target.x - vel.x;
   const dz = target.z - vel.z;

@@ -29,6 +29,10 @@ export class Ambience {
   private birds: Bird[] = [];
   private bubbleWait = 0;
   private pondPanner?: PannerNode;
+  private rainGain?: GainNode;
+  private rainHigh?: GainNode;
+  /** Været: hvor mye det blåser (værets vind, 0–1), regner og er tåke. */
+  private weather = { wind: 0.2, rain: 0, fog: 0 };
 
   constructor(private readonly audio: AudioEngine) {
     audio.onReady(() => this.start());
@@ -75,6 +79,31 @@ export class Ambience {
     high.start();
     this.windHigh = highGain;
 
+    // --- Regn: dyp sus av regn i skogen + lyse dråper i bladene
+    const rain = ctx.createBufferSource();
+    rain.buffer = a.noiseBuffer('pink');
+    rain.loop = true;
+    const rf = ctx.createBiquadFilter();
+    rf.type = 'lowpass';
+    rf.frequency.value = 2600;
+    const rainGain = ctx.createGain();
+    rainGain.gain.value = 0;
+    rain.connect(rf).connect(rainGain).connect(fadeIn);
+    rain.start();
+    this.rainGain = rainGain;
+    const drops = ctx.createBufferSource();
+    drops.buffer = a.noiseBuffer('white');
+    drops.loop = true;
+    drops.playbackRate.value = 0.7;
+    const df = ctx.createBiquadFilter();
+    df.type = 'highpass';
+    df.frequency.value = 5000;
+    const rainHigh = ctx.createGain();
+    rainHigh.gain.value = 0;
+    drops.connect(df).connect(rainHigh).connect(fadeIn);
+    drops.start();
+    this.rainHigh = rainHigh;
+
     // --- Dammen: svak sildring + små bobler
     this.pondPanner = a.panner(POND.x, POND.waterLevel + 0.2, POND.z, 2.5, 60);
     this.pondPanner.connect(fadeIn);
@@ -105,22 +134,38 @@ export class Ambience {
     }
   }
 
+  /** Været nå (fra `WeatherState.params`). */
+  setWeather(wind: number, rain: number, fog: number): void {
+    this.weather.wind = wind;
+    this.weather.rain = rain;
+    this.weather.fog = fog;
+  }
+
   update(dt: number): void {
     this.gust = this.gustModel.update(dt);
     if (!this.started || !this.audio.ready) return;
     const ctx = this.audio.ctx!;
     const t = ctx.currentTime;
     const g = this.gust;
+    const w = this.weather;
+    // Vindlyden følger værets vind: svak i sol, kraftig brus i vindvær
+    const windy = 0.55 + w.wind * 2.2;
+    const gw = Math.min(1, g * (0.7 + w.wind * 0.6));
 
     if (this.windLow && this.windHigh) {
-      this.windLow.gain.gain.setTargetAtTime(0.07 + g * 0.22, t, 0.3);
-      this.windLow.filter.frequency.setTargetAtTime(280 + g * 700, t, 0.3);
-      this.windHigh.gain.setTargetAtTime(0.008 + g * g * 0.06, t, 0.3);
+      this.windLow.gain.gain.setTargetAtTime((0.07 + gw * 0.22) * windy, t, 0.3);
+      this.windLow.filter.frequency.setTargetAtTime(280 + gw * 700 + w.wind * 250, t, 0.3);
+      this.windHigh.gain.setTargetAtTime((0.008 + gw * gw * 0.06) * windy, t, 0.3);
+    }
+    if (this.rainGain && this.rainHigh) {
+      this.rainGain.gain.setTargetAtTime(w.rain * 0.16, t, 0.5);
+      this.rainHigh.gain.setTargetAtTime(w.rain * 0.035, t, 0.5);
     }
 
-    // Fugler synger sjeldnere når det blåser mye
+    // Fugler synger sjeldnere når det blåser mye, og nesten ikke i regn og tåke
+    const quiet = Math.max(w.rain * 0.92, w.fog * 0.6);
     for (const b of this.birds) {
-      b.wait -= dt * (1.15 - g * 0.6);
+      b.wait -= dt * (1.15 - g * 0.6) * (1 - quiet);
       if (b.wait > 0) continue;
       const notes = birdPhrase(b.species, this.rng, b.pitch);
       this.playPhrase(notes, b.panner, b.species === 'dove' ? 0.5 : 0.32);

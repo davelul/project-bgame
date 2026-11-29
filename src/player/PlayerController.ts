@@ -36,6 +36,8 @@ export class PlayerController {
   /** Ekstra forflytning (m/s) dette steget, f.eks. når et svart hull drar i deg. Nullstilles etter hvert steg. */
   readonly drift = new THREE.Vector3();
   grounded = false;
+  /** Grep på bakken (1 = tørt, lavere = glatt etter regn). */
+  grip = 1;
   /** Siste landing: hvor fort vi falt (brukes til kamera-dupp og lyd senere). */
   lastLandingSpeed = 0;
   justJumped = false;
@@ -79,6 +81,7 @@ export class PlayerController {
       input.sprint,
       this.grounded,
       dt,
+      this.grip,
     );
     const j = this.jump.update(this.velocity.y, this.grounded, input.jumpPressed, input.jumpHeld, dt);
     this.justJumped = j.jumped;

@@ -14,6 +14,7 @@ import { isFlammable } from '../destruction/damage';
 import { isInPond } from '../terrainHeight';
 import type { Destruction } from '../destruction/Destruction';
 import { CellState, FIRE_GRID, FireGrid } from './FireGrid';
+import { fireBurnRate, fireSpreadFactor, NO_FIRE_WEATHER, type FireWeather } from '../weather/weather';
 
 export const WILDFIRE = {
   /** Hvor ofte brannen regnes ut (s). */
@@ -65,6 +66,8 @@ export class Wildfire {
   readonly group = new THREE.Group();
   /** Kalles når magikeren står i flammene. */
   onPlayerBurn?: (amount: number) => void;
+  /** Været: regn slokker, vind sprer brannen (settes fra main hvert steg). */
+  weather: FireWeather = NO_FIRE_WEATHER;
   private readonly rng = createRng(4242);
   private acc = 0;
   private time = 0;
@@ -206,14 +209,18 @@ export class Wildfire {
 
   private tick(dt: number, player: THREE.Vector3): void {
     const g = this.grid;
-    g.step(dt, this.rng);
+    const w = this.weather;
+    g.step(dt, this.rng, w);
+    const burn = fireBurnRate(w);
+    const catchK = fireSpreadFactor(w, 0, 0);
 
     // Trær
     for (const t of this.trees) {
-      t.timer += dt;
+      // I regnet brenner trærne fortere ut
+      t.timer += t.state === 'burning' ? dt * burn : dt;
       if (t.state === 'fresh') {
         // Brennende gress ved stammen kan tenne treet
-        if (g.isBurning(t.info.x, t.info.z) && this.rng() < WILDFIRE.treeCatch * dt) this.igniteTree(t);
+        if (g.isBurning(t.info.x, t.info.z) && this.rng() < WILDFIRE.treeCatch * catchK * dt) this.igniteTree(t);
       } else if (t.state === 'burning') {
         const k = Math.min(1, t.timer / WILDFIRE.treeBurn);
         // Svartner etter hvert, gløder mest midt i brannen
@@ -224,9 +231,11 @@ export class Wildfire {
           for (const o of this.trees) {
             if (o.state !== 'fresh' || o === t) continue;
             const d = Math.hypot(o.info.x - t.info.x, o.info.z - t.info.z);
-            if (d < WILDFIRE.treeSpreadRange && this.rng() < WILDFIRE.treeSpread * dt * (1 - d / WILDFIRE.treeSpreadRange) * 2) this.igniteTree(o);
+            if (d >= WILDFIRE.treeSpreadRange) continue;
+            const k = fireSpreadFactor(w, o.info.x - t.info.x, o.info.z - t.info.z);
+            if (this.rng() < WILDFIRE.treeSpread * k * dt * (1 - d / WILDFIRE.treeSpreadRange) * 2) this.igniteTree(o);
           }
-          if (this.rng() < dt * 0.5) g.ignite(t.info.x, t.info.z, t.info.trunkRadius + 2.5, this.rng);
+          if (this.rng() < dt * 0.5 * catchK) g.ignite(t.info.x, t.info.z, t.info.trunkRadius + 2.5, this.rng);
         }
         if (t.timer >= WILDFIRE.treeBurn) {
           t.state = 'charred';
@@ -254,16 +263,17 @@ export class Wildfire {
     for (const p of this.props.list) {
       if (p.broken || !isFlammable(p.kind) || this.burningProps.has(p)) continue;
       const c = p.body.translation();
-      if (g.isBurning(c.x, c.z) && this.rng() < dt * 0.8) this.igniteProp(p);
+      if (g.isBurning(c.x, c.z) && this.rng() < dt * 0.8 * catchK) this.igniteProp(p);
     }
     for (const [p, tBurn] of this.burningProps) {
-      if (p.broken) {
+      // Regnet slokker ting som brenner etter noen sekunder
+      if (p.broken || this.rng() < dt * w.damp * 0.35) {
         this.burningProps.delete(p);
         continue;
       }
       this.burningProps.set(p, tBurn + dt);
       const c = p.body.translation();
-      if (this.rng() < dt * 0.6) g.ignite(c.x, c.z, 1, this.rng);
+      if (this.rng() < dt * 0.6 * catchK) g.ignite(c.x, c.z, 1, this.rng);
       // Liten skade av gangen, så det ikke dunker for hver gang
       if (propTick) {
         this.destruction.damage(p, Math.min(4, WILDFIRE.propBurn * 0.33));

@@ -49,6 +49,8 @@ export class Fireball {
   private readonly orbLight = new THREE.PointLight('#ff8a2a', 0, 9, 1.6);
   /** Skjold som prosjektilene preller av. */
   deflector?: Deflector;
+  /** Vinden (m/s²) som bøyer av ildkulene. Settes fra været. */
+  readonly wind = new THREE.Vector3();
   private readonly R: typeof RAPIER;
   private readonly ray: RAPIER.Ray;
   private readonly coreGeo = new THREE.IcosahedronGeometry(0.16, 1);
@@ -127,6 +129,8 @@ export class Fireball {
       }
       p.pos.addScaledVector(p.dir, step);
       p.traveled += step;
+      // Vinden tar tak i ildkula, så den bøyer av
+      if (this.wind.lengthSq() > 0) p.dir.multiplyScalar(FIRE.speed).addScaledVector(this.wind, dt).normalize();
       if (p.traveled > FIRE.range) {
         // Brenner ut i lufta
         for (let k = 0; k < 20; k++) this.flame(p.pos, 2, 0.5);

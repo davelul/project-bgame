@@ -7,6 +7,7 @@
  * Ren logikk uten grafikk, så den kan testes.
  */
 import type { Rng } from '../../core/random';
+import { fireBurnRate, fireSpreadFactor, NO_FIRE_WEATHER, type FireWeather } from '../weather/weather';
 
 export const FIRE_GRID = {
   /** Størrelsen på en rute (m). */
@@ -121,20 +122,24 @@ export class FireGrid {
     return lit;
   }
 
-  step(dt: number, rng: Rng): void {
+  /** Ett steg. Været gjør at ilden sprer seg mindre i regn og mer med vinden. */
+  step(dt: number, rng: Rng, weather: FireWeather = NO_FIRE_WEATHER): void {
     const done: number[] = [];
     const lit: number[] = [];
+    const burn = fireBurnRate(weather);
+    const spread = NEIGHBOURS.map(([dx, dz]) => fireSpreadFactor(weather, dx, dz));
     for (const i of this.burning) {
-      this.timer[i] -= dt;
+      this.timer[i] -= dt * burn;
       const ix = i % this.n;
       const iz = Math.floor(i / this.n);
-      for (const [dx, dz, w] of NEIGHBOURS) {
+      for (let k = 0; k < NEIGHBOURS.length; k++) {
+        const [dx, dz, w] = NEIGHBOURS[k];
         const jx = ix + dx;
         const jz = iz + dz;
         if (jx < 0 || jz < 0 || jx >= this.n || jz >= this.n) continue;
         const j = jz * this.n + jx;
         if (this.state[j] !== CellState.Fresh) continue;
-        const chance = FIRE_GRID.spread * w * this.fuel[j] * dt;
+        const chance = FIRE_GRID.spread * w * spread[k] * this.fuel[j] * dt;
         if (rng() < chance) lit.push(j);
       }
       if (this.timer[i] <= 0) done.push(i);

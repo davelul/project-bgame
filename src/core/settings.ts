@@ -2,6 +2,8 @@
  * Spillerens innstillinger. Lagres i nettleseren og leses inn ved start.
  * Alt som kommer fra lagring blir sjekket og holdt innenfor gyldige verdier.
  */
+import { WEATHER_CHOICES, type WeatherChoice } from '../world/weather/weather';
+
 export type Quality = 'low' | 'medium' | 'high';
 
 export interface Settings {
@@ -15,6 +17,8 @@ export interface Settings {
   /** Lydstyrke 0–1. Brukes fra milepæl 3 (lyd). */
   volume: number;
   showFps: boolean;
+  /** Fast vær, eller «auto» så det skifter av seg selv. */
+  weather: WeatherChoice;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -25,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   soundOn: true,
   volume: 0.8,
   showFps: true,
+  weather: 'auto',
 };
 
 export const LIMITS = {
@@ -53,6 +58,7 @@ export function sanitizeSettings(raw: Partial<Record<keyof Settings, unknown>>):
     soundOn: bool(raw.soundOn, d.soundOn),
     volume: num(raw.volume, d.volume, LIMITS.volume),
     showFps: bool(raw.showFps, d.showFps),
+    weather: WEATHER_CHOICES.includes(raw.weather as WeatherChoice) ? (raw.weather as WeatherChoice) : d.weather,
   };
 }
 
