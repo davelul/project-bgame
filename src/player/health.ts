@@ -2,7 +2,7 @@
  * Livet til magikeren. Ren logikk uten grafikk, så den kan testes.
  * Monstrene bruker samme system senere.
  */
-import { BLAST } from '../magic/blast';
+import { FORCE_EXPLOSION, type Explosion } from '../magic/blast';
 
 export const HEALTH = {
   max: 100,
@@ -69,9 +69,9 @@ export function fallDamage(speed: number): number {
 }
 
 /** Ditt eget kraftstøt gjør litt vondt hvis det smeller rett ved deg. */
-export const SELF_BLAST = { max: 25, reach: BLAST.radius * 0.7 } as const;
-export function selfBlastDamage(dist: number): number {
-  if (dist >= SELF_BLAST.reach) return 0;
-  const f = 1 - dist / SELF_BLAST.reach;
-  return SELF_BLAST.max * f;
+export const SELF_BLAST = { max: FORCE_EXPLOSION.selfDamage, reach: FORCE_EXPLOSION.selfReach } as const;
+export function selfBlastDamage(dist: number, e: Pick<Explosion, 'selfDamage' | 'selfReach'> = FORCE_EXPLOSION): number {
+  if (dist >= e.selfReach) return 0;
+  const f = 1 - dist / e.selfReach;
+  return e.selfDamage * f;
 }

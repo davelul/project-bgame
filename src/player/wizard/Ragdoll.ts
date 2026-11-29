@@ -6,7 +6,7 @@
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { blastImpulse } from '../../magic/blast';
+import { blastImpulse, FORCE_EXPLOSION, type Explosion } from '../../magic/blast';
 import { RAGDOLL_GROUPS } from '../../physics/groups';
 import type { WizardJoints } from './WizardModel';
 
@@ -134,10 +134,10 @@ export class Ragdoll {
   }
 
   /** Dytter kroppen bort fra et smell (som kraftstøtet). `scale` > 1 gir lengre flytur. */
-  knock(point: THREE.Vector3, scale = 1): void {
+  knock(point: THREE.Vector3, scale = 1, e: Explosion = FORCE_EXPLOSION): void {
     for (const p of this.parts) {
       const t = p.body.translation();
-      const imp = blastImpulse(point, t, p.body.mass());
+      const imp = blastImpulse(point, t, p.body.mass(), e);
       if (!imp) continue;
       // Ekstra løft, så du faktisk flyr av gårde og ikke bare sklir bortover
       const m = p.body.mass();

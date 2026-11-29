@@ -16,6 +16,37 @@ export const BLAST = {
   cooldown: 0.4,
 } as const;
 
+/**
+ * Et smell: hvor langt det når, hvor hardt det dytter og hvor mye vondt det
+ * gjør. Kraftstøtet og ildkula bruker samme regnestykker med ulike tall.
+ */
+export interface Explosion {
+  /** Radius på trykkbølgen (m). */
+  radius: number;
+  /** Fartsendring (m/s) for en ting rett ved treffet. */
+  strength: number;
+  /** Ekstra løft oppover. */
+  lift: number;
+  /** Skade på ting (tønner, kasser …) rett ved treffet. */
+  damage: number;
+  /** Hvor langt skaden når, i tillegg til tingens størrelse (m). */
+  damageReach: number;
+  /** Skade på magikeren selv rett ved treffet. */
+  selfDamage: number;
+  /** Hvor langt skaden på magikeren selv når (m). */
+  selfReach: number;
+}
+
+export const FORCE_EXPLOSION: Explosion = {
+  radius: BLAST.radius,
+  strength: BLAST.strength,
+  lift: BLAST.lift,
+  damage: 50,
+  damageReach: BLAST.radius * 0.55,
+  selfDamage: 25,
+  selfReach: BLAST.radius * 0.7,
+};
+
 export interface Vec3 {
   x: number;
   y: number;
@@ -27,13 +58,13 @@ export interface Vec3 {
  * trykkbølgen smeller i `center`. Myk kurve: fullt dytt nær midten, null ved
  * kanten. Returnerer null hvis tingen er utenfor rekkevidde.
  */
-export function blastImpulse(center: Vec3, pos: Vec3, mass: number): Vec3 | null {
+export function blastImpulse(center: Vec3, pos: Vec3, mass: number, e: Pick<Explosion, 'radius' | 'strength' | 'lift'> = FORCE_EXPLOSION): Vec3 | null {
   const dx = pos.x - center.x;
   const dy = pos.y - center.y;
   const dz = pos.z - center.z;
   const dist = Math.hypot(dx, dy, dz);
-  if (dist >= BLAST.radius) return null;
-  const falloff = 1 - dist / BLAST.radius;
+  if (dist >= e.radius) return null;
+  const falloff = 1 - dist / e.radius;
   const k = falloff * falloff * (3 - 2 * falloff); // smoothstep
   // Retning ut fra treffpunktet. Rett oppå: rett opp.
   let nx = 0;
@@ -44,9 +75,9 @@ export function blastImpulse(center: Vec3, pos: Vec3, mass: number): Vec3 | null
     ny = dy / dist;
     nz = dz / dist;
   }
-  ny = Math.max(ny, 0) + BLAST.lift;
+  ny = Math.max(ny, 0) + e.lift;
   const len = Math.hypot(nx, ny, nz);
-  const dv = BLAST.strength * k; // fartsendring
+  const dv = e.strength * k; // fartsendring
   return { x: (nx / len) * dv * mass, y: (ny / len) * dv * mass, z: (nz / len) * dv * mass };
 }
 
@@ -67,3 +98,19 @@ export class Cooldown {
     return true;
   }
 }
+
+/** Ildkula: tregere enn kraftstøtet, men smeller mye kraftigere. */
+export const FIRE = {
+  speed: 26,
+  range: 80,
+} as const;
+
+export const FIRE_EXPLOSION: Explosion = {
+  radius: 5,
+  strength: 13,
+  lift: 1.1,
+  damage: 85,
+  damageReach: 3.2,
+  selfDamage: 45,
+  selfReach: 3.8,
+};

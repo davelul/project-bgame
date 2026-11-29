@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import type { BreakSounds } from '../../audio/BreakSounds';
 import type { MagicSounds } from '../../audio/MagicSounds';
 import type { Particles } from '../../fx/Particles';
-import { BLAST } from '../../magic/blast';
+import { FORCE_EXPLOSION, type Explosion } from '../../magic/blast';
 import { DEBRIS_GROUPS } from '../../physics/groups';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 import type { Prop, Props } from '../Props';
@@ -93,33 +93,33 @@ export class Destruction {
   }
 
   /** Kraftstøtet smalt ved `point`. Alt i nærheten tar skade. */
-  blast(point: THREE.Vector3): void {
+  blast(point: THREE.Vector3, e: Explosion = FORCE_EXPLOSION): void {
     for (const prop of [...this.props.list]) {
       if (prop.broken) continue;
       const c = this.centre(prop);
-      const dmg = blastDamage(c.distanceTo(point), prop.size);
-      if (dmg > 0) this.damage(prop, dmg, point);
+      const dmg = blastDamage(c.distanceTo(point), prop.size, e);
+      if (dmg > 0) this.damage(prop, dmg, point, e);
     }
     // Løse biter i nærheten blåses også unna
     for (const d of this.debris) {
       const t = d.body.translation();
       const dist = Math.hypot(t.x - point.x, t.y - point.y, t.z - point.z);
-      if (dist > BLAST.radius) continue;
-      const k = 1 - dist / BLAST.radius;
+      if (dist > e.radius) continue;
+      const k = 1 - dist / e.radius;
       const dir = this.v.set(t.x - point.x, t.y - point.y + 0.3, t.z - point.z).normalize();
-      const m = d.body.mass() * DEBRIS.blastPush * k;
+      const m = d.body.mass() * DEBRIS.blastPush * k * (e.strength / FORCE_EXPLOSION.strength);
       d.body.applyImpulse({ x: dir.x * m, y: dir.y * m, z: dir.z * m }, true);
     }
   }
 
   /** Gir skade. Knuser tingen hvis den er tom for liv. */
-  damage(prop: Prop, amount: number, from?: THREE.Vector3): void {
+  damage(prop: Prop, amount: number, from?: THREE.Vector3, e: Explosion = FORCE_EXPLOSION): void {
     if (prop.broken || amount <= 0) return;
     prop.hp -= amount;
     const c = this.centre(prop);
     if (prop.hp <= 0) {
       this.onBreak?.(prop, from ? 'blast' : 'impact');
-      this.shatter(prop, from);
+      this.shatter(prop, from, e);
     } else if (amount > 4) {
       // Ikke knust ennå, men det fliser seg litt
       this.chips(prop, c, Math.min(10, 2 + Math.round(amount / 5)));
@@ -207,7 +207,7 @@ export class Destruction {
   }
 
   /** Knuser en ting i bitene den er laget av. */
-  shatter(prop: Prop, from?: THREE.Vector3): void {
+  shatter(prop: Prop, from?: THREE.Vector3, e: Explosion = FORCE_EXPLOSION): void {
     if (prop.broken) return;
     const body = prop.body;
     const t = body.translation();
@@ -238,9 +238,9 @@ export class Destruction {
       if (from) {
         const away = pos.clone().sub(from);
         const dist = away.length();
-        const k = Math.max(0, 1 - dist / (BLAST.radius + prop.size));
+        const k = Math.max(0, 1 - dist / (e.radius + prop.size));
         away.y += 0.4;
-        vel.addScaledVector(away.normalize(), DEBRIS.blastPush * k * (0.6 + Math.random() * 0.6));
+        vel.addScaledVector(away.normalize(), DEBRIS.blastPush * k * (e.strength / FORCE_EXPLOSION.strength) * (0.6 + Math.random() * 0.6));
       }
       if (vel.length() > DEBRIS.maxSpeed) vel.setLength(DEBRIS.maxSpeed);
       this.spawnDebris(spec, pos, this.q, vel, R, world);

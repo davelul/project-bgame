@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest';
+import { SpellBook, SPELLS } from './spells';
+
+describe('trylleformler', () => {
+  it('sju formler, kraftstøt først og valgt fra start', () => {
+    expect(SPELLS).toHaveLength(7);
+    const b = new SpellBook();
+    expect(b.current.id).toBe('force');
+  });
+
+  it('kan velge ildkule, men ikke formler som ikke finnes ennå', () => {
+    const b = new SpellBook();
+    expect(b.select(1)).toBe(true);
+    expect(b.current.id).toBe('fire');
+    expect(b.select(6)).toBe(false);
+    expect(b.current.id).toBe('fire');
+    expect(b.select(42)).toBe(false);
+  });
+
+  it('nedkjøling per formel', () => {
+    const b = new SpellBook();
+    b.select(1);
+    expect(b.trigger()).toBe(true);
+    expect(b.trigger()).toBe(false);
+    expect(b.ready(0)).toBe(true); // kraftstøtet har egen nedkjøling
+    expect(b.cooldownFraction(1)).toBeCloseTo(1);
+    b.update(SPELLS[1].cooldown + 0.01);
+    expect(b.trigger()).toBe(true);
+  });
+});

@@ -1,7 +1,7 @@
 /**
  * Hvor mye ting tåler, og hvor mye skade de tar av kraftstøt og harde støt.
  */
-import { BLAST } from '../../magic/blast';
+import { FORCE_EXPLOSION, type Explosion } from '../../magic/blast';
 
 export type DestructibleKind = 'barrel' | 'crate' | 'smallCrate' | 'fence' | 'rock';
 
@@ -15,19 +15,19 @@ export const MAX_HP: Record<DestructibleKind, number> = {
 };
 
 /** Skade fra kraftstøtet ved midten av trykkbølgen. */
-export const BLAST_DAMAGE = 50;
+export const BLAST_DAMAGE = FORCE_EXPLOSION.damage;
 /** Hvor langt unna midten skaden når, i tillegg til tingens størrelse (m). Kortere enn dyttet. */
-export const BLAST_DAMAGE_REACH = BLAST.radius * 0.55;
+export const BLAST_DAMAGE_REACH = FORCE_EXPLOSION.damageReach;
 
 /**
  * Skade fra et kraftstøt `dist` meter unna tingens midte. `size` er omtrent
  * tingens radius, så store ting kan treffes litt lenger unna.
  */
-export function blastDamage(dist: number, size: number): number {
-  const reach = BLAST_DAMAGE_REACH + size;
+export function blastDamage(dist: number, size: number, e: Pick<Explosion, 'damage' | 'damageReach'> = FORCE_EXPLOSION): number {
+  const reach = e.damageReach + size;
   if (dist >= reach) return 0;
   const f = 1 - dist / reach;
-  return BLAST_DAMAGE * f * f * (3 - 2 * f);
+  return e.damage * f * f * (3 - 2 * f);
 }
 
 /**

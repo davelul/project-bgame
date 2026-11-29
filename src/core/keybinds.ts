@@ -3,7 +3,26 @@
  * Hver handling har to plasser, en hovedtast og en ekstra. Tom plass = ''.
  * Ren logikk uten DOM, så alt kan testes.
  */
-export type Action = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'sprint' | 'toggleView' | 'attack';
+export type Action =
+  | 'forward'
+  | 'back'
+  | 'left'
+  | 'right'
+  | 'jump'
+  | 'sprint'
+  | 'toggleView'
+  | 'attack'
+  | 'spellMenu'
+  | 'spell1'
+  | 'spell2'
+  | 'spell3'
+  | 'spell4'
+  | 'spell5'
+  | 'spell6'
+  | 'spell7';
+
+/** Handlingene som velger trylleformel 1–7. */
+export const SPELL_ACTIONS: Action[] = ['spell1', 'spell2', 'spell3', 'spell4', 'spell5', 'spell6', 'spell7'];
 
 export type Bindings = Record<Action, [string, string]>;
 
@@ -16,7 +35,15 @@ export const ACTIONS: { action: Action; label: string }[] = [
   { action: 'jump', label: 'Hopp' },
   { action: 'sprint', label: 'Løp' },
   { action: 'toggleView', label: 'Bytt kamera' },
-  { action: 'attack', label: 'Kraftstøt' },
+  { action: 'attack', label: 'Kast trylleformel' },
+  { action: 'spellMenu', label: 'Velg trylleformel (hjul)' },
+  { action: 'spell1', label: 'Kraftstøt' },
+  { action: 'spell2', label: 'Ildkule' },
+  { action: 'spell3', label: 'Skjold' },
+  { action: 'spell4', label: 'Teleport' },
+  { action: 'spell5', label: 'Kutt' },
+  { action: 'spell6', label: 'Meteor' },
+  { action: 'spell7', label: 'Svart hull' },
 ];
 
 export const DEFAULT_BINDINGS: Bindings = {
@@ -28,6 +55,14 @@ export const DEFAULT_BINDINGS: Bindings = {
   sprint: ['ShiftLeft', 'ShiftRight'],
   toggleView: ['KeyV', ''],
   attack: ['Mouse0', ''],
+  spellMenu: ['Mouse2', ''],
+  spell1: ['Digit1', ''],
+  spell2: ['Digit2', ''],
+  spell3: ['Digit3', ''],
+  spell4: ['Digit4', ''],
+  spell5: ['Digit5', ''],
+  spell6: ['Digit6', ''],
+  spell7: ['Digit7', ''],
 };
 
 /** Taster som ikke kan brukes fordi nettleseren eller spillet trenger dem. */
