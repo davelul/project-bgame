@@ -2,9 +2,10 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { createRng, range } from '../core/random';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
-import { MATERIALS, pieceMesh } from './destruction/build';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { DENSITY, MATERIALS, pieceCollider, pieceGeometry } from './destruction/build';
 import { MAX_HP, type DestructibleKind } from './destruction/damage';
-import { BARREL, barrelPieces, cratePieces, FENCE, fencePieces, rockPieces, type PieceSpec } from './destruction/pieces';
+import { BARREL, barrelPieces, cratePieces, FENCE, fencePieces, rockPieces, type PieceMaterial, type PieceSpec } from './destruction/pieces';
 import { WORLD } from './layout';
 import type { Terrain } from './Terrain';
 
@@ -18,7 +19,15 @@ export interface Prop {
   kind: PropKind;
   object: THREE.Group;
   body: RAPIER.RigidBody;
+  /** Første (eller eneste) kollider. */
   collider: RAPIER.Collider;
+  /** Alle colliderne (hus-deler har én per bit). */
+  colliders: RAPIER.Collider[];
+  /**
+   * Det tingen hviler på (et tak hviler på veggene). Står den fast, og alt
+   * den hviler på er borte, faller den ned.
+   */
+  supports?: Prop[];
   pieces: PieceSpec[];
   hp: number;
   /** Omtrent hvor stor tingen er (radius, m). */
@@ -136,9 +145,38 @@ export class Props {
     }
   }
 
-  private meshFrom(pieces: PieceSpec[]): THREE.Group {
+  /**
+   * Én mesh per materiale, med alle bitene slått sammen, så en ting tegnes
+   * med få kall (et hus har hundrevis av planker).
+   */
+  meshFrom(pieces: PieceSpec[]): THREE.Group {
     const g = new THREE.Group();
-    for (const p of pieces) g.add(pieceMesh(p));
+    const byMat = new Map<PieceMaterial, THREE.BufferGeometry[]>();
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    const one = new THREE.Vector3(1, 1, 1);
+    const pos = new THREE.Vector3();
+    for (const p of pieces) {
+      const src = pieceGeometry(p);
+      const flat = src.index ? src.toNonIndexed() : src.clone();
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', flat.getAttribute('position'));
+      geo.applyMatrix4(m.compose(pos.set(...p.pos), q.setFromEuler(e.set(...p.rot)), one));
+      if (p.shape === 'hull') src.dispose();
+      let list = byMat.get(p.material);
+      if (!list) byMat.set(p.material, (list = []));
+      list.push(geo);
+    }
+    for (const [mat, list] of byMat) {
+      const merged = mergeGeometries(list)!;
+      for (const l of list) l.dispose();
+      merged.computeVertexNormals();
+      const mesh = new THREE.Mesh(merged, MATERIALS[mat]);
+      mesh.castShadow = mat !== 'glass';
+      mesh.receiveShadow = true;
+      g.add(mesh);
+    }
     return g;
   }
 
@@ -152,24 +190,113 @@ export class Props {
     size: number,
     fixed: boolean,
   ): void {
-    const R = this.R;
-    this.group.add(object);
-    const bodyDesc = (fixed ? R.RigidBodyDesc.fixed() : R.RigidBodyDesc.dynamic())
-      .setTranslation(pos.x, pos.y, pos.z)
-      .setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) });
-    if (!fixed) bodyDesc.setLinearDamping(0.15).setAngularDamping(0.4).setCcdEnabled(true).setGravityScale(1.6);
-    const body = this.world.createRigidBody(bodyDesc);
-    desc
-      .setFriction(0.7)
-      .setRestitution(0.15)
-      .setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS)
-      .setContactForceEventThreshold(fixed ? 2500 : 900);
-    const collider = this.world.createCollider(desc, body);
-    this.physics.link(body, object);
-    const prop: Prop = { kind, object, body, collider, pieces, hp: MAX_HP[kind], size, broken: false, lastSound: -1 };
-    this.list.push(prop);
-    this.byCollider.set(collider.handle, prop);
+    this.addPart({
+      kind, object, pieces, colliders: [desc], pos,
+      rotation: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), size, body: fixed ? 'fixed' : 'dynamic',
+    });
   }
+
+  /**
+   * Legger til en ting. `colliders` = null gir én kollider per bit (nøyaktig
+   * form, til hus og møbler).
+   */
+  addPart(o: {
+    kind: PropKind;
+    pieces: PieceSpec[];
+    pos: THREE.Vector3;
+    rotation: THREE.Quaternion;
+    size: number;
+    body: 'fixed' | 'dynamic' | 'kinematic';
+    object?: THREE.Group;
+    colliders?: RAPIER.ColliderDesc[] | null;
+    supports?: Prop[];
+  }): Prop {
+    const R = this.R;
+    const object = o.object ?? this.meshFrom(o.pieces);
+    this.group.add(object);
+    const r = o.rotation;
+    const bodyDesc = (o.body === 'fixed' ? R.RigidBodyDesc.fixed() : o.body === 'kinematic' ? R.RigidBodyDesc.kinematicPositionBased() : R.RigidBodyDesc.dynamic())
+      .setTranslation(o.pos.x, o.pos.y, o.pos.z)
+      .setRotation({ x: r.x, y: r.y, z: r.z, w: r.w });
+    if (o.body === 'dynamic') this.looseBody(bodyDesc);
+    const body = this.world.createRigidBody(bodyDesc);
+    const descs = o.colliders ?? this.pieceColliders(o.pieces);
+    const fixed = o.body !== 'dynamic';
+    const colliders = descs.map((desc) =>
+      this.world.createCollider(
+        desc
+          .setFriction(0.7)
+          .setRestitution(0.15)
+          .setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS)
+          .setContactForceEventThreshold(fixed ? 2500 : 900),
+        body,
+      ),
+    );
+    this.physics.link(body, object);
+    const prop: Prop = {
+      kind: o.kind, object, body, collider: colliders[0], colliders, pieces: o.pieces, hp: MAX_HP[o.kind], size: o.size,
+      broken: false, lastSound: -1, supports: o.supports,
+    };
+    this.list.push(prop);
+    for (const c of colliders) this.byCollider.set(c.handle, prop);
+    return prop;
+  }
+
+  /** Én kollider per bit, med riktig tetthet for materialet. */
+  private pieceColliders(pieces: PieceSpec[]): RAPIER.ColliderDesc[] {
+    const out: RAPIER.ColliderDesc[] = [];
+    for (const p of pieces) {
+      const d = pieceCollider(this.R, p);
+      if (!d) continue;
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...p.rot));
+      d.setTranslation(...p.pos).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setDensity(DENSITY[p.material] * 0.6);
+      out.push(d);
+    }
+    return out;
+  }
+
+  private looseBody(desc: RAPIER.RigidBodyDesc): RAPIER.RigidBodyDesc {
+    return desc.setLinearDamping(0.15).setAngularDamping(0.4).setCcdEnabled(true).setGravityScale(1.6);
+  }
+
+  /** Står fast (eller styres av oss, som en dør)? */
+  private pinned(p: Prop): boolean {
+    return !p.broken && !p.body.isDynamic();
+  }
+
+  /**
+   * Noe er borte: ting som sto fast og hvilte bare på det som nå er borte,
+   * blir løse og faller (taket raser når veggene er knust). Kan gå i kjede.
+   */
+  private settle(): void {
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const p of this.list) {
+        if (!p.supports?.length || !this.pinned(p)) continue;
+        if (p.supports.some((s) => this.pinned(s))) continue;
+        this.loosen(p);
+        changed = true;
+      }
+    }
+  }
+
+  /** Gjør en fast ting løs, så den faller med fysikk. */
+  loosen(p: Prop): void {
+    if (p.broken || p.body.isDynamic()) return;
+    p.body.setBodyType(this.R.RigidBodyType.Dynamic, true);
+    p.body.setLinearDamping(0.15);
+    p.body.setAngularDamping(0.4);
+    p.body.setGravityScale(1.6, true);
+    p.body.recomputeMassPropertiesFromColliders();
+    for (const c of p.colliders) c.setContactForceEventThreshold(900);
+    // En liten dytt, så det ikke balanserer perfekt
+    p.body.applyTorqueImpulse({ x: (Math.random() - 0.5) * p.body.mass() * 0.3, y: 0, z: (Math.random() - 0.5) * p.body.mass() * 0.3 }, true);
+    this.onLoosen?.(p);
+  }
+
+  /** Kalles når noe som sto fast blir løst (f.eks. et tak som raser). */
+  onLoosen?: (p: Prop) => void;
 
   byHandle(handle: number): Prop | undefined {
     return this.byCollider.get(handle);
@@ -178,9 +305,10 @@ export class Props {
   /** Fjerner en ting fra verden (når den er knust). */
   remove(prop: Prop): void {
     prop.broken = true;
-    this.byCollider.delete(prop.collider.handle);
+    for (const c of prop.colliders) this.byCollider.delete(c.handle);
     this.physics.unlink(prop.body);
     this.world.removeRigidBody(prop.body);
     this.group.remove(prop.object);
+    this.settle();
   }
 }

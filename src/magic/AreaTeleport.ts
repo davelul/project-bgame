@@ -75,6 +75,7 @@ class Portal {
   private readonly disc: THREE.Mesh;
   private readonly mat: THREE.ShaderMaterial;
   private readonly light = new THREE.PointLight('#b98cff', 0, 14, 1.6);
+  private readonly shape = new THREE.Group();
   /** 0 = lukket, 1 = helt åpen. */
   private open = 0;
   private target = 0;
@@ -95,8 +96,12 @@ class Portal {
       side: THREE.DoubleSide,
     });
     this.disc = new THREE.Mesh(new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2), this.mat);
-    this.group.add(this.disc, this.ring, this.light);
-    this.group.visible = false;
+    // Lyset er alltid med i scenen (bare med styrke 0 når portalen er lukket):
+    // å legge til eller fjerne et lys tvinger nettleseren til å bygge alle
+    // materialene på nytt, og det fryser spillet et øyeblikk.
+    this.shape.add(this.disc, this.ring);
+    this.shape.visible = false;
+    this.group.add(this.shape, this.light);
   }
 
   get isOpen(): boolean {
@@ -107,7 +112,7 @@ class Portal {
     this.group.position.copy(at);
     this.radius = radius;
     this.target = 1;
-    this.group.visible = true;
+    this.shape.visible = true;
   }
 
   close(): void {
@@ -115,12 +120,12 @@ class Portal {
   }
 
   update(dt: number, sparks: Particles): void {
-    if (!this.group.visible) return;
+    if (!this.shape.visible) return;
     this.time += dt;
     const speed = this.target > this.open ? 2.6 : 3.5;
     this.open = this.target > this.open ? Math.min(1, this.open + dt * speed) : Math.max(0, this.open - dt * speed);
     if (this.open <= 0 && this.target === 0) {
-      this.group.visible = false;
+      this.shape.visible = false;
       this.light.intensity = 0;
       return;
     }

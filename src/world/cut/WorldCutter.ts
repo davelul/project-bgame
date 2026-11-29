@@ -10,6 +10,8 @@ import * as THREE from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 import type { Destruction } from '../destruction/Destruction';
+import { MATERIALS, pieceGeometry } from '../destruction/build';
+import { isStone } from '../destruction/damage';
 import type { Prop, Props } from '../Props';
 import type { Rocks } from '../Rocks';
 import type { Trees } from '../Trees';
@@ -192,27 +194,37 @@ export class WorldCutter {
   private propSource(prop: Prop): Source {
     const pose = this.poseOf(prop.body);
     const parts: THREE.BufferGeometry[] = [];
-    for (const child of prop.object.children) {
-      const mesh = child as THREE.Mesh;
-      if (!mesh.isMesh) continue;
-      mesh.updateMatrix();
-      const matrix = pose.clone().multiply(mesh.matrix);
-      if (prop.kind === 'rock') {
-        // Steinen har små sprekker i formen; kutt det lukkede skallet rundt den i stedet
+    if (prop.kind === 'rock') {
+      // Steinen har små sprekker i formen; kutt det lukkede skallet rundt den i stedet
+      for (const child of prop.object.children) {
+        const mesh = child as THREE.Mesh;
+        if (!mesh.isMesh) continue;
+        mesh.updateMatrix();
         const pts: THREE.Vector3[] = [];
         const pos = mesh.geometry.getAttribute('position');
         for (let i = 0; i < pos.count; i++) pts.push(new THREE.Vector3().fromBufferAttribute(pos, i));
         const hull = new THREE.Mesh(new ConvexGeometry(pts), mesh.material);
-        parts.push(bakeMesh(hull, matrix));
+        parts.push(bakeMesh(hull, pose.clone().multiply(mesh.matrix)));
         hull.geometry.dispose();
-      } else parts.push(bakeMesh(mesh, matrix));
+      }
+    } else {
+      // Hver bit (planke, stav, bein) er en lukket form for seg
+      const q = new THREE.Quaternion();
+      const e = new THREE.Euler();
+      for (const spec of prop.pieces) {
+        const geo = pieceGeometry(spec);
+        const mesh = new THREE.Mesh(geo, MATERIALS[spec.material]);
+        const local = new THREE.Matrix4().compose(new THREE.Vector3(...spec.pos), q.setFromEuler(e.set(...spec.rot)), this.one);
+        parts.push(bakeMesh(mesh, pose.clone().multiply(local)));
+        if (spec.shape === 'hull') geo.dispose();
+      }
     }
-    const fixed = prop.body.isFixed();
+    const fixed = !prop.body.isDynamic();
     return {
       parts,
       fixed,
-      density: fixed ? DENSITY.fence : prop.collider.density(),
-      material: prop.kind === 'rock' ? 'stone' : 'wood',
+      density: fixed ? DENSITY.fence : prop.collider.density() || DENSITY.fence,
+      material: isStone(prop.kind) ? 'stone' : 'wood',
       whole: fixed ? undefined : prop.body,
       ...this.motion(prop.body),
       remove: () => this.props.remove(prop),

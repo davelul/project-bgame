@@ -3,16 +3,63 @@
  */
 import { FORCE_EXPLOSION, type Explosion } from '../../magic/blast';
 
-export type DestructibleKind = 'barrel' | 'crate' | 'smallCrate' | 'fence' | 'rock';
+export type DestructibleKind =
+  | 'barrel'
+  | 'crate'
+  | 'smallCrate'
+  | 'fence'
+  | 'rock'
+  // Hus og hytter
+  | 'wall'
+  | 'logWall'
+  | 'gable'
+  | 'roof'
+  | 'post'
+  | 'floor'
+  | 'foundation'
+  | 'chimney'
+  | 'door'
+  // Innbo
+  | 'table'
+  | 'stool'
+  | 'bed'
+  | 'shelf'
+  | 'lantern';
 
-/** Liv for hver type. Kasser er skjøre, steiner tåler mye. */
+/** Liv for hver type. Kasser er skjøre, steiner og mur tåler mye. */
 export const MAX_HP: Record<DestructibleKind, number> = {
   smallCrate: 25,
   crate: 40,
   fence: 30,
   barrel: 60,
   rock: 75,
+  wall: 70,
+  logWall: 120,
+  gable: 70,
+  roof: 55,
+  post: 90,
+  floor: 150,
+  foundation: 400,
+  chimney: 260,
+  door: 45,
+  table: 35,
+  stool: 20,
+  bed: 50,
+  shelf: 40,
+  lantern: 12,
 };
+
+/** Ting av stein (lyder som stein, og brenner ikke). */
+const STONE_KINDS = new Set<DestructibleKind>(['rock', 'foundation', 'chimney']);
+
+export function isStone(kind: DestructibleKind): boolean {
+  return STONE_KINDS.has(kind);
+}
+
+/** Kan ta fyr? Alt av tre og stoff, ikke stein. */
+export function isFlammable(kind: DestructibleKind): boolean {
+  return !STONE_KINDS.has(kind);
+}
 
 /** Skade fra kraftstøtet ved midten av trykkbølgen. */
 export const BLAST_DAMAGE = FORCE_EXPLOSION.damage;

@@ -13,6 +13,7 @@ export type Action =
   | 'toggleView'
   | 'attack'
   | 'altCast'
+  | 'interact'
   | 'spellMenu'
   | 'spell1'
   | 'spell2'
@@ -38,6 +39,7 @@ export const ACTIONS: { action: Action; label: string }[] = [
   { action: 'toggleView', label: 'Bytt kamera' },
   { action: 'attack', label: 'Kast trylleformel' },
   { action: 'altCast', label: 'Teleporter område' },
+  { action: 'interact', label: 'Bruk (åpne dører)' },
   { action: 'spellMenu', label: 'Velg trylleformel (hjul)' },
   { action: 'spell1', label: 'Kraftstøt' },
   { action: 'spell2', label: 'Ildkule' },
@@ -58,6 +60,7 @@ export const DEFAULT_BINDINGS: Bindings = {
   toggleView: ['KeyV', ''],
   attack: ['Mouse0', ''],
   altCast: ['KeyE', ''],
+  interact: ['KeyF', ''],
   spellMenu: ['Mouse2', ''],
   spell1: ['Digit1', ''],
   spell2: ['Digit2', ''],

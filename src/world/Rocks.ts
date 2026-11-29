@@ -1,7 +1,7 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { createRng, range } from '../core/random';
-import { WORLD } from './layout';
+import { isInBuilding, WORLD } from './layout';
 import type { Terrain } from './Terrain';
 import { isInPond } from './terrainHeight';
 
@@ -56,7 +56,7 @@ export class Rocks {
       const r = range(rng, 6, 26);
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
-      if (isInPond(x, z, 1.5)) continue;
+      if (isInPond(x, z, 1.5) || isInBuilding(x, z, 2)) continue;
       add(x, z, range(rng, 0.5, 1.6), rng() < 0.6);
       placed++;
     }

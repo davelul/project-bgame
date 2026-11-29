@@ -47,6 +47,12 @@ export class PlayerSounds {
         this.noise(out, { type: 'highpass', f0: 4500, q: 0.7, attack: 0.001, decay: 0.02, gain: 0.18 * loud * v });
         this.thump(out, 140 * p, 0.05, 0.3 * loud * v);
         break;
+      case 'wood':
+        // Hult trinn på et tregulv: kort knakk og en dyp, hul klang
+        this.noise(out, { type: 'bandpass', f0: 900 * p, q: 2.5, attack: 0.002, decay: 0.05, gain: 0.35 * loud * v });
+        this.noise(out, { type: 'lowpass', f0: 450 * p, q: 6, attack: 0.003, decay: 0.12, gain: 0.3 * loud * v, noise: 'pink' });
+        this.thump(out, 115 * p, 0.09, 0.38 * loud * v);
+        break;
       case 'mud':
         // Squelch: dempet støy som synker i tone
         this.noise(out, { type: 'lowpass', f0: 900 * p, f1: 300, q: 4, attack: 0.01, decay: 0.14, gain: 0.5 * loud * v, noise: 'pink' });

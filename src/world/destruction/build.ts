@@ -6,20 +6,57 @@ import * as THREE from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import type { PieceMaterial, PieceSpec } from './pieces';
 
+const std = (color: string, roughness = 0.9, extra: THREE.MeshStandardMaterialParameters = {}) =>
+  new THREE.MeshStandardMaterial({ color, flatShading: true, roughness, ...extra });
+
 export const MATERIALS: Record<PieceMaterial, THREE.MeshStandardMaterial> = {
-  wood: new THREE.MeshStandardMaterial({ color: '#a9713f', flatShading: true, roughness: 0.85 }),
-  woodDark: new THREE.MeshStandardMaterial({ color: '#7d4f2a', flatShading: true, roughness: 0.9 }),
-  woodLight: new THREE.MeshStandardMaterial({ color: '#c99055', flatShading: true, roughness: 0.85 }),
-  stone: new THREE.MeshStandardMaterial({ color: '#9aa0a8', flatShading: true, roughness: 0.95 }),
-  metal: new THREE.MeshStandardMaterial({ color: '#5b5e6b', flatShading: true, roughness: 0.45, metalness: 0.6 }),
+  wood: std('#a9713f', 0.85),
+  woodDark: std('#7d4f2a'),
+  woodLight: std('#c99055', 0.85),
+  stone: std('#9aa0a8', 0.95),
+  stoneDark: std('#767b84', 0.95),
+  metal: std('#5b5e6b', 0.45, { metalness: 0.6 }),
+  brass: std('#c9a24a', 0.4, { metalness: 0.7 }),
+  roof: std('#b5573f', 0.85),
+  roofDark: std('#8f4232', 0.85),
+  moss: std('#6f9a4c', 0.95),
+  mossDark: std('#557d3b', 0.95),
+  glass: std('#bfe3f2', 0.15, { transparent: true, opacity: 0.38, depthWrite: false }),
+  cloth: std('#b8443a', 0.95),
+  linen: std('#efe6d2', 0.95),
+  blue: std('#4a6fa5', 0.9),
+  green: std('#4f8f5a', 0.9),
+  ember: std('#ff8a3a', 0.8, { emissive: '#ff6a1a', emissiveIntensity: 1.6 }),
+  potion: std('#b07cff', 0.25, { emissive: '#7d3bff', emissiveIntensity: 0.6 }),
 };
 
 /** Hvor tungt hvert materiale er (kg/m³). Litt lettere enn i virkeligheten, så bitene flyr fint. */
-export const DENSITY: Record<PieceMaterial, number> = { wood: 380, woodDark: 380, woodLight: 380, stone: 1600, metal: 2500 };
+export const DENSITY: Record<PieceMaterial, number> = {
+  wood: 380,
+  woodDark: 380,
+  woodLight: 380,
+  stone: 1600,
+  stoneDark: 1600,
+  metal: 2500,
+  brass: 2500,
+  roof: 600,
+  roofDark: 600,
+  moss: 500,
+  mossDark: 500,
+  glass: 1200,
+  cloth: 200,
+  linen: 200,
+  blue: 300,
+  green: 300,
+  ember: 300,
+  potion: 900,
+};
 
 /** Hvilken lyd en bit lager. */
 export function soundMaterial(m: PieceMaterial): 'wood' | 'stone' | 'metal' {
-  return m === 'stone' ? 'stone' : m === 'metal' ? 'metal' : 'wood';
+  if (m === 'stone' || m === 'stoneDark' || m === 'glass' || m === 'potion') return 'stone';
+  if (m === 'metal' || m === 'brass') return 'metal';
+  return 'wood';
 }
 
 const geoCache = new Map<string, THREE.BufferGeometry>();

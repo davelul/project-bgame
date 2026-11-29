@@ -775,3 +775,11 @@ html, body {
 .area-hint.hidden {
   display: none;
 }
+
+/* «F: åpne døra» ved husene */
+.use-hint {
+  bottom: 108px;
+  background: rgba(60, 36, 14, 0.62);
+  border-color: rgba(255, 210, 140, 0.6);
+  color: #fff3dc;
+}

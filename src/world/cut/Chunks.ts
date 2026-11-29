@@ -63,6 +63,21 @@ export class Chunks {
     this.group.name = 'chunks';
   }
 
+  private warm: THREE.Mesh | null = null;
+
+  /** En usynlig liten bit, så materialet kan bygges før første kutt. */
+  warmup(on: boolean): void {
+    if (on && !this.warm) {
+      this.warm = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), CHUNK_MATERIAL);
+      this.warm.castShadow = true;
+      this.group.add(this.warm);
+    } else if (!on && this.warm) {
+      this.group.remove(this.warm);
+      this.warm.geometry.dispose();
+      this.warm = null;
+    }
+  }
+
   byHandle(handle: number): Chunk | undefined {
     return this.byCollider.get(handle);
   }

@@ -31,6 +31,7 @@ import { AREA, TELEPORT } from './magic/teleportMath';
 import { TeleportSounds } from './audio/TeleportSounds';
 import { SHIELD } from './magic/shieldMath';
 import { ShieldSounds } from './audio/ShieldSounds';
+import { HouseSounds } from './audio/HouseSounds';
 import { FIRE_EXPLOSION, FORCE_EXPLOSION, type Explosion } from './magic/blast';
 import { RadialPicker } from './magic/radial';
 import { SpellBook, SPELLS } from './magic/spells';
@@ -46,6 +47,7 @@ import { Destruction } from './world/destruction/Destruction';
 import { Props } from './world/Props';
 import { Wildfire } from './world/fire/Wildfire';
 import { Chunks } from './world/cut/Chunks';
+import { Buildings } from './world/buildings/Buildings';
 import { WorldCutter } from './world/cut/WorldCutter';
 
 /**
@@ -104,8 +106,10 @@ async function main(): Promise<void> {
     const f = player.feet;
     downRay.origin = { x: f.x, y: f.y + 0.25, z: f.z };
     const hit = physics.world.castRay(downRay, 0.6, true, undefined, undefined, player.collider);
-    const onRock = !!hit && forest.rocks.colliderHandles.has(hit.collider.handle);
-    return surfaceAt(f.x, f.z, f.y, onRock);
+    const h = hit?.collider.handle ?? -1;
+    const onRock = !!hit && (forest.rocks.colliderHandles.has(h) || buildings.stoneFloors.has(h) || chunks.byHandle(h)?.material === 'stone');
+    const onWood = !!hit && (buildings.woodFloors.has(h) || (!!props.byHandle(h) && !onRock) || chunks.byHandle(h)?.material === 'wood');
+    return surfaceAt(f.x, f.z, f.y, onRock, onWood);
   }
   wizard.onFootstep = (foot, speed) => {
     if (state.state === 'playing') steps.footstep(surfaceUnderPlayer(), foot, speed);
@@ -388,6 +392,14 @@ async function main(): Promise<void> {
   const fireFlames = new Particles(5000, true);
   const fireSmoke = new Particles(2500, false);
   gfx.scene.add(fireFlames.points, fireSmoke.points);
+  // Hus og hytter: bygget av deler som kan knuses, med dører, lys og ild i peisen
+  const buildings = new Buildings(props, forest.terrain, fireFlames);
+  gfx.scene.add(buildings.group);
+  buildings.useKey = () => keyLabel(bindings.interact[0] || bindings.interact[1] || 'KeyF');
+  // Møblene kan dunke litt i hverandre når de legger seg til rette: ingen skade da
+  for (const b of buildings.list) for (const p of b.parts.values()) if (p.body.isDynamic()) destruction.protect(p.body, 3);
+  const houseSounds = new HouseSounds(audio);
+  buildings.onDoor = (at, open) => houseSounds.door(at.x, at.y, at.z, open);
   const wildfire = new Wildfire(forest, props, destruction, fireFlames, fireSmoke, fireSounds);
   gfx.scene.add(wildfire.group);
   wildfire.onPlayerBurn = (amount) => {
@@ -484,6 +496,7 @@ async function main(): Promise<void> {
       if (player.justJumped) steps.jump(surfaceUnderPlayer());
       if (awake && !wheel.open && input.pressed('attack')) castSpell();
       if (awake && !wheel.open && input.pressed('altCast')) altCast();
+      if (awake && !wheel.open && input.pressed('interact')) buildings.interact();
       SPELL_ACTIONS.forEach((a, i) => {
         if (awake && input.pressed(a)) selectSpell(i);
       });
@@ -493,6 +506,7 @@ async function main(): Promise<void> {
       fireball.fixedUpdate(dt);
       shield.fixedUpdate(dt, player.feet);
       area.fixedUpdate(dt);
+      buildings.fixedUpdate(dt);
       wildfire.fixedUpdate(dt, player.feet);
       spells.update(dt);
       destruction.fixedUpdate(dt);
@@ -574,6 +588,7 @@ async function main(): Promise<void> {
         } else teleport.showMarker(teleport.findTarget(aimFrom, aimDir, player.feet));
       } else teleport.showMarker(null);
       area.update(frameDt, playing && faintT < 0 && !wheel.open);
+      buildings.update(frameDt, player.feet, playing && faintT < 0 && !wheel.open && !area.active);
       teleport.update(frameDt);
       wheel.updateBadge(spells, shield.active ? shield.level : undefined);
       const h = gfx.renderer.domElement.height;
@@ -592,13 +607,28 @@ async function main(): Promise<void> {
       fps.update(frameDt);
     },
   });
+  // Bygg alle materialene med en gang (også de inne i husene og bitene etter
+  // kutting), så spillet ikke hakker første gang noe nytt kommer i bildet.
+  // Skjulte ting (portaler, kupler, skjoldet) vises et øyeblikk mens det bygges.
+  // Lys røres ikke: antallet lys må være det samme som når spillet kjører.
+  chunks.warmup(true);
+  const hidden: THREE.Object3D[] = [];
+  gfx.scene.traverse((o) => {
+    if (!o.visible && !(o as THREE.Light).isLight) {
+      hidden.push(o);
+      o.visible = true;
+    }
+  });
+  gfx.renderer.compile(gfx.scene, gfx.camera);
+  for (const o of hidden) o.visible = false;
+  chunks.warmup(false);
   loop.start();
 
   document.getElementById('loading')?.remove();
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, chunks, worldCutter, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {

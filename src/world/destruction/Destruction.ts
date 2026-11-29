@@ -15,7 +15,7 @@ import { DEBRIS_GROUPS } from '../../physics/groups';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 import type { Prop, Props } from '../Props';
 import { DENSITY, pieceCollider, pieceMesh, soundMaterial } from './build';
-import { blastDamage, impactDamage, MAX_HP } from './damage';
+import { blastDamage, impactDamage, isStone, MAX_HP } from './damage';
 import type { PieceSpec } from './pieces';
 
 export const DEBRIS = {
@@ -254,7 +254,7 @@ export class Destruction {
     }
 
     // Støvsky, flis og lyd
-    const mat = prop.kind === 'rock' ? 'stone' : 'wood';
+    const mat = isStone(prop.kind) ? 'stone' : 'wood';
     const puffs = prop.kind === 'smallCrate' ? 16 : prop.kind === 'fence' ? 14 : 26;
     for (let i = 0; i < puffs; i++) {
       const a = Math.random() * Math.PI * 2;
@@ -268,16 +268,16 @@ export class Destruction {
         color: col, life: 1.1 + Math.random() * 1.2, size: 0.45 + Math.random() * 0.55, gravity: -0.15, drag: 1.8,
       });
     }
-    this.chips(prop, centre, prop.kind === 'rock' ? 22 : 18);
+    this.chips(prop, centre, isStone(prop.kind) ? 22 : 18);
 
-    if (prop.kind === 'rock') this.sounds.stone(centre.x, centre.y, centre.z);
+    if (isStone(prop.kind)) this.sounds.stone(centre.x, centre.y, centre.z);
     else this.sounds.wood(centre.x, centre.y, centre.z, MAX_HP[prop.kind] / 60);
     if (prop.kind === 'barrel') this.sounds.metal(centre.x, centre.y, centre.z);
   }
 
   /** Små flis som spruter ut (uten fysikk, bare partikler). */
   private chips(prop: Prop, at: THREE.Vector3, count: number): void {
-    const cols = prop.kind === 'rock' ? CHIPS.stone : CHIPS.wood;
+    const cols = isStone(prop.kind) ? CHIPS.stone : CHIPS.wood;
     for (let i = 0; i < count; i++) {
       const v = this.v.set(Math.random() - 0.5, Math.random() * 0.8 + 0.2, Math.random() - 0.5).normalize().multiplyScalar(2 + Math.random() * 3.5);
       this.dust.spawn({
