@@ -3,6 +3,7 @@ import { EventBus, type GameEvents } from './core/EventBus';
 import { FixedStepLoop } from './core/FixedStepLoop';
 import { GameStateMachine } from './core/GameState';
 import { Input } from './core/Input';
+import { DEFAULT_SETTINGS, QUALITY_PRESETS, sanitizeSettings, type Settings } from './core/settings';
 import { load, save } from './core/storage';
 import { PhysicsWorld } from './physics/PhysicsWorld';
 import { CameraRig } from './player/CameraRig';
@@ -53,7 +54,19 @@ async function main(): Promise<void> {
   const state = new GameStateMachine('menu');
   let menuBlend = 1; // 1 = menykamera, 0 = vanlig kamera
 
-  const menus = new Menus(profile, {
+  let settings = sanitizeSettings(load<Settings>('settings', DEFAULT_SETTINGS));
+  function applySettings(s: Settings): void {
+    rig.sensitivity = CameraRig.BASE_SENSITIVITY * s.sensitivity;
+    rig.invertY = s.invertY;
+    rig.setFov(s.fov);
+    const q = QUALITY_PRESETS[s.quality];
+    gfx.applyQuality(q);
+    forest.setQuality(q);
+    fps.setVisible(s.showFps && state.state !== 'menu');
+    // Lyd (soundOn, volume) tas i bruk i milepæl 3
+  }
+
+  const menus = new Menus(profile, settings, {
     onProfileChange: (p) => {
       wizard.setOptions(p);
       viewmodel.setOptions(p.gender, p.weapon);
@@ -73,12 +86,17 @@ async function main(): Promise<void> {
     onMainMenu: () => {
       state.go('menu');
     },
+    onSettingsChange: (s) => {
+      settings = s;
+      applySettings(s);
+      save('settings', s);
+    },
   });
 
   state.onChange((to) => {
     menus.showMain(to === 'menu');
     menus.showPause(to === 'paused');
-    fps.setVisible(to !== 'menu');
+    fps.setVisible(settings.showFps && to !== 'menu');
     input.clickToLock = to === 'playing';
     input.releaseAll();
     if (to !== 'playing') input.unlock();
@@ -121,7 +139,9 @@ async function main(): Promise<void> {
     gfx.camera.quaternion.slerp(showQuat, k);
   }
 
-  fps.setVisible(false);
+  applySettings(settings);
+  gfx.camera.fov = settings.fov;
+  gfx.camera.updateProjectionMatrix();
 
   const loop = new FixedStepLoop({
     fixedUpdate: (dt) => {
@@ -194,7 +214,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, ready: true };
 }
 
 main().catch((err) => {

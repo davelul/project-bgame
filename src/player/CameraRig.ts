@@ -15,7 +15,10 @@ export class CameraRig {
   mode: ViewMode = 'third';
   /** Ønsket avstand bak spilleren i tredjeperson (musehjul). */
   thirdDistance = 4.2;
-  sensitivity = 0.0022;
+  /** Grunnfølsomhet, ganges med spillerens innstilling. */
+  static readonly BASE_SENSITIVITY = 0.0022;
+  sensitivity = CameraRig.BASE_SENSITIVITY;
+  invertY = false;
 
   /** 0 = førsteperson, 1 = tredjeperson. Glir mellom verdiene. */
   private blend = 1;
@@ -35,9 +38,14 @@ export class CameraRig {
 
   look(dx: number, dy: number): void {
     this.yaw -= dx * this.sensitivity;
-    this.pitch -= dy * this.sensitivity;
+    this.pitch -= dy * this.sensitivity * (this.invertY ? -1 : 1);
     const limit = this.mode === 'first' ? 1.5 : 1.25;
     this.pitch = Math.max(-limit, Math.min(this.mode === 'first' ? 1.5 : 0.9, this.pitch));
+  }
+
+  /** Setter synsfeltet (grader). Kameraet glir dit. */
+  setFov(deg: number): void {
+    this.baseFov = deg;
   }
 
   zoom(steps: number): void {

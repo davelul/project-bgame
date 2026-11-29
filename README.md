@@ -24,7 +24,7 @@ npm run dev
 | Space | Hopp (hold for høyere hopp) |
 | V | Bytt mellom første- og tredjeperson |
 | Musehjul | Zoom i tredjeperson |
-| Esc | Pause (fortsett, tilbake til start, bytt magiker) |
+| Esc | Pause (fortsett, tilbake til start, bytt magiker, innstillinger) |
 
 ## Kommandoer
 

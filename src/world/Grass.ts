@@ -36,6 +36,7 @@ function windMaterial(base: THREE.MeshStandardMaterial, uniforms: WindUniforms, 
 export class Grass {
   readonly group = new THREE.Group();
   readonly uniforms: WindUniforms = { uTime: { value: 0 }, uWind: { value: 1 } };
+  private readonly meshes: { mesh: THREE.InstancedMesh; full: number }[] = [];
 
   constructor(terrain: Terrain, density = 1) {
     const rng = createRng(WORLD.seed + 3);
@@ -133,6 +134,12 @@ export class Grass {
     stems.frustumCulled = false;
     this.group.add(heads, stems);
     this.group.name = 'grass';
+    this.meshes.push({ mesh: grass, full: count }, { mesh: heads, full: fCount }, { mesh: stems, full: fCount });
+  }
+
+  /** Viser bare en andel (0–1) av gresset og blomstene, for bedre ytelse. */
+  setDensity(fraction: number): void {
+    for (const { mesh, full } of this.meshes) mesh.count = Math.floor(full * Math.min(1, Math.max(0, fraction)));
   }
 
   update(time: number): void {

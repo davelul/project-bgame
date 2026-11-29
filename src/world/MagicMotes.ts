@@ -6,8 +6,10 @@ import { WORLD } from './layout';
 export class MagicMotes {
   readonly points: THREE.Points;
   private readonly uniforms = { uTime: { value: 0 } };
+  private readonly full: number;
 
   constructor(count = 220) {
+    this.full = count;
     const rng = createRng(WORLD.seed + 4);
     const positions = new Float32Array(count * 3);
     const seeds = new Float32Array(count);
@@ -65,6 +67,11 @@ export class MagicMotes {
     this.points = new THREE.Points(geo, material);
     this.points.frustumCulled = false;
     this.points.name = 'magic-motes';
+  }
+
+  /** Viser bare en andel (0–1) av lysprikkene. */
+  setDensity(fraction: number): void {
+    this.points.geometry.setDrawRange(0, Math.floor(this.full * Math.min(1, Math.max(0, fraction))));
   }
 
   update(time: number): void {
