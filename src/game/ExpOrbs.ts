@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import type { Particles } from '../fx/Particles';
-import { EXP, homingStep, ORB_TIERS, tierOf } from './expMath';
+import { EXP, HEART, homingStep, ORB_TIERS, tierOf } from './expMath';
 
 export interface OrbWorld {
   /** Føttene til magikeren. */
@@ -28,11 +28,14 @@ const enum State {
   Home = 2,
 }
 
-const TIER_COLORS = ORB_TIERS.map((t) => new THREE.Color(t.color));
+/** Fargetrinnet til livskulene (etter alle exp-trinnene). */
+export const HEART_TIER = ORB_TIERS.length;
+const TIER_COLORS = [...ORB_TIERS.map((t) => new THREE.Color(t.color)), new THREE.Color(HEART.color)];
+const TIER_SIZES = [...ORB_TIERS.map((t) => t.size), HEART.size];
 
 export class ExpOrbs {
   readonly group = new THREE.Group();
-  /** Kalles når du tar en kule: verdien og fargetrinnet. */
+  /** Kalles når du tar en kule: verdien (negativ = livskule med så mye liv) og fargetrinnet. */
   onCollect?: (value: number, tier: number, x: number, y: number, z: number) => void;
   /** Kulene innenfor denne avstanden flyr mot deg (kan økes senere). */
   pickupRadius: number = EXP.pickupRadius;
@@ -141,7 +144,7 @@ export class ExpOrbs {
   /** Summen av exp som ligger på bakken. */
   get lying(): number {
     let s = 0;
-    for (let i = 0; i < this.n; i++) s += this.value[i]!;
+    for (let i = 0; i < this.n; i++) s += Math.max(0, this.value[i]!);
     return s;
   }
 
@@ -156,7 +159,18 @@ export class ExpOrbs {
    */
   drop(x: number, y: number, z: number, value: number, player: { x: number; z: number }, rng: () => number = Math.random): void {
     if (!(value > 0)) return;
-    const parts = value >= 30 ? 5 : value >= 8 ? 3 : 1;
+    this.add(x, y, z, value, player, rng);
+  }
+
+  /** Slipper en livskule (gir `HEART.heal` liv). Er det fullt, blir det ingen. */
+  dropHeart(x: number, y: number, z: number, rng: () => number = Math.random): void {
+    if (this.n >= this.cap) return;
+    this.add(x, y, z, -HEART.heal, { x, z }, rng);
+  }
+
+  private add(x: number, y: number, z: number, value: number, player: { x: number; z: number }, rng: () => number): void {
+    const heart = value < 0;
+    const parts = heart ? 1 : value >= 30 ? 5 : value >= 8 ? 3 : 1;
     const each = value / parts;
     for (let p = 0; p < parts; p++) {
       let v = each;
@@ -167,13 +181,14 @@ export class ExpOrbs {
         i = 0;
         let far = -1;
         for (let k = 0; k < this.n; k++) {
-          if (this.state[k] === State.Home) continue;
+          if (this.state[k] === State.Home || this.value[k]! < 0) continue;
           const d = (this.px[k]! - player.x) ** 2 + (this.pz[k]! - player.z) ** 2;
           if (d > far) {
             far = d;
             i = k;
           }
         }
+        if (far < 0) return;
         v += this.value[i]!;
       }
       const a = rng() * Math.PI * 2;
@@ -185,7 +200,7 @@ export class ExpOrbs {
       this.vel[i * 3 + 1] = 4.2 + rng() * 2.4;
       this.vel[i * 3 + 2] = Math.sin(a) * s;
       this.value[i] = v;
-      this.tier[i] = tierOf(v);
+      this.tier[i] = heart ? HEART_TIER : tierOf(v);
       this.state[i] = State.Pop;
       this.speed[i] = 0;
       this.phase[i] = rng() * Math.PI * 2;
@@ -338,13 +353,12 @@ export class ExpOrbs {
     const colArr = this.gems.instanceColor!.array as Float32Array;
     for (let i = 0; i < n; i++) {
       const tier = this.tier[i]!;
-      const spec = ORB_TIERS[tier]!;
       const ph = this.phase[i]!;
       const bob = this.state[i] === State.Rest ? Math.sin(t * 2.6 + ph) * 0.07 : 0;
       // Vokser ut når den kommer, og krymper litt mens den suges inn
       const grow = Math.min(1, this.age[i]! * 6);
       const shrink = this.state[i] === State.Home ? 0.8 : 1;
-      const size = spec.size * grow * shrink;
+      const size = TIER_SIZES[tier]! * grow * shrink;
       this.p.set(this.px[i]!, this.py[i]! + bob, this.pz[i]!);
       this.q.setFromAxisAngle(this.up, t * 1.8 + ph);
       this.s.set(size, size, size);

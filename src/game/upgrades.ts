@@ -58,8 +58,8 @@ export const STEP = {
   collapse: 0.4,
 } as const;
 
-export type StatId = 'vitality' | 'swift' | 'magnet' | 'regen' | 'focus';
-export const STAT_LIST: readonly StatId[] = ['vitality', 'swift', 'magnet', 'regen', 'focus'];
+export type StatId = 'vitality' | 'swift' | 'magnet' | 'focus';
+export const STAT_LIST: readonly StatId[] = ['vitality', 'swift', 'magnet', 'focus'];
 
 export const STAT_STEP = {
   /** Mer liv (liv-poeng). */
@@ -68,8 +68,6 @@ export const STAT_STEP = {
   swift: 0.05,
   /** Større radius for exp (andel). */
   magnet: 0.15,
-  /** Liv tilbake hele tiden (liv/s). */
-  regen: 0.3,
   /** Kortere ventetid på alt (ganges med). */
   focus: 0.96,
 } as const;
@@ -85,7 +83,7 @@ export interface Build {
 }
 
 export function newBuild(start: readonly SpellId[]): Build {
-  const b: Build = { spells: {}, stats: { vitality: 0, swift: 0, magnet: 0, regen: 0, focus: 0 } };
+  const b: Build = { spells: {}, stats: { vitality: 0, swift: 0, magnet: 0, focus: 0 } };
   for (const id of start) b.spells[id] = { level: 1, picks: {} };
   return b;
 }
@@ -112,11 +110,16 @@ export function openKinds(b: Build, id: SpellId): UpgradeKind[] {
   return SPELL_UPGRADES[id].filter((k) => (p.picks[k] ?? 0) < (UPGRADE_CAP[k] ?? Infinity));
 }
 
+/** Hvor ofte et heldig livskort er blant kortene (når du ikke har fullt liv). */
+export const HEAL_CHANCE = 0.16;
+/** Hvor mye av livet livskortet gir tilbake (andel av maks). */
+export const HEAL_AMOUNT = 0.4;
+
 /**
  * Trekker `n` ulike kort. Nye formler, forbedringer og styrker til
  * magikeren blandes; ingen formel eller styrke kommer to ganger samtidig.
  */
-export function rollCards(b: Build, all: readonly SpellId[], rng: () => number, n = 3): Card[] {
+export function rollCards(b: Build, all: readonly SpellId[], rng: () => number, n = 3, hurt = false): Card[] {
   const pool: { w: number; make: () => Card }[] = [];
   for (const id of all) {
     if (!knows(b, id)) pool.push({ w: 1.2, make: () => ({ type: 'learn', spell: id }) });
@@ -149,6 +152,8 @@ export function rollCards(b: Build, all: readonly SpellId[], rng: () => number, 
     out.push(pool[pick]!.make());
     pool.splice(pick, 1);
   }
+  // Livet fylles bare opp av et heldig kort (i stedet for en oppgradering)
+  if (out.length && hurt && rng() < HEAL_CHANCE) out[Math.floor(rng() * out.length)] = { type: 'heal' };
   if (!out.length) out.push({ type: 'heal' });
   return out;
 }
@@ -226,10 +231,6 @@ export function magnetMul(b: Build): number {
   return 1 + STAT_STEP.magnet * b.stats.magnet;
 }
 
-export function regenRate(b: Build): number {
-  return STAT_STEP.regen * b.stats.regen;
-}
-
 // --- Tekst på kortene --------------------------------------------------------
 
 const COUNT_TEXT: Partial<Record<SpellId, string>> = {
@@ -262,6 +263,5 @@ export const STAT_INFO: Record<StatId, { name: string; text: string }> = {
   vitality: { name: 'Livskraft', text: `+${STAT_STEP.vitality} maks liv` },
   swift: { name: 'Lette føtter', text: `+${Math.round(STAT_STEP.swift * 100)} % fart` },
   magnet: { name: 'Magnet', text: `Exp-kulene kommer fra ${Math.round(STAT_STEP.magnet * 100)} % lenger unna` },
-  regen: { name: 'Helbredelse', text: `+${STAT_STEP.regen} liv i sekundet, hele tiden` },
   focus: { name: 'Fokus', text: `${Math.round((1 - STAT_STEP.focus) * 100)} % kortere ventetid på alle formler` },
 };

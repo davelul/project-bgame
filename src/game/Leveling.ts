@@ -65,6 +65,14 @@ export class Leveling {
     for (let i = 0; i < ups; i++) this.onLevelUp?.(this.state.level - ups + 1 + i);
   }
 
+  /** Stor tekst midt på skjermen et øyeblikk (f.eks. når en sjef kommer). */
+  announce(text: string): void {
+    this.popEl.textContent = text;
+    this.popEl.classList.remove('show');
+    void this.popEl.offsetWidth;
+    this.popEl.classList.add('show');
+  }
+
   setVisible(v: boolean): void {
     this.visible = v;
     this.el.classList.toggle('hidden', !v);

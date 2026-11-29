@@ -85,6 +85,16 @@ export const ORB_TIERS: readonly OrbTier[] = [
   { min: 100, color: 0xffd166, size: 0.38 },
 ];
 
+/** Livskula: sjelden, rød, og gir litt liv (i stedet for exp). */
+export const HEART = {
+  color: 0xff3b5c,
+  size: 0.3,
+  /** Liv den gir. */
+  heal: 15,
+  /** Sjansen for at et monster slipper en. */
+  chance: { swarm: 0.004, beetle: 0.012, slime: 0.04, spider: 0.15, troll: 0.3 },
+} as const;
+
 export function tierOf(value: number): number {
   let t = 0;
   for (let i = 0; i < ORB_TIERS.length; i++) if (value >= ORB_TIERS[i]!.min) t = i;

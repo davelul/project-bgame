@@ -47,6 +47,8 @@ export class Swarm {
   onDeath?: (kind: SwarmKind, x: number, y: number, z: number) => void;
   /** Så mange som er beseiret siden sist `clear()`. */
   defeated = 0;
+  /** Bittene gjør så mye mer vondt (øker utover i runden). */
+  damageScale = 1;
 
   private readonly cap: number = SWARM_LIMITS.capacity;
   private readonly kind = new Uint8Array(this.cap);
@@ -433,7 +435,7 @@ export class Swarm {
           this.atk[i] = s.hitEvery;
           this.biteT = SWARM_LIMITS.biteGap;
           this.from.set(nx, this.py[i]! + s.centre, nz);
-          w.hurtPlayer(s.damage, this.from);
+          w.hurtPlayer(s.damage * this.damageScale, this.from);
           this.sounds.bite(SWARM_KIND_LIST[this.kind[i]!]!, nx, this.py[i]!, nz);
         }
       }
