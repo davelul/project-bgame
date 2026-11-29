@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createRng, pick, range } from '../core/random';
-import { isInBuilding, WORLD } from './layout';
+import { BROOK, isInBuilding, nearestOnLine, PATH, WORLD } from './layout';
 import type { Terrain } from './Terrain';
 import { isInPond } from './terrainHeight';
 
@@ -15,7 +15,7 @@ export interface WindUniforms {
   uLean: { value: THREE.Vector2 };
 }
 
-function windMaterial(base: THREE.MeshStandardMaterial, uniforms: WindUniforms, bendy: number): THREE.MeshStandardMaterial {
+export function windMaterial(base: THREE.MeshStandardMaterial, uniforms: WindUniforms, bendy: number): THREE.MeshStandardMaterial {
   base.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;
     shader.uniforms.uWind = uniforms.uWind;
@@ -35,6 +35,41 @@ function windMaterial(base: THREE.MeshStandardMaterial, uniforms: WindUniforms, 
       );
   };
   return base;
+}
+
+/**
+ * Et tilfeldig sted for gress: mest i den store lysningen (innenfor `r`),
+ * men også i ruinlysningen og langs stien og bekken. `home` er andelen
+ * i den store lysningen. Stedene blandes, så lavere gresstetthet tynner
+ * ut alle stedene likt.
+ */
+function spot(rng: () => number, r: number, home: number): [number, number] {
+  const u = rng();
+  if (u < home) {
+    const a = rng() * Math.PI * 2;
+    const d = Math.sqrt(rng()) * r;
+    return [Math.cos(a) * d, Math.sin(a) * d];
+  }
+  if (u < home + (1 - home) * 0.65) {
+    const g = WORLD.ruinGlade;
+    const a = rng() * Math.PI * 2;
+    const d = Math.sqrt(rng()) * g.radius * 1.4;
+    return [g.x + Math.cos(a) * d, g.z + Math.sin(a) * d];
+  }
+  // Langs stien eller bekken, et stykke ut fra midten
+  const line = rng() < 0.5 ? PATH.points : BROOK.points;
+  const i = Math.floor(rng() * (line.length - 1));
+  const k = rng();
+  const [ax, az] = line[i]!;
+  const [bx, bz] = line[i + 1]!;
+  const off = (rng() < 0.5 ? -1 : 1) * range(rng, 1.4, 4);
+  const len = Math.hypot(bx - ax, bz - az) || 1;
+  return [ax + (bx - ax) * k + (-(bz - az) / len) * off, az + (bz - az) * k + ((bx - ax) / len) * off];
+}
+
+/** I bekken eller midt på stien? Der vokser det ikke gress. */
+function inWater(x: number, z: number): boolean {
+  return nearestOnLine(x, z, BROOK.points).d < BROOK.width * 0.9 || nearestOnLine(x, z, PATH.points).d < PATH.width * 0.45;
 }
 
 export class Grass {
@@ -69,7 +104,7 @@ export class Grass {
       this.uniforms,
       0.35,
     );
-    const count = Math.floor(7000 * density);
+    const count = Math.floor(8800 * density);
     const grass = new THREE.InstancedMesh(blade, grassMat, count);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
@@ -79,11 +114,8 @@ export class Grass {
     const greens = ['#6fcf4f', '#8bdc5a', '#58b84a', '#a4e06a'];
     let i = 0;
     while (i < count) {
-      const a = rng() * Math.PI * 2;
-      const r = Math.sqrt(rng()) * 42;
-      const x = Math.cos(a) * r;
-      const z = Math.sin(a) * r;
-      if (isInPond(x, z, 0.3) || isInBuilding(x, z, 0.05)) continue;
+      const [x, z] = spot(rng, 42, 0.8);
+      if (isInPond(x, z, 0.3) || isInBuilding(x, z, 0.05) || inWater(x, z)) continue;
       p.set(x, terrain.heightAt(x, z) - 0.03, z);
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng() * Math.PI);
       const sc = range(rng, 0.7, 1.5);
@@ -115,16 +147,13 @@ export class Grass {
     i = 0;
     while (i < fCount) {
       // Blomster i små klynger
-      const a = rng() * Math.PI * 2;
-      const r = Math.sqrt(rng()) * 30;
-      const cx = Math.cos(a) * r;
-      const cz = Math.sin(a) * r;
+      const [cx, cz] = spot(rng, 30, 0.75);
       const color = pick(rng, petals);
       const cluster = 3 + Math.floor(rng() * 6);
       for (let k = 0; k < cluster && i < fCount; k++) {
         const x = cx + range(rng, -1.2, 1.2);
         const z = cz + range(rng, -1.2, 1.2);
-        if (isInPond(x, z, 0.6) || isInBuilding(x, z, 0.3)) continue;
+        if (isInPond(x, z, 0.6) || isInBuilding(x, z, 0.3) || inWater(x, z)) continue;
         p.set(x, terrain.heightAt(x, z) - 0.02, z);
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng() * Math.PI);
         const sc = range(rng, 0.8, 1.3);

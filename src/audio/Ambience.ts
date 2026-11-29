@@ -4,7 +4,7 @@
  * fast plass i verden, så du hører hvor de er når du snur deg.
  */
 import { createRng, pick, range } from '../core/random';
-import { WORLD } from '../world/layout';
+import { BROOK, WORLD } from '../world/layout';
 
 const POND = WORLD.pond;
 import type { AudioEngine } from './AudioEngine';
@@ -14,6 +14,8 @@ interface Bird {
   species: BirdSpecies;
   pitch: number;
   panner: PannerNode;
+  x: number;
+  z: number;
   /** Sekunder til neste sang. */
   wait: number;
 }
@@ -29,6 +31,9 @@ export class Ambience {
   private birds: Bird[] = [];
   private bubbleWait = 0;
   private pondPanner?: PannerNode;
+  private brookPanner?: PannerNode;
+  private brookBubbleWait = 0;
+  private readonly listener = { x: 0, z: 0 };
   private rainGain?: GainNode;
   private rainHigh?: GainNode;
   /** Været: hvor mye det blåser (værets vind, 0–1), regner og er tåke. */
@@ -119,19 +124,62 @@ export class Ambience {
     trickle.connect(tf).connect(tg).connect(this.pondPanner);
     trickle.start();
 
+    // --- Bekken: rennende vann i to lag, fra nærmeste sted i bekken
+    this.brookPanner = a.panner(BROOK.points[0]![0], 0, BROOK.points[0]![1], 3, 45);
+    this.brookPanner.connect(fadeIn);
+    for (const [f, q, gain] of [[900, 0.9, 0.05], [2600, 1.6, 0.022]] as const) {
+      const src = ctx.createBufferSource();
+      src.buffer = a.noiseBuffer(f < 1000 ? 'pink' : 'white');
+      src.loop = true;
+      const bf = ctx.createBiquadFilter();
+      bf.type = 'bandpass';
+      bf.frequency.value = f;
+      bf.Q.value = q;
+      // Sildringen svinger litt i styrke, som vann som renner over stein
+      const bg = ctx.createGain();
+      bg.gain.value = gain;
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 0.4 + f / 4000;
+      const lg = ctx.createGain();
+      lg.gain.value = gain * 0.35;
+      lfo.connect(lg).connect(bg.gain);
+      src.connect(bf).connect(bg).connect(this.brookPanner);
+      src.start(ctx.currentTime, Math.random() * 2);
+      lfo.start();
+    }
+
     // --- Fugler: seks faste fugler i trærne rundt lysningen
     for (let i = 0; i < 6; i++) {
       const ang = (i / 6) * Math.PI * 2 + range(this.rng, -0.3, 0.3);
       const dist = range(this.rng, 16, 32);
-      const panner = a.panner(Math.cos(ang) * dist, range(this.rng, 6, 11), Math.sin(ang) * dist, 6, 120);
+      const x = Math.cos(ang) * dist;
+      const z = Math.sin(ang) * dist;
+      const panner = a.panner(x, range(this.rng, 6, 11), z, 6, 120);
       panner.connect(fadeIn);
       this.birds.push({
+        x,
+        z,
         species: BIRD_SPECIES[i % BIRD_SPECIES.length],
         pitch: range(this.rng, 0.92, 1.08),
         panner,
         wait: range(this.rng, 1, 8),
       });
     }
+  }
+
+  /** Hvor du er, så fuglene kan følge med deg rundt i skogen. */
+  setListener(x: number, z: number): void {
+    this.listener.x = x;
+    this.listener.z = z;
+  }
+
+  /** Nærmeste sted i bekken, så sildringen høres derfra. */
+  setBrook(x: number, y: number, z: number): void {
+    if (!this.brookPanner) return;
+    const t = this.audio.ctx!.currentTime;
+    this.brookPanner.positionX.setTargetAtTime(x, t, 0.1);
+    this.brookPanner.positionY.setTargetAtTime(y, t, 0.1);
+    this.brookPanner.positionZ.setTargetAtTime(z, t, 0.1);
   }
 
   /** Været nå (fra `WeatherState.params`). */
@@ -167,10 +215,26 @@ export class Ambience {
     for (const b of this.birds) {
       b.wait -= dt * (1.15 - g * 0.6) * (1 - quiet);
       if (b.wait > 0) continue;
+      // Har du gått langt bort, flytter fuglen seg til et tre nær deg
+      if (Math.hypot(b.x - this.listener.x, b.z - this.listener.z) > 45) {
+        const ang = this.rng() * Math.PI * 2;
+        const dist = range(this.rng, 16, 32);
+        b.x = this.listener.x + Math.cos(ang) * dist;
+        b.z = this.listener.z + Math.sin(ang) * dist;
+        b.panner.positionX.value = b.x;
+        b.panner.positionZ.value = b.z;
+      }
       const notes = birdPhrase(b.species, this.rng, b.pitch);
       this.playPhrase(notes, b.panner, b.species === 'dove' ? 0.5 : 0.32);
       // Noen ganger svarer den på seg selv litt senere
       b.wait = phraseLength(notes) + (this.rng() < 0.35 ? range(this.rng, 0.4, 1.2) : range(this.rng, 5, 16));
+    }
+
+    // Små klukk i bekken
+    this.brookBubbleWait -= dt;
+    if (this.brookBubbleWait <= 0 && this.brookPanner) {
+      this.bubble(this.brookPanner);
+      this.brookBubbleWait = range(this.rng, 0.08, 0.5);
     }
 
     // Små bobler i dammen

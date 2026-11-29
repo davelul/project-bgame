@@ -2,7 +2,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createRng, pick, range } from '../core/random';
-import { isInBuilding, WORLD } from './layout';
+import { isInBuilding, isOpenGround, WORLD } from './layout';
 import type { Terrain } from './Terrain';
 import { isInPond } from './terrainHeight';
 
@@ -113,7 +113,17 @@ export class Trees {
     const rng = createRng(WORLD.seed + 1);
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 });
 
-    const place = (count: number, minR: number, maxR: number, big: boolean) => {
+    // Trær langt ute i skogen deler form: noen få varianter, skalert og snudd.
+    // Det sparer minne og tid når spillet starter. Et kuttet tre får sin egen form.
+    const variants: { geo: THREE.BufferGeometry; height: number; trunkRadius: number }[] = [];
+    for (let i = 0; i < 18; i++) {
+      const height = range(rng, 12, 17);
+      const trunkRadius = height * range(rng, 0.045, 0.06);
+      const geo = buildTree(rng, height, trunkRadius, i % 9 === 8);
+      variants.push({ geo, height, trunkRadius });
+    }
+
+    const place = (count: number, minR: number, maxR: number, big: boolean, shared = false) => {
       let tries = 0;
       let placed = 0;
       while (placed < count && tries < count * 50) {
@@ -122,14 +132,27 @@ export class Trees {
         const r = Math.sqrt(range(rng, minR * minR, maxR * maxR));
         const x = WORLD.clearing.x + Math.cos(a) * r;
         const z = WORLD.clearing.z + Math.sin(a) * r;
-        if (isInPond(x, z, 3) || isInBuilding(x, z, 4)) continue;
-        const minDist = big ? 6 : 4.5;
+        if (isInPond(x, z, 3) || isInBuilding(x, z, 4) || isOpenGround(x, z, 2.5)) continue;
+        const minDist = big ? 6 : shared ? 5.2 : 4.5;
         if (this.trees.some((t) => Math.hypot(t.x - x, t.z - z) < minDist)) continue;
 
-        const height = big ? range(rng, 14, 22) : range(rng, 11, 18);
-        const trunkRadius = height * range(rng, 0.045, 0.06);
-        const magic = rng() < (big ? 0.22 : 0.12);
-        const mesh = new THREE.Mesh(buildTree(rng, height, trunkRadius, magic), material);
+        let height: number;
+        let trunkRadius: number;
+        let mesh: THREE.Mesh;
+        if (shared) {
+          const v = variants[Math.floor(rng() * variants.length)]!;
+          const k = range(rng, 0.85, 1.25);
+          height = v.height * k;
+          trunkRadius = v.trunkRadius * k;
+          mesh = new THREE.Mesh(v.geo, material);
+          mesh.scale.setScalar(k);
+          mesh.userData.shared = true;
+        } else {
+          height = big ? range(rng, 14, 22) : range(rng, 11, 18);
+          trunkRadius = height * range(rng, 0.045, 0.06);
+          const magic = rng() < (big ? 0.22 : 0.12);
+          mesh = new THREE.Mesh(buildTree(rng, height, trunkRadius, magic), material);
+        }
         mesh.position.set(x, terrain.heightAt(x, z) - 0.2, z);
         mesh.rotation.y = rng() * Math.PI * 2;
         mesh.castShadow = true;
@@ -142,7 +165,20 @@ export class Trees {
 
     place(22, WORLD.innerForest.min, WORLD.innerForest.max, true);
     place(70, WORLD.outerForest.min, WORLD.outerForest.max, false);
+    place(270, WORLD.deepForest.min, WORLD.deepForest.max, false, true);
     this.group.name = 'trees';
+  }
+
+  /**
+   * Skjuler trær som er så langt unna at tåka har gjemt dem helt, så de
+   * ikke tegnes (heller ikke i skyggene).
+   */
+  cull(x: number, z: number, far: number): void {
+    this.trees.forEach((t, i) => {
+      const mesh = this.group.children[i]!;
+      if (t.height <= 0) return;
+      mesh.visible = Math.hypot(t.x - x, t.z - z) < far + t.height * 0.3;
+    });
   }
 
   /** Collideren til hvert tre (samme rekkefølge som `trees` og meshene). */
@@ -180,7 +216,8 @@ export class Trees {
     const info = this.trees[i];
     if (!remains) {
       // Tom form, så siktet og kuttingen ikke treffer et usynlig tre
-      mesh.geometry.dispose();
+      if (!mesh.userData.shared) mesh.geometry.dispose();
+      mesh.userData.shared = false;
       mesh.geometry = new THREE.BufferGeometry();
       mesh.visible = false;
       info.height = 0;
@@ -207,10 +244,11 @@ export class Trees {
     const local = remains.clone().applyMatrix4(mesh.matrixWorld.clone().invert());
     local.computeVertexNormals();
     remains.dispose();
-    mesh.geometry.dispose();
+    if (!mesh.userData.shared) mesh.geometry.dispose();
+    mesh.userData.shared = false;
     mesh.geometry = local;
     local.computeBoundingBox();
-    const top = local.boundingBox!.max.y + mesh.position.y;
+    const top = local.boundingBox!.max.y * mesh.scale.y + mesh.position.y;
     info.height = Math.max(0, top - (this.groundY[i] ?? mesh.position.y));
   }
 }
