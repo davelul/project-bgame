@@ -21,6 +21,26 @@ export const TELEPORT = {
   fovKick: 16,
 } as const;
 
+/** Flytting av et merket område. */
+export const AREA = {
+  /** Radius på området (m). */
+  radius: 3,
+  /** Hvor høyt over bakken midten av området er, som andel av radius. */
+  centerUp: 0.35,
+  /** Ekstra løft der tingene havner, så de ikke havner nede i bakken (m). */
+  lift: 0.35,
+  /** Hvor lenge et merke varer (s). */
+  life: 25,
+} as const;
+
+/**
+ * Hvor en ting havner når området flyttes: samme plass i forhold til
+ * midten av området, pluss litt løft.
+ */
+export function movedPosition(pos: Vec3, from: Vec3, to: Vec3): Vec3 {
+  return { x: to.x + pos.x - from.x, y: to.y + pos.y - from.y + AREA.lift, z: to.z + pos.z - from.z };
+}
+
 /** Kan man stå på en flate med denne normalen? */
 export function walkable(normalY: number): boolean {
   return normalY >= TELEPORT.walkable;

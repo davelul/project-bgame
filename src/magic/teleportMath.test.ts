@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { candidates, TELEPORT, walkable } from './teleportMath';
+import { AREA, candidates, movedPosition, TELEPORT, walkable } from './teleportMath';
 
 const from = { x: 0, y: 2, z: 0 };
 const dir = { x: 0, y: 0, z: -1 };
@@ -28,5 +28,14 @@ describe('candidates', () => {
   });
   it('ingenting når målet er rett foran deg', () => {
     expect(candidates(from, dir, 1, null)).toHaveLength(0);
+  });
+});
+
+describe('movedPosition', () => {
+  it('beholder plassen i forhold til midten, og løfter litt', () => {
+    const p = movedPosition({ x: 11, y: 1, z: -2 }, { x: 10, y: 0.5, z: 0 }, { x: -5, y: 3, z: 5 });
+    expect(p.x).toBeCloseTo(-4);
+    expect(p.y).toBeCloseTo(3.5 + AREA.lift);
+    expect(p.z).toBeCloseTo(3);
   });
 });

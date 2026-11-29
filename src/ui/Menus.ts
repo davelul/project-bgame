@@ -309,7 +309,7 @@ export class Menus {
     const moveText = move.every((m) => m.length === 1) ? move.join('') : move.join(' ');
     this.keysHint.innerHTML =
       `<b>${moveText}</b> gå · <b>${k('sprint')}</b> løp · <b>${k('jump')}</b> hopp · ` +
-      `<b>${k('toggleView')}</b> bytt kamera · <b>${k('attack')}</b> kast · <b>${k('spellMenu')}</b> (hold) velg trylleformel · <b>Hjul</b> zoom · <b>Esc</b> pause`;
+      `<b>${k('toggleView')}</b> bytt kamera · <b>${k('attack')}</b> kast · <b>${k('altCast')}</b> merk område (teleport) · <b>${k('spellMenu')}</b> (hold) velg trylleformel · <b>Hjul</b> zoom · <b>Esc</b> pause`;
   }
 
   private update(next: Settings): void {

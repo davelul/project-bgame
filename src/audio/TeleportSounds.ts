@@ -30,11 +30,12 @@ export class TeleportSounds {
     noiseBurst(this.audio, p, t, 'bandpass', 6000, 400, 1.8, 0.05, 0.3, 0.3, 'white');
   }
 
-  /** Du dukker opp. */
-  arrive(): void {
+  /** Noe dukker opp i (x, y, z). */
+  arrive(x: number, y: number, z: number): void {
     const ctx = this.audio.ctx;
     if (!ctx || !this.audio.ready) return;
-    const out = this.audio.bus('sfx');
+    const out = this.audio.panner(x, y, z, 6, 90);
+    out.connect(this.audio.bus('sfx'));
     const t = ctx.currentTime + 0.01;
     // Mykt dunk og en luftbølge
     ping(ctx, out, t, 'sine', 140, 60, 0.3, 0.3);
@@ -44,6 +45,19 @@ export class TeleportSounds {
       ping(ctx, out, t + 0.02 + i * 0.035, 'sine', f, f, 0.07, 0.5);
       ping(ctx, out, t + 0.02 + i * 0.035, 'triangle', f * 2.01, f * 2.01, 0.015, 0.35);
     });
+  }
+
+  /** Et område merkes: summende, svevende akkord. */
+  mark(): void {
+    const ctx = this.audio.ctx;
+    if (!ctx || !this.audio.ready) return;
+    const out = this.audio.bus('sfx');
+    const t = ctx.currentTime + 0.005;
+    [440, 554.4, 659.3].forEach((f, i) => {
+      ping(ctx, out, t + i * 0.06, 'sine', f, f * 1.003, 0.05, 0.9);
+      ping(ctx, out, t + i * 0.06, 'triangle', f * 0.5, f * 0.5, 0.03, 0.7);
+    });
+    noiseBurst(this.audio, out, t, 'bandpass', 1500, 4000, 1.5, 0.08, 0.35, 0.12, 'pink');
   }
 
   /** Kort «nei» når det ikke finnes noe sted å lande. */

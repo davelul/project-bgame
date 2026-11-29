@@ -315,7 +315,15 @@ async function main(): Promise<void> {
         cast = true;
         break;
       case 'teleport': {
-        gfx.camera.getWorldDirection(aimDir);
+        if (teleport.marked) {
+          // Et merket område: flytt alt i det dit du sikter
+          const area = teleport.findAreaTarget(aimFrom, aimDir, player.feet);
+          if (area) {
+            teleport.moveMarked(area);
+            cast = true;
+          } else teleport.fizzle(tip);
+          break;
+        }
         const target = teleport.findTarget(aimFrom, aimDir, player.feet);
         if (target) {
           teleport.jump(player.feet.clone(), target);
@@ -342,6 +350,21 @@ async function main(): Promise<void> {
     }
   }
   const castForceBlast = castSpell;
+  /** Ekstra-tasten: for teleport merker den et område (eller fjerner merket). */
+  function altCast(): void {
+    if (spells.current.id !== 'teleport') return;
+    if (teleport.marked) {
+      teleport.clearMark();
+      return;
+    }
+    gfx.camera.getWorldPosition(aimFrom);
+    gfx.camera.getWorldDirection(aimDir);
+    if (teleport.markAt(aimFrom, aimDir)) {
+      wizard.turnTo(rig.yaw);
+      wizard.cast();
+      viewmodel.cast();
+    }
+  }
 
   // Knusing: kraftstøtet og harde støt gir skade, ting går i biter
   const destruction = new Destruction(physics, props, dust, new BreakSounds(audio), magicSounds);
@@ -445,6 +468,7 @@ async function main(): Promise<void> {
       }
       if (player.justJumped) steps.jump(surfaceUnderPlayer());
       if (awake && !wheel.open && input.pressed('attack')) castSpell();
+      if (awake && !wheel.open && input.pressed('altCast')) altCast();
       SPELL_ACTIONS.forEach((a, i) => {
         if (awake && input.pressed(a)) selectSpell(i);
       });
@@ -525,7 +549,7 @@ async function main(): Promise<void> {
       if (playing && faintT < 0 && !wheel.open && spells.current.id === 'teleport') {
         gfx.camera.getWorldPosition(aimFrom);
         gfx.camera.getWorldDirection(aimDir);
-        teleport.showMarker(teleport.findTarget(aimFrom, aimDir, player.feet));
+        teleport.showMarker(teleport.marked ? teleport.findAreaTarget(aimFrom, aimDir, player.feet) : teleport.findTarget(aimFrom, aimDir, player.feet));
       } else teleport.showMarker(null);
       teleport.update(frameDt);
       wheel.updateBadge(spells, shield.active ? shield.level : undefined);
@@ -551,7 +575,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, sparks, dust, destruction, fireball, wildfire, shield, teleport, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {
