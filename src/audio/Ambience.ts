@@ -1,0 +1,177 @@
+/**
+ * Stemningslyder i skogen: vind i trærne, fugler som synger fra trærne
+ * rundt lysningen og vann som sildrer i dammen. Fuglene og dammen har en
+ * fast plass i verden, så du hører hvor de er når du snur deg.
+ */
+import { createRng, pick, range } from '../core/random';
+import { WORLD } from '../world/layout';
+
+const POND = WORLD.pond;
+import type { AudioEngine } from './AudioEngine';
+import { BIRD_SPECIES, birdPhrase, GustModel, phraseLength, type BirdSpecies } from './synth';
+
+interface Bird {
+  species: BirdSpecies;
+  pitch: number;
+  panner: PannerNode;
+  /** Sekunder til neste sang. */
+  wait: number;
+}
+
+export class Ambience {
+  /** Vindstyrke 0–1, brukes også til å bøye gresset. */
+  gust = 0.3;
+  private readonly rng = createRng(WORLD.seed + 21);
+  private readonly gustModel = new GustModel(createRng(WORLD.seed + 22));
+  private started = false;
+  private windLow?: { filter: BiquadFilterNode; gain: GainNode };
+  private windHigh?: GainNode;
+  private birds: Bird[] = [];
+  private bubbleWait = 0;
+  private pondPanner?: PannerNode;
+
+  constructor(private readonly audio: AudioEngine) {
+    audio.onReady(() => this.start());
+  }
+
+  private start(): void {
+    if (this.started) return;
+    this.started = true;
+    const a = this.audio;
+    const ctx = a.ctx!;
+    const out = a.bus('ambience');
+
+    // Fade inn hele stemningen
+    const fadeIn = ctx.createGain();
+    fadeIn.gain.setValueAtTime(0, ctx.currentTime);
+    fadeIn.gain.linearRampToValueAtTime(1, ctx.currentTime + 3);
+    fadeIn.connect(out);
+
+    // --- Vind: dyp brus + lys blad-rasling
+    const low = ctx.createBufferSource();
+    low.buffer = a.noiseBuffer('brown');
+    low.loop = true;
+    const lowFilter = ctx.createBiquadFilter();
+    lowFilter.type = 'lowpass';
+    lowFilter.frequency.value = 500;
+    lowFilter.Q.value = 0.6;
+    const lowGain = ctx.createGain();
+    lowGain.gain.value = 0.12;
+    low.connect(lowFilter).connect(lowGain).connect(fadeIn);
+    low.start();
+    this.windLow = { filter: lowFilter, gain: lowGain };
+
+    const high = ctx.createBufferSource();
+    high.buffer = a.noiseBuffer('pink');
+    high.loop = true;
+    high.playbackRate.value = 0.9;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.value = 3200;
+    hp.Q.value = 0.5;
+    const highGain = ctx.createGain();
+    highGain.gain.value = 0.02;
+    high.connect(hp).connect(highGain).connect(fadeIn);
+    high.start();
+    this.windHigh = highGain;
+
+    // --- Dammen: svak sildring + små bobler
+    this.pondPanner = a.panner(POND.x, POND.waterLevel + 0.2, POND.z, 2.5, 60);
+    this.pondPanner.connect(fadeIn);
+    const trickle = ctx.createBufferSource();
+    trickle.buffer = a.noiseBuffer('white');
+    trickle.loop = true;
+    const tf = ctx.createBiquadFilter();
+    tf.type = 'bandpass';
+    tf.frequency.value = 1400;
+    tf.Q.value = 1.2;
+    const tg = ctx.createGain();
+    tg.gain.value = 0.025;
+    trickle.connect(tf).connect(tg).connect(this.pondPanner);
+    trickle.start();
+
+    // --- Fugler: seks faste fugler i trærne rundt lysningen
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + range(this.rng, -0.3, 0.3);
+      const dist = range(this.rng, 16, 32);
+      const panner = a.panner(Math.cos(ang) * dist, range(this.rng, 6, 11), Math.sin(ang) * dist, 6, 120);
+      panner.connect(fadeIn);
+      this.birds.push({
+        species: BIRD_SPECIES[i % BIRD_SPECIES.length],
+        pitch: range(this.rng, 0.92, 1.08),
+        panner,
+        wait: range(this.rng, 1, 8),
+      });
+    }
+  }
+
+  update(dt: number): void {
+    this.gust = this.gustModel.update(dt);
+    if (!this.started || !this.audio.ready) return;
+    const ctx = this.audio.ctx!;
+    const t = ctx.currentTime;
+    const g = this.gust;
+
+    if (this.windLow && this.windHigh) {
+      this.windLow.gain.gain.setTargetAtTime(0.07 + g * 0.22, t, 0.3);
+      this.windLow.filter.frequency.setTargetAtTime(280 + g * 700, t, 0.3);
+      this.windHigh.gain.setTargetAtTime(0.008 + g * g * 0.06, t, 0.3);
+    }
+
+    // Fugler synger sjeldnere når det blåser mye
+    for (const b of this.birds) {
+      b.wait -= dt * (1.15 - g * 0.6);
+      if (b.wait > 0) continue;
+      const notes = birdPhrase(b.species, this.rng, b.pitch);
+      this.playPhrase(notes, b.panner, b.species === 'dove' ? 0.5 : 0.32);
+      // Noen ganger svarer den på seg selv litt senere
+      b.wait = phraseLength(notes) + (this.rng() < 0.35 ? range(this.rng, 0.4, 1.2) : range(this.rng, 5, 16));
+    }
+
+    // Små bobler i dammen
+    this.bubbleWait -= dt;
+    if (this.bubbleWait <= 0 && this.pondPanner) {
+      this.bubble(this.pondPanner);
+      this.bubbleWait = this.rng() < 0.3 ? range(this.rng, 0.06, 0.18) : range(this.rng, 0.5, 2.2);
+    }
+  }
+
+  private playPhrase(notes: ReturnType<typeof birdPhrase>, dest: AudioNode, volume: number): void {
+    const ctx = this.audio.ctx!;
+    const start = ctx.currentTime + 0.05;
+    for (const n of notes) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      const t0 = start + n.t;
+      const t1 = t0 + n.dur;
+      osc.frequency.setValueAtTime(n.f0, t0);
+      osc.frequency.exponentialRampToValueAtTime(n.f1, t1);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, t0);
+      g.gain.linearRampToValueAtTime(n.gain * volume, t0 + Math.min(0.012, n.dur * 0.25));
+      g.gain.setTargetAtTime(0, t1 - n.dur * 0.3, n.dur * 0.15);
+      osc.connect(g).connect(dest);
+      osc.start(t0);
+      osc.stop(t1 + 0.1);
+    }
+  }
+
+  private bubble(dest: AudioNode): void {
+    const ctx = this.audio.ctx!;
+    const t0 = ctx.currentTime + 0.02;
+    const f = range(this.rng, 500, 1300);
+    const dur = range(this.rng, 0.04, 0.09);
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    // Bobler stiger i tone når de sprekker
+    osc.frequency.setValueAtTime(f, t0);
+    osc.frequency.exponentialRampToValueAtTime(f * range(this.rng, 1.6, 2.4), t0 + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(pick(this.rng, [0.05, 0.08, 0.12]), t0 + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(g).connect(dest);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.05);
+  }
+}

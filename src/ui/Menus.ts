@@ -208,7 +208,7 @@ export class Menus {
     const volume = this.slider('Lydstyrke', 'volume', LIMITS.volume, (v) => `${Math.round(v * 100)} %`);
     general.append(volume);
     this.refreshers.push(() => volume.classList.toggle('disabled', !this.settings.soundOn));
-    general.append(el('p', 'settings-note', 'Lydeffektene kommer i neste milepæl.'));
+    general.append(el('p', 'settings-note', 'Fottrinn og flere effekter kommer snart.'));
 
     // --- Taster
     keys.append(el('p', 'settings-note', 'Klikk på en tast og trykk den nye tasten eller museknappen. Esc avbryter, Backspace tømmer.'));
