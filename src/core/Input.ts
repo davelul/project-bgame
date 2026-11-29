@@ -3,7 +3,16 @@
  * taster. Da kan keybinds endres i innstillinger (milepæl 2) uten å røre
  * spillkoden.
  */
-export type Action = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'sprint' | 'toggleView';
+export type Action =
+  | 'forward'
+  | 'back'
+  | 'left'
+  | 'right'
+  | 'jump'
+  | 'sprint'
+  | 'toggleView'
+  | 'switchCharacter'
+  | 'switchWeapon';
 
 export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   forward: ['KeyW', 'ArrowUp'],
@@ -13,6 +22,9 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   jump: ['Space'],
   sprint: ['ShiftLeft', 'ShiftRight'],
   toggleView: ['KeyV'],
+  // Midlertidig til karaktervalget kommer i menyen (milepæl 2)
+  switchCharacter: ['KeyC'],
+  switchWeapon: ['KeyX'],
 };
 
 export class Input {
