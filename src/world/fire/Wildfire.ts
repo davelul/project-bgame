@@ -68,6 +68,10 @@ export class Wildfire {
   onPlayerBurn?: (amount: number) => void;
   /** Været: regn slokker, vind sprer brannen (settes fra main hvert steg). */
   weather: FireWeather = NO_FIRE_WEATHER;
+  /** Er punktet i vann? Ting som brenner slukkes der, og tar ikke fyr. */
+  wetAt?: (x: number, y: number, z: number) => boolean;
+  /** Noe som brant ble slukket i vannet. */
+  onDoused?: (x: number, y: number, z: number) => void;
   private readonly rng = createRng(4242);
   private acc = 0;
   private time = 0;
@@ -181,6 +185,8 @@ export class Wildfire {
 
   igniteProp(p: Prop): void {
     if (p.broken || !isFlammable(p.kind) || this.burningProps.has(p)) return;
+    const c = p.body.translation();
+    if (this.wetAt?.(c.x, c.y, c.z)) return;
     this.burningProps.set(p, 0);
   }
 
@@ -273,6 +279,12 @@ export class Wildfire {
       }
       this.burningProps.set(p, tBurn + dt);
       const c = p.body.translation();
+      // Havnet i vannet: slukket
+      if (this.wetAt?.(c.x, c.y, c.z)) {
+        this.burningProps.delete(p);
+        this.onDoused?.(c.x, c.y, c.z);
+        continue;
+      }
       if (this.rng() < dt * 0.6 * catchK) g.ignite(c.x, c.z, 1, this.rng);
       // Liten skade av gangen, så det ikke dunker for hver gang
       if (propTick) {

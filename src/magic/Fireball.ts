@@ -49,8 +49,13 @@ export class Fireball {
   private readonly orbLight = new THREE.PointLight('#ff8a2a', 0, 9, 1.6);
   /** Skjold som prosjektilene preller av. */
   deflector?: Deflector;
+  /** Vann ildkula kan slukkes i: gir punktet der linjen a→b går gjennom vannflaten. */
+  water?: { crossing(a: THREE.Vector3, b: THREE.Vector3): THREE.Vector3 | null };
+  /** Ildkula ble slukket i vannet. */
+  onFizzle?: (point: THREE.Vector3) => void;
   /** Vinden (m/s²) som bøyer av ildkulene. Settes fra været. */
   readonly wind = new THREE.Vector3();
+  private readonly next = new THREE.Vector3();
   private readonly R: typeof RAPIER;
   private readonly ray: RAPIER.Ray;
   private readonly coreGeo = new THREE.IcosahedronGeometry(0.16, 1);
@@ -118,6 +123,14 @@ export class Fireball {
       if (shieldT !== null && (!hit || shieldT < hit.timeOfImpact)) {
         this.deflector!.deflect(p.pos, p.dir, shieldT, 1);
         p.traveled += shieldT;
+        continue;
+      }
+      // Går den i vannet før den treffer noe? Da slukkes den.
+      const wet = this.water?.crossing(p.pos, this.next.copy(p.pos).addScaledVector(p.dir, step));
+      if (wet && (!hit || wet.distanceTo(p.pos) <= hit.timeOfImpact + 0.05)) {
+        for (let k = 0; k < 8; k++) this.puff(wet, 0.8, 1.2);
+        this.onFizzle?.(wet);
+        this.remove(i);
         continue;
       }
       if (hit) {

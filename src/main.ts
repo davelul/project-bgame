@@ -65,6 +65,11 @@ import { createRng } from './core/random';
 import { Lightning } from './world/weather/Lightning';
 import { LIGHTNING, LIGHTNING_EXPLOSION, type StrikeCandidate } from './world/weather/lightningMath';
 import { ThunderSounds } from './audio/ThunderSounds';
+import { WaterSounds } from './audio/WaterSounds';
+import { Water, type FloatInfo } from './world/water/Water';
+import { wadeFactor } from './world/water/waterMath';
+import { WORLD } from './world/layout';
+import type { PieceMaterial } from './world/destruction/pieces';
 import { rayThrough, strokeWedge } from './magic/cutMath';
 import { CutSounds } from './audio/CutSounds';
 
@@ -473,6 +478,47 @@ async function main(): Promise<void> {
   // Område-teleporten kutter alt nøyaktig langs kula; bitene som blir igjen har fysikk
   const chunks = new Chunks(physics, breakSounds);
   gfx.scene.add(chunks.group);
+  // Dammen: ting flyter eller synker, spruter og plasker
+  const SINKS = (m: PieceMaterial) => m.startsWith('stone') || m === 'metal' || m === 'brass' || m === 'glass';
+  const sizeOf = (mesh: THREE.Object3D): number => {
+    const g = (mesh as THREE.Mesh).geometry;
+    if (!g) return 0.4;
+    if (!g.boundingSphere) g.computeBoundingSphere();
+    return Math.max(0.1, (g.boundingSphere?.radius ?? 0.5) * 0.7);
+  };
+  function floatInfo(body: RAPIER.RigidBody): FloatInfo | null {
+    const c = body.numColliders() > 0 ? body.collider(0) : null;
+    if (!c) return null;
+    const h = c.handle;
+    const prop = props.byHandle(h);
+    if (prop) {
+      const stone = prop.kind === 'rock' || SINKS(prop.pieces[0]?.material ?? 'wood');
+      return { material: stone ? 'stone' : 'wood', half: Math.max(0.15, prop.size * 0.6) };
+    }
+    const chunk = chunks.byHandle(h);
+    if (chunk) return { material: chunk.material === 'stone' ? 'stone' : 'wood', half: sizeOf(chunk.mesh) };
+    const deb = destruction.debrisAt(h);
+    if (deb) return { material: deb.stone ? 'stone' : 'wood', half: sizeOf(deb.mesh) };
+    return { material: 'other', half: 0.3 };
+  }
+  const water = new Water(
+    { x: WORLD.pond.x, z: WORLD.pond.z, radius: WORLD.pond.radius * 1.3, level: WORLD.pond.waterLevel },
+    physics.world,
+    (x, z) => forest.terrain.heightAt(x, z),
+    floatInfo,
+    dust,
+    new WaterSounds(audio),
+  );
+  gfx.scene.add(water.group);
+  fireball.water = water;
+  fireball.onFizzle = (p) => {
+    water.splash(p.x, p.z, 0.3, false);
+    water.steam(p.x, p.y, p.z, 1);
+  };
+  wildfire.wetAt = (x, y, z) => water.isWet(x, y, z);
+  wildfire.onDoused = (x, y, z) => water.steam(x, y, z, 0.8);
+  let wadeT = 0;
+  let wasWading = false;
   const worldCutter = new WorldCutter(physics, props, destruction, chunks, forest.trees, forest.rocks, player.collider);
   area.cutter = (centre, radius, rotation) => worldCutter.cut(centre, radius, rotation);
   // Kuttemagi: tegn en strek, og alt den går over kuttes i to langs streken
@@ -528,7 +574,11 @@ async function main(): Promise<void> {
     }
     pushBodies(physics, point, METEOR_EXPLOSION);
     destruction.blast(point, METEOR_EXPLOSION);
-    wildfire.igniteAt(point, 4.5);
+    // I dammen: en svær vannsøyle og damp i stedet for brann
+    if (water.depthAt(point.x, point.z) > 0.1) {
+      water.splash(point.x, point.z, 1);
+      water.steam(point.x, water.pool.level, point.z, 2);
+    } else wildfire.igniteAt(point, 4.5);
     const c = player.feet;
     const dist = Math.hypot(point.x - c.x, point.y - (c.y + 0.9), point.z - c.z);
     rig.shake(shakeAt(dist));
@@ -655,6 +705,10 @@ async function main(): Promise<void> {
       const s = awake ? (input.held('right') ? 1 : 0) - (input.held('left') ? 1 : 0) : 0;
       const wish = new THREE.Vector3().addScaledVector(fwd, f).addScaledVector(right, s);
       if (wish.lengthSq() > 1) wish.normalize();
+      // I vannet går du tregere jo dypere det er
+      const depth = Math.min(water.depthAt(player.feet.x, player.feet.z), water.pool.level - player.feet.y);
+      const wading = depth > 0.05;
+      if (wading) wish.multiplyScalar(wadeFactor(depth));
 
       // Været: glatt på våt bakke, og vinden skyver deg (ikke under tak)
       const roof = (weather.wet > 0.02 || weather.strength >= WIND.calm) && sheltered(player.feet.x, player.feet.y + 1.9, player.feet.z);
@@ -675,6 +729,15 @@ async function main(): Promise<void> {
         },
         dt,
       );
+      // Plask når du hopper uti, og små ringer når du vasser
+      if (wading && !wasWading && player.velocity.y < -2) water.splash(player.feet.x, player.feet.z, Math.min(1, 0.3 + -player.velocity.y * 0.06));
+      wasWading = wading;
+      wadeT -= dt;
+      if (wading && player.speed > 0.6 && wadeT <= 0) {
+        water.ripple(player.feet.x, player.feet.z, 0.6 + player.speed * 0.12);
+        water.splash(player.feet.x, player.feet.z, 0.12, false);
+        wadeT = 0.32;
+      }
       if (!wasGrounded && player.grounded) {
         rig.land(player.lastLandingSpeed);
         wizard.land(player.lastLandingSpeed);
@@ -701,6 +764,7 @@ async function main(): Promise<void> {
       if (faintT < 0) blackHole.fixedUpdate(dt, player);
       else blackHole.fixedUpdate(dt, { feet: player.feet, drift: new THREE.Vector3() });
       fireball.fixedUpdate(dt);
+      water.fixedUpdate(dt);
       shield.fixedUpdate(dt, player.feet);
       area.fixedUpdate(dt);
       buildings.fixedUpdate(dt);
@@ -827,6 +891,13 @@ async function main(): Promise<void> {
       // Lyn bare mens du spiller (ikke i menyen eller pausen)
       if (playing) lightning.update(frameDt, wp.storm, player.feet, strikeCandidates, (x, z) => forest.terrain.heightAt(x, z));
       weatherFx.update(frameDt, weather, gfx.camera, feet, playing, rainShelter, lightning.flash);
+      // Regndråper lager små ringer på dammen
+      if (Math.random() < frameDt * wp.rain * 14) {
+        const a = Math.random() * Math.PI * 2;
+        const r = Math.sqrt(Math.random()) * WORLD.pond.radius * 0.85;
+        water.ripple(WORLD.pond.x + Math.cos(a) * r, WORLD.pond.z + Math.sin(a) * r, 0.35 + Math.random() * 0.3);
+      }
+      water.update(frameDt);
       forest.grass.uniforms.uWind.value = 0.7 + weather.strength * 1.5 + ambience.gust * 0.25;
       forest.grass.uniforms.uLean.value.set(weather.wind.x, weather.wind.z).multiplyScalar(0.12);
       audio.updateListener(gfx.camera);
@@ -855,7 +926,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {
