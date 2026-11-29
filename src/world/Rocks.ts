@@ -70,12 +70,15 @@ export class Rocks {
     this.group.name = 'rocks';
   }
 
+  /** Colliderne til steinene, så vi kan vite når spilleren står på stein. */
+  readonly colliderHandles = new Set<number>();
+
   createColliders(world: RAPIER.World, R: typeof RAPIER): void {
     for (const b of this.bodies) {
       const desc = R.ColliderDesc.convexHull(b.points);
       if (!desc) continue;
       desc.setTranslation(b.x, b.y, b.z).setRotation(b.rot);
-      world.createCollider(desc);
+      this.colliderHandles.add(world.createCollider(desc).handle);
     }
   }
 }
