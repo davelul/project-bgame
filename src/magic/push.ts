@@ -1,0 +1,29 @@
+import type RAPIER from '@dimforge/rapier3d-compat';
+import * as THREE from 'three';
+import type { PhysicsWorld } from '../physics/PhysicsWorld';
+import { blastImpulse, type Explosion } from './blast';
+
+const toward = new THREE.Vector3();
+
+/**
+ * Dytter alle løse ting innenfor smellets radius bort fra `point`.
+ * Rapier tillater ikke å endre legemer mens en spørring pågår, så alt
+ * samles først og dyttes etterpå.
+ */
+export function pushBodies(physics: PhysicsWorld, point: THREE.Vector3, e: Explosion): void {
+  const R = physics.rapier;
+  const bodies = new Map<number, RAPIER.RigidBody>();
+  physics.world.intersectionsWithShape(point, { x: 0, y: 0, z: 0, w: 1 }, new R.Ball(e.radius), (c) => {
+    const body = c.parent();
+    if (body && body.isDynamic()) bodies.set(body.handle, body);
+    return true;
+  });
+  for (const body of bodies.values()) {
+    const com = body.translation();
+    const imp = blastImpulse(point, com, body.mass(), e);
+    if (!imp) continue;
+    // Treffer litt under midten på siden mot smellet, så ting velter og spinner
+    toward.set(point.x - com.x, 0, point.z - com.z).normalize().multiplyScalar(0.15);
+    body.applyImpulseAtPoint(imp, { x: com.x + toward.x, y: com.y - 0.12, z: com.z + toward.z }, true);
+  }
+}

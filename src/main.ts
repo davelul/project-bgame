@@ -22,6 +22,13 @@ import { Particles } from './fx/Particles';
 import { ForceBlast } from './magic/ForceBlast';
 import { BreakSounds } from './audio/BreakSounds';
 import { HealthSounds } from './audio/HealthSounds';
+import { FireSounds } from './audio/FireSounds';
+import { Fireball } from './magic/Fireball';
+import { FIRE_EXPLOSION, FORCE_EXPLOSION, type Explosion } from './magic/blast';
+import { RadialPicker } from './magic/radial';
+import { SpellBook, SPELLS } from './magic/spells';
+import { SpellWheel } from './ui/SpellWheel';
+import { SPELL_ACTIONS } from './core/keybinds';
 import { fallDamage, Health, selfBlastDamage } from './player/health';
 import { Hud } from './ui/Hud';
 import { Ragdoll } from './player/wizard/Ragdoll';
@@ -51,7 +58,7 @@ async function main(): Promise<void> {
   const props = new Props(physics, forest.terrain);
   gfx.scene.add(props.group);
   const sparks = new Particles(1500, true);
-  const dust = new Particles(800, false);
+  const dust = new Particles(1400, false);
   gfx.scene.add(sparks.points, dust.points);
   const rig = new CameraRig(gfx.camera, physics.world, R);
   const spawnYaw = Math.atan2(-(9 - spawn.x), -(-7 - spawn.z)) + 0.35; // se mot dammen
@@ -152,6 +159,7 @@ async function main(): Promise<void> {
     menus.showPause(to === 'paused');
     fps.setVisible(settings.showFps && to !== 'menu');
     hud.setVisible(to !== 'menu');
+    wheel.setVisible(to !== 'menu');
     input.clickToLock = to === 'playing';
     input.releaseAll();
     if (to !== 'playing') input.unlock();
@@ -177,22 +185,22 @@ async function main(): Promise<void> {
   const tmpCentre = new THREE.Vector3();
   // Først flyr/faller kroppen slapt, så blir skjermen mørk og du våkner ved start
   const FAINT = { fadeOut: 3.2, dark: 4.0, respawn: 4.2, text: [3.5, 4.9], fadeIn: 4.9, done: 5.7 } as const;
-  function hurt(amount: number, from?: THREE.Vector3): void {
+  function hurt(amount: number, from?: THREE.Vector3, e: Explosion = FORCE_EXPLOSION): void {
     const lost = health.damage(amount);
     if (lost <= 0) return;
     hud.hurt(lost);
     healthSounds.hurt(lost);
     rig.land(6 + lost * 0.3); // kameraet får et lite støt
-    if (health.dead) faint(from);
+    if (health.dead) faint(from, e);
   }
-  function faint(from?: THREE.Vector3): void {
+  function faint(from?: THREE.Vector3, e: Explosion = FORCE_EXPLOSION): void {
     faintT = 0;
     healthSounds.faint();
     ragdoll = new Ragdoll(physics.world, R, wizard.group, wizard.model.joints, player.velocity);
     wizard.limp = true;
     rig.forceThird = true;
     // Ble du truffet av noe som smalt? Da flyr du av gårde.
-    if (from) ragdoll.knock(from, 1.8);
+    if (from) ragdoll.knock(from, 1.8, e);
   }
   function wakeUp(): void {
     ragdoll?.dispose();
@@ -247,8 +255,22 @@ async function main(): Promise<void> {
   const aimDir = new THREE.Vector3();
   const aimTo = new THREE.Vector3();
   const tip = new THREE.Vector3();
-  function castForceBlast(): void {
-    if (!blast.cooldown.ready) return;
+  // --- Trylleformler: velges med hjulet (hold høyre mus) eller 1–7 --------
+  const spells = new SpellBook();
+  const picker = new RadialPicker(SPELLS.length);
+  const wheel = new SpellWheel();
+  let wheelHover: number | null = null;
+  const fireball = new Fireball(physics, sparks, dust, new FireSounds(audio), player.collider);
+  gfx.scene.add(fireball.group);
+
+  function selectSpell(i: number): void {
+    if (i === spells.selected) return;
+    if (spells.select(i)) ui.play('select');
+  }
+
+  /** Kaster den valgte trylleformelen mot siktet. */
+  function castSpell(): void {
+    if (!spells.ready()) return;
     // Sikte: rett frem fra midten av skjermen (der siktet er)
     gfx.camera.getWorldPosition(aimFrom);
     gfx.camera.getWorldDirection(aimDir);
@@ -259,12 +281,26 @@ async function main(): Promise<void> {
     const firstPerson = rig.bodyVisibility < 0.35;
     if (firstPerson) viewmodel.tipWorld(tip);
     else wizard.tipWorld(tip);
-    if (blast.fire(tip, aimTo)) {
+    let cast = false;
+    switch (spells.current.id) {
+      case 'force':
+        cast = blast.fire(tip, aimTo);
+        break;
+      case 'fire':
+        fireball.fire(tip, aimTo);
+        cast = true;
+        break;
+      default:
+        break;
+    }
+    if (cast) {
+      spells.trigger();
       wizard.turnTo(rig.yaw);
       wizard.cast();
       viewmodel.cast();
     }
   }
+  const castForceBlast = castSpell;
 
   // Knusing: kraftstøtet og harde støt gir skade, ting går i biter
   const destruction = new Destruction(physics, props, dust, new BreakSounds(audio), magicSounds);
@@ -274,6 +310,11 @@ async function main(): Promise<void> {
     // For nærme ditt eget smell? Det gjør litt vondt.
     const c = player.feet;
     hurt(selfBlastDamage(Math.hypot(point.x - c.x, point.y - (c.y + 0.9), point.z - c.z)), point);
+  };
+  fireball.onImpact = (point) => {
+    destruction.blast(point, FIRE_EXPLOSION);
+    const c = player.feet;
+    hurt(selfBlastDamage(Math.hypot(point.x - c.x, point.y - (c.y + 0.9), point.z - c.z), FIRE_EXPLOSION), point, FIRE_EXPLOSION);
   };
   physics.onContactForce = (h1, h2, force) => destruction.contact(h1, h2, force);
 
@@ -346,10 +387,15 @@ async function main(): Promise<void> {
         hurt(fallDamage(player.lastLandingSpeed));
       }
       if (player.justJumped) steps.jump(surfaceUnderPlayer());
-      if (awake && input.pressed('attack')) castForceBlast();
+      if (awake && !wheel.open && input.pressed('attack')) castSpell();
+      SPELL_ACTIONS.forEach((a, i) => {
+        if (awake && input.pressed(a)) selectSpell(i);
+      });
       input.endFrame();
 
       blast.fixedUpdate(dt);
+      fireball.fixedUpdate(dt);
+      spells.update(dt);
       destruction.fixedUpdate(dt);
       updateHealth(dt);
       physics.step(dt);
@@ -369,7 +415,24 @@ async function main(): Promise<void> {
       physics.sync(alpha);
       const playing = state.state === 'playing';
       const m = input.consumeMouse();
-      if (playing) {
+      // Hjulet: hold høyre mus og dra mot en trylleformel, slipp for å velge
+      const wantWheel = playing && faintT < 0 && input.pointerLocked && input.held('spellMenu');
+      if (wantWheel && !wheel.open) {
+        wheel.show(true);
+        picker.reset();
+        wheelHover = null;
+      }
+      if (wheel.open) {
+        picker.move(m.dx, m.dy);
+        const h = picker.hovered;
+        if (h !== wheelHover && h !== null) ui.play('hover');
+        wheelHover = h;
+        wheel.updateWheel(picker.x, picker.y, h, spells.selected);
+        if (!wantWheel) {
+          wheel.show(false);
+          if (h !== null) selectSpell(h);
+        }
+      } else if (playing) {
         rig.look(m.dx, m.dy);
         if (m.wheel) rig.zoom(m.wheel);
       }
@@ -396,6 +459,8 @@ async function main(): Promise<void> {
       viewmodel.update(frameDt, player.speed, player.grounded, m.dx, m.dy, visibility < 0.35);
       forest.update(time);
       blast.update(frameDt, alpha);
+      fireball.update(frameDt, alpha);
+      wheel.updateBadge(spells);
       const h = gfx.renderer.domElement.height;
       sparks.setViewportHeight(h, gfx.camera.fov);
       dust.setViewportHeight(h, gfx.camera.fov);
@@ -414,7 +479,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, sparks, destruction, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, steps, surfaceUnderPlayer, props, blast, castForceBlast, sparks, dust, destruction, fireball, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {

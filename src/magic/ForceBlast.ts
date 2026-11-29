@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import type { MagicSounds } from '../audio/MagicSounds';
 import type { Particles } from '../fx/Particles';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
-import { BLAST, blastImpulse, Cooldown } from './blast';
+import { BLAST, Cooldown, FORCE_EXPLOSION } from './blast';
+import { pushBodies } from './push';
 
 /**
  * Kraftstøtet: en glødende kule som flyr fra staven dit siktet peker og
@@ -115,25 +116,7 @@ export class ForceBlast {
   }
 
   private explode(point: THREE.Vector3, normal: THREE.Vector3): void {
-    const R = this.R;
-    const world = this.physics.world;
-    // Finn først alt innenfor rekkevidde. Rapier tillater ikke å endre
-    // legemer mens spørringen pågår, så dyttet gis etterpå.
-    const bodies = new Map<number, RAPIER.RigidBody>();
-    world.intersectionsWithShape(point, { x: 0, y: 0, z: 0, w: 1 }, new R.Ball(BLAST.radius), (c) => {
-      const body = c.parent();
-      if (body && body.isDynamic()) bodies.set(body.handle, body);
-      return true;
-    });
-    for (const body of bodies.values()) {
-      const com = body.translation();
-      const imp = blastImpulse(point, com, body.mass());
-      if (imp) {
-        // Treffer litt under midten på siden mot smellet, så ting velter og spinner
-        const toward = new THREE.Vector3(point.x - com.x, 0, point.z - com.z).normalize().multiplyScalar(0.15);
-        body.applyImpulseAtPoint(imp, { x: com.x + toward.x, y: com.y - 0.12, z: com.z + toward.z }, true);
-      }
-    }
+    pushBodies(this.physics, point, FORCE_EXPLOSION);
 
     this.sounds.impact(point.x, point.y, point.z);
     this.onImpact?.(point);
