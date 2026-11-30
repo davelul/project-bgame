@@ -22,7 +22,7 @@ export class Renderer {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -85,10 +85,13 @@ export class Renderer {
     this.renderer.setPixelRatio(pixelRatioFor(q, window.devicePixelRatio || 1));
     this.post.setLevel({ post: q.post, rays: q.sunRays, samples: q.msaa });
     const sm = this.renderer.shadowMap;
-    const type = q.softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-    const changed = sm.enabled !== q.shadows || sm.type !== type;
+    // Three har bare én myk skyggetype nå, så mykheten styres med radien. Materialene
+    // bygges bare på nytt når skyggene faktisk slås av eller på, ikke ved hvert værbytte.
+    const changed = sm.enabled !== q.shadows;
     sm.enabled = q.shadows;
-    sm.type = type;
+    sm.type = THREE.PCFShadowMap;
+    this.sun.shadow.radius = q.softShadows ? 1.6 : 1;
+    this.forceShadow = true;
     this.sun.castShadow = q.shadows;
     if (this.sun.shadow.mapSize.x !== q.shadowMapSize) {
       this.sun.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
@@ -106,12 +109,15 @@ export class Renderer {
   }
 
   private frame = 0;
+  /** Tegn skyggekartet i neste bilde uansett (etter bytte av innstillinger). */
+  private forceShadow = true;
 
   render(): void {
     // Skyggekartet tegnes annethvert bilde. Ved 240 bilder i sekundet er det fortsatt
     // 120 oppdateringer i sekundet, og det sparer en hel gjennomtegning av skogen.
     this.renderer.shadowMap.autoUpdate = false;
-    this.renderer.shadowMap.needsUpdate = this.frame++ % 2 === 0;
+    this.renderer.shadowMap.needsUpdate = this.frame++ % 2 === 0 || this.forceShadow;
+    this.forceShadow = false;
     this.post.render(this.scene, this.camera, this.sunDirection);
   }
 }
