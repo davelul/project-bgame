@@ -2,8 +2,9 @@
  * Regnestykkene bak kraftskjoldet, uten grafikk og fysikkmotor, så de kan testes.
  */
 import type { Vec3 } from './blast';
+import { tune } from '../balance/tune';
 
-export const SHIELD = {
+export const SHIELD = tune('spells', 'SHIELD', {
   /** Radius på boblen (m). */
   radius: 1.75,
   /** Hvor høyt over føttene midten av boblen er (m). */
@@ -26,16 +27,16 @@ export const SHIELD = {
   heavy: 60,
   /** Tid boblen bruker på å vokse frem (s). */
   growTime: 0.32,
-} as const;
+} as const);
 
 /** Liten trykkbølge når skjoldet settes opp: dytter løse ting unna. */
-export const SHIELD_PULSE = {
+export const SHIELD_PULSE = tune('spells', 'SHIELD_PULSE', {
   radius: 3.4,
   strength: 6,
   lift: 0.35,
   /** Pulsen dytter mest, men gjør litt vondt for monstre. */
   damage: 18,
-} as const;
+} as const);
 
 /**
  * Hvor langt en stråle fra `o` i retning `d` (lengde 1) går før den treffer

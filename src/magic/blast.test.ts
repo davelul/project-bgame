@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BLAST, blastImpulse, Cooldown } from './blast';
+import { FORCE_EXPLOSION, blastImpulse, Cooldown } from './blast';
 
 const c = { x: 0, y: 0, z: 0 };
 
@@ -15,7 +15,7 @@ describe('blastImpulse', () => {
     const near = blastImpulse(c, { x: 0.5, y: 0, z: 0 }, 10)!;
     const far = blastImpulse(c, { x: 3, y: 0, z: 0 }, 10)!;
     expect(Math.hypot(near.x, near.y, near.z)).toBeGreaterThan(Math.hypot(far.x, far.y, far.z));
-    expect(blastImpulse(c, { x: BLAST.radius + 0.1, y: 0, z: 0 }, 10)).toBeNull();
+    expect(blastImpulse(c, { x: FORCE_EXPLOSION.radius + 0.1, y: 0, z: 0 }, 10)).toBeNull();
   });
 
   it('tunge ting får like mye fartsendring som lette (impuls skalerer med masse)', () => {

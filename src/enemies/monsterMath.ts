@@ -4,6 +4,7 @@
  * Ren matematikk, så den kan testes.
  */
 import type { Rng } from '../core/random';
+import { tune } from '../balance/tune';
 
 export interface Vec3 {
   x: number;
@@ -90,15 +91,15 @@ export interface SlimeSpec {
   hopEvery: number;
 }
 
-export const SLIME: Record<SlimeSize, SlimeSpec> = {
+export const SLIME: Record<SlimeSize, SlimeSpec> = tune('monsters', 'SLIME', {
   2: { radius: 0.85, hp: 60, bite: 12, hop: 7, hopEvery: 1.1 },
   1: { radius: 0.55, hp: 28, bite: 7, hop: 6.4, hopEvery: 0.8 },
   0: { radius: 0.34, hp: 12, bite: 4, hop: 5.8, hopEvery: 0.55 },
-};
+});
 
-export const SLIME_SENSES: Senses = { notice: 15, giveUp: 26, reach: 0.35 };
+export const SLIME_SENSES: Senses = tune('monsters', 'SLIME_SENSES', { notice: 15, giveUp: 26, reach: 0.35 });
 
-export const MONSTERS = {
+export const MONSTERS = tune('monsters', 'MONSTERS', {
   /** Så mange store slim kan være ute samtidig. */
   maxSlimes: 5,
   /** Monstre dukker opp så langt unna magikeren (m)… */
@@ -130,7 +131,7 @@ export const MONSTERS = {
   maxThreat: 6,
   /** Monstre som ikke jager deg og er så langt unna (m), forsvinner stille. */
   despawnDistance: 85,
-} as const;
+} as const);
 
 /** Hvor farlig hvert monster teller: et troll er like mye som to store slim. */
 export function threatOf(kind: 'slime' | 'troll' | 'spider', size: SlimeSize = 2): number {
@@ -148,7 +149,7 @@ export function roomFor(now: number, add: number): boolean {
  * Skogtrollet: stort, tregt og seigt, og slår hardt med klubba. Det
  * løfter klubba en god stund før det slår, så du rekker å komme deg unna.
  */
-export const TROLL = {
+export const TROLL = tune('monsters', 'TROLL', {
   /** Kroppen er en kapsel: radius og halv høyde på midtstykket (m). Hele trollet er 3 m høyt. */
   radius: 0.75,
   halfHeight: 0.75,
@@ -177,9 +178,9 @@ export const TROLL = {
   pushResist: 0.35,
   /** Tiden den døde steinstatuen står før den smuldrer (s). */
   linger: 4,
-} as const;
+} as const);
 
-export const TROLL_SENSES: Senses = { notice: 18, giveUp: 32, reach: 1.3 };
+export const TROLL_SENSES: Senses = tune('monsters', 'TROLL_SENSES', { notice: 18, giveUp: 32, reach: 1.3 });
 
 /** Treffer slaget? `dist` = avstand fra trollets kant til deg, `facing` = cos til vinkelen mellom blikket og deg. */
 export function slamHits(dist: number, facing: number): boolean {
@@ -241,7 +242,7 @@ export function pickSpawn(rng: Rng, player: Vec3, ok: (x: number, z: number) => 
  * trær, kan sitte på lur oppe i en stamme, og hopper på deg fra flere
  * meters hold. Lite liv, så den dør av et godt treff.
  */
-export const SPIDER = {
+export const SPIDER = tune('monsters', 'SPIDER', {
   /** Kroppen er en kule (m). Med beina er den nesten to meter bred. */
   radius: 0.42,
   hp: 34,
@@ -251,6 +252,7 @@ export const SPIDER = {
   walk: 2.6,
   /** Klatrefart opp en vegg (m/s). */
   climb: 3.4,
+  /** Hvor sterkt tyngdekraften drar i den (1 = vanlig). */
   gravityScale: 1.4,
   /** Hopper på deg fra så langt unna (m)… */
   pounceMin: 2.2,
@@ -266,9 +268,9 @@ export const SPIDER = {
   linger: 1.6,
   /** Høyeste klatring før den gir opp og hopper ned (m over bakken). */
   maxClimb: 6,
-} as const;
+} as const);
 
-export const SPIDER_SENSES: Senses = { notice: 16, giveUp: 30, reach: 0.3 };
+export const SPIDER_SENSES: Senses = tune('monsters', 'SPIDER_SENSES', { notice: 16, giveUp: 30, reach: 0.3 });
 
 /**
  * Farten et hopp må ha for å lande i `to` fra `from`, med tyngdekraft `g`

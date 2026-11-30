@@ -8,9 +8,10 @@
  * Ingen grafikk her: bare tallene, så det kan testes.
  */
 import type { SpellId } from '../magic/spells';
+import { tune } from '../balance/tune';
 
 /** Høyeste nivå for hver type kort. */
-export const MAX_LEVEL = 15;
+export const MAX_LEVEL = tune('cards', 'MAX_LEVEL', 15);
 
 export type UpgradeKind =
   | 'damage'
@@ -37,31 +38,43 @@ export const SPELL_UPGRADES: Record<SpellId, readonly UpgradeKind[]> = {
 };
 
 /** Hvor mange ganger en forbedring kan tas (resten er uten tak opp til nivå 15). */
-export const UPGRADE_CAP: Partial<Record<UpgradeKind, number>> = {
+export const UPGRADE_CAP: Partial<Record<UpgradeKind, number>> = tune('cards', 'UPGRADE_CAP', {
+  /** Flere kuler: høyst så mange ganger. */
   count: 4,
+  /** Kortere ventetid: høyst så mange ganger. */
   cooldown: 8,
+  /** Skjoldet lader fortere: høyst så mange ganger. */
   recharge: 8,
-};
+});
 
 /** Hvor mye hver forbedring gir, per gang den er tatt. */
-export const STEP = {
+export const STEP = tune('cards', 'STEP', {
+  /** Mer skade (andel per gang). */
   damage: 0.25,
+  /** Større område (andel per gang). */
   area: 0.1,
+  /** Kortere ventetid (ganges med dette per gang). */
   cooldown: 0.92,
+  /** Skjoldet varer lenger (andel per gang). */
   duration: 0.2,
+  /** Skjoldet lader opp fortere (ganges med dette per gang). */
   recharge: 0.88,
+  /** Skjoldpulsen blir sterkere (andel per gang). */
   pulse: 0.6,
+  /** Teleport når lenger (andel per gang). */
   range: 0.15,
   /** Skade fra smellet der du lander etter teleport. */
   shock: 30,
+  /** Kuttet og det svarte hullet når lenger (andel per gang). */
   reach: 0.12,
+  /** Det svarte hullet kollapser hardere (andel per gang). */
   collapse: 0.4,
-} as const;
+} as const);
 
 export type StatId = 'vitality' | 'swift' | 'magnet' | 'focus';
 export const STAT_LIST: readonly StatId[] = ['vitality', 'swift', 'magnet', 'focus'];
 
-export const STAT_STEP = {
+export const STAT_STEP = tune('cards', 'STAT_STEP', {
   /** Mer liv (liv-poeng). */
   vitality: 10,
   /** Raskere (andel). */
@@ -70,7 +83,7 @@ export const STAT_STEP = {
   magnet: 0.15,
   /** Kortere ventetid på alt (ganges med). */
   focus: 0.96,
-} as const;
+} as const);
 
 export interface SpellProgress {
   level: number;
@@ -113,9 +126,9 @@ export function openKinds(b: Build, id: SpellId): UpgradeKind[] {
 }
 
 /** Hvor ofte et heldig livskort er blant kortene (når du ikke har fullt liv). */
-export const HEAL_CHANCE = 0.16;
+export const HEAL_CHANCE = tune('cards', 'HEAL_CHANCE', 0.16);
 /** Hvor mye av livet livskortet gir tilbake (andel av maks). */
-export const HEAL_AMOUNT = 0.4;
+export const HEAL_AMOUNT = tune('cards', 'HEAL_AMOUNT', 0.4);
 
 /**
  * Trekker `n` ulike kort. Nye formler, forbedringer og styrker til

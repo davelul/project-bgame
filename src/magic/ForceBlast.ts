@@ -4,6 +4,7 @@ import type { MagicSounds } from '../audio/MagicSounds';
 import type { Particles } from '../fx/Particles';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { BLAST, Cooldown, FORCE_EXPLOSION, type Explosion } from './blast';
+import { SPELLS } from './spells';
 import { pushBodies } from './push';
 import type { Deflector } from './shieldMath';
 
@@ -32,7 +33,7 @@ const DUST_COLOR = new THREE.Color('#b9a58a');
 
 export class ForceBlast {
   readonly group = new THREE.Group();
-  readonly cooldown = new Cooldown(BLAST.cooldown);
+  readonly cooldown = new Cooldown(SPELLS[0]!.cooldown);
   /** Smellet (kan gjøres større og sterkere med oppgraderinger). */
   explosion: Explosion = { ...FORCE_EXPLOSION };
   /** Kalles når kraftstøtet smeller (for f.eks. knusing senere). */

@@ -34,10 +34,21 @@ Alle tastene kan endres under Innstillinger → Taster.
 | Kommando | Hva den gjør |
 | --- | --- |
 | `npm run dev` | Starter utviklingsserver med automatisk oppdatering |
+| `npm run balance` | Åpner Balance Editor: se og endre alle tall for skade, liv, fart, exp osv. (bare for utvikling) |
 | `npm test` | Kjører enhetstester |
 | `npm run build` | Typesjekker og bygger til `dist/` |
 | `npm run preview` | Viser det bygde spillet på http://localhost:4173 |
 | `npm run smoke` | Røyktest i ekte nettleser mot `preview` (krever `npx playwright install chromium` første gang) |
+
+## Balance Editor
+
+`npm run balance` åpner et eget vindu i nettleseren med alle balansetallene,
+sortert i faner, med forklaringen fra koden ved hvert tall. Endrede tall
+lyser oransje og kan settes tilbake med ↺. **Lagre** (Ctrl+S) skriver
+endringene til `src/balance/balance.json`, og spillet (fanen med
+http://localhost:5173) starter på nytt med de nye tallene. Fila inneholder
+bare det som er endret, og brukes også i det publiserte spillet når den er
+committet.
 
 ## Mappestruktur
 

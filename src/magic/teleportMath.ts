@@ -2,8 +2,9 @@
  * Regnestykkene bak teleporteringen, uten grafikk og fysikkmotor, så de kan testes.
  */
 import type { Vec3 } from './blast';
+import { tune } from '../balance/tune';
 
-export const TELEPORT = {
+export const TELEPORT = tune('spells', 'TELEPORT', {
   /** Hvor langt du kan teleportere (m). */
   range: 32,
   /** Nærmere enn dette er ikke verdt det (m). */
@@ -19,10 +20,10 @@ export const TELEPORT = {
   dropDepth: 40,
   /** Hvor mye synsfeltet hopper når du teleporterer (grader). */
   fovKick: 16,
-} as const;
+} as const);
 
 /** Flytting av et merket område gjennom portaler. */
-export const AREA = {
+export const AREA = tune('spells', 'AREA', {
   /** Radius på området: start, minst, størst, og endring per hakk på hjulet (m). */
   radius: 2.5,
   minRadius: 1,
@@ -34,7 +35,7 @@ export const AREA = {
   portalGap: 1.2,
   /** Ekstra høyde der tingene spyttes ut, så de faller ned på bakken (m). */
   lift: 2.2,
-  /** Tidslinje (s): suges inn, portalen lukkes, ny portal åpnes, spyttes ut, lukkes. */
+  /** Tidslinje (s): suges inn, portalen lukkes, ny portal åpnes, spyttes ut og lukkes. */
   suckStart: 0.35,
   suckEnd: 1.5,
   closeSource: 1.8,
@@ -44,7 +45,7 @@ export const AREA = {
   closeTarget: 4.6,
   /** Ventetid etter en flytting (s). */
   cooldown: 3,
-} as const;
+} as const);
 
 /** Ny radius etter `steps` hakk på hjulet (opp = større). */
 export function stepRadius(r: number, steps: number): number {

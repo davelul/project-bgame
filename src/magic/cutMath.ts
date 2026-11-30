@@ -8,8 +8,9 @@
  */
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
+import { tune } from '../balance/tune';
 
-export const CUT = {
+export const CUT = tune('spells', 'CUT', {
   /** Hvor langt kuttet når (m). */
   reach: 35,
   /** Korteste strek som kutter (piksler). */
@@ -18,7 +19,7 @@ export const CUT = {
   cooldown: 0.5,
   /** Hvor fort de to halvdelene skilles (m/s). */
   separate: 0.6,
-} as const;
+} as const);
 
 export interface Wedge {
   /** Lukket, konveks form i verden. */

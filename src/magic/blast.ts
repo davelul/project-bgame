@@ -2,21 +2,14 @@
  * Regnestykkene bak kraftstøtet, uten grafikk og fysikkmotor, så de kan testes.
  */
 import type { DamageElement } from '../fx/damageMath';
+import { tune } from '../balance/tune';
 
-export const BLAST = {
+export const BLAST = tune('spells', 'BLAST', {
   /** Fart på kulen (m/s). */
   speed: 34,
   /** Hvor langt kulen kan fly før den løser seg opp (m). */
   range: 70,
-  /** Radius på trykkbølgen (m). */
-  radius: 3.6,
-  /** Hvor hardt den dytter, i m/s fart gitt til en ting rett ved treffet. */
-  strength: 10,
-  /** Ekstra løft oppover, så ting spretter i stedet for å skli. */
-  lift: 0.8,
-  /** Tid mellom hvert kraftstøt (s). */
-  cooldown: 0.4,
-} as const;
+} as const);
 
 /**
  * Et smell: hvor langt det når, hvor hardt det dytter og hvor mye vondt det
@@ -41,15 +34,15 @@ export interface Explosion {
   element?: DamageElement;
 }
 
-export const FORCE_EXPLOSION: Explosion = {
-  radius: BLAST.radius,
-  strength: BLAST.strength,
-  lift: BLAST.lift,
+export const FORCE_EXPLOSION: Explosion = tune('spells', 'FORCE_EXPLOSION', {
+  radius: 3.6,
+  strength: 10,
+  lift: 0.8,
   damage: 50,
-  damageReach: BLAST.radius * 0.55,
+  damageReach: 1.98,
   selfDamage: 25,
-  selfReach: BLAST.radius * 0.7,
-};
+  selfReach: 2.52,
+});
 
 export interface Vec3 {
   x: number;
@@ -104,12 +97,13 @@ export class Cooldown {
 }
 
 /** Ildkula: tregere enn kraftstøtet, men smeller mye kraftigere. */
-export const FIRE = {
+export const FIRE = tune('spells', 'FIRE', {
+  /** Fart på kula (m/s), og hvor langt den kan fly (m). */
   speed: 26,
   range: 80,
-} as const;
+} as const);
 
-export const FIRE_EXPLOSION: Explosion = {
+export const FIRE_EXPLOSION: Explosion = tune('spells', 'FIRE_EXPLOSION', {
   element: 'fire',
   radius: 5,
   strength: 13,
@@ -118,10 +112,10 @@ export const FIRE_EXPLOSION: Explosion = {
   damageReach: 3.2,
   selfDamage: 45,
   selfReach: 3.8,
-};
+});
 
 /** Meteoren: faller fra himmelen dit du sikter. */
-export const METEOR = {
+export const METEOR = tune('spells', 'METEOR', {
   /** Hvor langt unna du kan kalle den ned (m). */
   range: 90,
   /** Hvor lenge den faller (s). */
@@ -136,9 +130,9 @@ export const METEOR = {
   bite: 3,
   /** Ventetid mellom hver meteor (s). */
   cooldown: 6,
-} as const;
+} as const);
 
-export const METEOR_EXPLOSION: Explosion = {
+export const METEOR_EXPLOSION: Explosion = tune('spells', 'METEOR_EXPLOSION', {
   element: 'fire',
   radius: 11,
   strength: 22,
@@ -147,7 +141,7 @@ export const METEOR_EXPLOSION: Explosion = {
   damageReach: 7,
   selfDamage: 80,
   selfReach: 9,
-};
+});
 
 /**
  * Hvor meteoren er når `t` (0..1) av fallet er gått: fra `start` mot

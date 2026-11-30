@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BLAST } from '../../magic/blast';
+import { FORCE_EXPLOSION } from '../../magic/blast';
 import { BLAST_DAMAGE, blastDamage, impactDamage, MAX_HP } from './damage';
 
 describe('skade', () => {
@@ -19,7 +19,7 @@ describe('skade', () => {
 
   it('svakere lenger unna, null utenfor', () => {
     expect(blastDamage(1, 0.4)).toBeGreaterThan(blastDamage(2.5, 0.4));
-    expect(blastDamage(BLAST.radius + 0.5, 0.4)).toBe(0);
+    expect(blastDamage(FORCE_EXPLOSION.radius + 0.5, 0.4)).toBe(0);
   });
 
   it('ingen skade av å ligge stille eller bli dyttet', () => {

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "balance": "vite --open /balance.html",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
@@ -18,6 +19,7 @@
     "three-mesh-bvh": "^0.10.0"
   },
   "devDependencies": {
+    "@types/node": "^22.20.7",
     "@types/three": "^0.187.0",
     "playwright": "^1.63.0",
     "typescript": "~5.9.0",
