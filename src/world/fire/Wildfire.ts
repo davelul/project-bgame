@@ -39,7 +39,8 @@ export const WILDFIRE = {
 
 const CHAR = new THREE.Color('#4a3f36');
 /** Fargefaktor for svidde trær: mørkt og askegrått, men ikke helt svart. */
-const TREE_CHAR = new THREE.Color('#6e6158');
+/** Hvor svart en utbrent stamme blir (0–1). */
+const TREE_CHAR = 0.85;
 const EMBER_GRASS = new THREE.Color('#d0561c');
 const CHAR_GROUND = new THREE.Color('#54473b');
 const FLAMES = ['#fff3b0', '#ffd25a', '#ff9a2e', '#ff6a1a', '#e8401c'].map((c) => new THREE.Color(c));
@@ -53,7 +54,14 @@ interface BurningTree {
   mesh: THREE.Mesh;
   state: TreeState;
   timer: number;
-  material: THREE.MeshStandardMaterial | null;
+  material: THREE.MeshLambertMaterial | null;
+  /** Nummeret til treet i skogen. */
+  index: number;
+}
+
+/** Hvor sotete stammen er (0 = frisk, 1 = svart). */
+function setChar(m: THREE.Material, k: number): void {
+  (m.userData.paint as { uPaintChar: { value: number } }).uPaintChar.value = k;
 }
 
 interface InstanceRef {
@@ -147,7 +155,7 @@ export class Wildfire {
     this.sharedTreeMat = (forest.trees.group.children[0] as THREE.Mesh).material as THREE.Material;
     forest.trees.trees.forEach((info, i) => {
       const mesh = forest.trees.group.children[i] as THREE.Mesh;
-      this.trees.push({ info, mesh, state: 'fresh', timer: 0, material: null });
+      this.trees.push({ info, mesh, state: 'fresh', timer: 0, material: null, index: i });
     });
 
     for (let i = 0; i < 3; i++) {
@@ -200,7 +208,7 @@ export class Wildfire {
     if (t.state !== 'fresh' || t.info.height < 0.5) return;
     t.state = 'burning';
     t.timer = 0;
-    const m = (this.sharedTreeMat as THREE.MeshStandardMaterial).clone();
+    const m = this.forest.trees.woodMaterial();
     m.emissive = new THREE.Color('#ff5a14');
     m.emissiveIntensity = 0;
     t.material = m;
@@ -235,8 +243,10 @@ export class Wildfire {
       } else if (t.state === 'burning') {
         const k = Math.min(1, t.timer / WILDFIRE.treeBurn);
         // Svartner etter hvert, gløder mest midt i brannen
-        t.material!.color.setRGB(1, 1, 1).lerp(TREE_CHAR, Math.min(1, k * 1.8));
+        setChar(t.material!, Math.min(1, k * 1.8) * TREE_CHAR);
         t.material!.emissiveIntensity = Math.sin(Math.PI * k) * 0.25;
+        // Løvet brenner opp i løpet av første halvdel av brannen
+        this.forest.trees.leaves.setBurn(t.index, Math.min(1, k * 2));
         // Sprer seg til trær i nærheten og bakken rundt
         if (k < 0.85) {
           for (const o of this.trees) {
@@ -256,7 +266,9 @@ export class Wildfire {
       } else if (t.timer > WILDFIRE.treeCharred) {
         // Skogen kommer seg igjen
         const k = Math.min(1, (t.timer - WILDFIRE.treeCharred) / WILDFIRE.treeRecover);
-        t.material!.color.copy(TREE_CHAR).lerp(new THREE.Color(1, 1, 1), k);
+        setChar(t.material!, (1 - k) * TREE_CHAR);
+        // Løvet gror ut igjen mens stammen kommer seg
+        this.forest.trees.leaves.setBurn(t.index, 1 - k);
         if (k >= 1) {
           t.mesh.material = this.sharedTreeMat;
           t.material!.dispose();
@@ -559,6 +571,7 @@ export class Wildfire {
       }
       t.state = 'fresh';
       t.timer = 0;
+      this.forest.trees.leaves.setBurn(t.index, 0);
     }
     this.burningProps.clear();
   }

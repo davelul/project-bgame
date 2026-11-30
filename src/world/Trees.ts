@@ -1,19 +1,27 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { createRng, pick, range } from '../core/random';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { createRng, range } from '../core/random';
 import { isInBuilding, isOpenGround, WORLD } from './layout';
 import type { Terrain } from './Terrain';
 import { isInPond } from './terrainHeight';
 import { SectorBatch } from './SectorBatch';
+import { paintedMaterial, type PaintPalette } from './painted/paint';
+import { BARK_PALETTE, BARK_VERTEX, buildPaintedTree, GREEN_PALETTES, MAGIC_PALETTES, PINE_PALETTE, type CrownStyle, type PaintedTreeGeometry } from './painted/PaintedTree';
+import { TreeLeaves } from './painted/TreeLeaves';
 
 /**
- * Høye, magiske lavpoly-trær. Hvert tre er én sammenslått geometri med
- * fargede hjørner, så det tegnes med ett kall. Stammen får en fysikk-kollider.
+ * Skogens trær, malt: stammer og greiner er runde rør med bark og mose, og
+ * kronene er klaser av løvdotter (se painted/PaintedTree og TreeLeaves).
+ * Stammen og greinene er treets «kropp»: den har fysikk-kollider og er det
+ * som kan kuttes og brenne. Løvet følger med: det faller av greiner som
+ * kuttes bort, og brenner opp når treet brenner.
  */
-const LEAF_GREENS = ['#3f9a4a', '#52b356', '#2f8a5a', '#6cc46a', '#3aa37a'];
-const LEAF_MAGIC = ['#ff8fc7', '#b894ff', '#ffd36e', '#7fe0e0'];
-const BARK = ['#7a5236', '#8b6040', '#6b4a32'];
+const LEAF_PALETTES: PaintPalette[] = [...GREEN_PALETTES, PINE_PALETTE, ...MAGIC_PALETTES];
+const PINE_INDEX = GREEN_PALETTES.length;
+const MAGIC_INDEX = PINE_INDEX + 1;
+/** Hvor enkel formen er i spillet (1 = som i forhåndsvisningen). */
+const DETAIL = 0.5;
 
 export interface TreeInfo {
   x: number;
@@ -22,88 +30,24 @@ export interface TreeInfo {
   trunkRadius: number;
 }
 
-function colorize(geo: THREE.BufferGeometry, color: THREE.Color, rng: () => number): THREE.BufferGeometry {
-  const g = geo.index ? geo.toNonIndexed() : geo;
-  const count = g.getAttribute('position').count;
-  const colors = new Float32Array(count * 3);
-  for (let i = 0; i < count; i += 3) {
-    const j = 0.88 + rng() * 0.2;
-    for (let k = 0; k < 3; k++) {
-      colors[(i + k) * 3] = color.r * j;
-      colors[(i + k) * 3 + 1] = color.g * j;
-      colors[(i + k) * 3 + 2] = color.b * j;
-    }
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  g.deleteAttribute('uv');
-  return g;
+interface Built {
+  geo: PaintedTreeGeometry;
+  height: number;
+  trunkRadius: number;
+  palette: number;
 }
 
-/** Forskyver hjørnene litt så formene ser organiske ut. */
-function wobble(geo: THREE.BufferGeometry, amount: number, rng: () => number): THREE.BufferGeometry {
-  const pos = geo.getAttribute('position');
-  const seen = new Map<string, THREE.Vector3>();
-  for (let i = 0; i < pos.count; i++) {
-    const key = `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
-    let off = seen.get(key);
-    if (!off) {
-      off = new THREE.Vector3(range(rng, -1, 1), range(rng, -1, 1), range(rng, -1, 1)).multiplyScalar(amount);
-      seen.set(key, off);
-    }
-    pos.setXYZ(i, pos.getX(i) + off.x, pos.getY(i) + off.y, pos.getZ(i) + off.z);
-  }
-  return geo;
-}
-
-function buildTree(rng: () => number, height: number, trunkRadius: number, magic: boolean): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const bark = new THREE.Color(pick(rng, BARK));
-  const trunkH = height * range(rng, 0.55, 0.7);
-
-  const trunk = new THREE.CylinderGeometry(trunkRadius * 0.6, trunkRadius, trunkH, 7, 3);
-  trunk.translate(0, trunkH / 2, 0);
-  wobble(trunk, trunkRadius * 0.12, rng);
-  parts.push(colorize(trunk, bark, rng));
-
-  // Røtter
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + rng();
-    const root = new THREE.ConeGeometry(trunkRadius * 0.45, trunkRadius * 2.2, 4);
-    root.rotateZ(Math.PI / 2 + 0.5);
-    root.rotateY(-a);
-    root.translate(Math.cos(a) * trunkRadius * 0.9, trunkRadius * 0.3, Math.sin(a) * trunkRadius * 0.9);
-    parts.push(colorize(root, bark, rng));
-  }
-
-  const leaf = new THREE.Color(magic ? pick(rng, LEAF_MAGIC) : pick(rng, LEAF_GREENS));
+function buildTree(rng: () => number, height: number, magic: boolean): Built {
   const pine = !magic && rng() < 0.35;
-  if (pine) {
-    const layers = 4;
-    for (let i = 0; i < layers; i++) {
-      const t = i / layers;
-      const r = height * 0.28 * (1 - t * 0.6);
-      const cone = new THREE.ConeGeometry(r, height * 0.3, 7);
-      cone.translate(0, trunkH * 0.55 + i * height * 0.14 + height * 0.15, 0);
-      wobble(cone, r * 0.06, rng);
-      parts.push(colorize(cone, leaf.clone().offsetHSL(0, 0, -0.04 + t * 0.06), rng));
-    }
-  } else {
-    const blobs = 4 + Math.floor(rng() * 3);
-    const canopyR = height * range(rng, 0.2, 0.26);
-    for (let i = 0; i < blobs; i++) {
-      const r = canopyR * range(rng, 0.65, 1.05);
-      const blob = new THREE.IcosahedronGeometry(r, 0);
-      const a = rng() * Math.PI * 2;
-      const d = i === 0 ? 0 : canopyR * range(rng, 0.4, 0.8);
-      blob.scale(1, range(rng, 0.8, 1.05), 1);
-      blob.translate(Math.cos(a) * d, trunkH + range(rng, -0.2, 0.8) * canopyR + (i === 0 ? canopyR * 0.6 : 0), Math.sin(a) * d);
-      wobble(blob, r * 0.08, rng);
-      parts.push(colorize(blob, leaf.clone().offsetHSL(range(rng, -0.02, 0.02), 0, range(rng, -0.05, 0.05)), rng));
-    }
-  }
-  const merged = mergeGeometries(parts)!;
-  merged.computeVertexNormals();
-  return merged;
+  const style: CrownStyle = pine ? 'pine' : rng() < 0.5 ? 'airy' : 'dense';
+  const trunkRadius = height * (pine ? range(rng, 0.03, 0.038) : range(rng, 0.038, 0.05));
+  const palette = magic ? MAGIC_INDEX + Math.floor(rng() * MAGIC_PALETTES.length) : pine ? PINE_INDEX : Math.floor(rng() * GREEN_PALETTES.length);
+  const geo = buildPaintedTree({ height, trunkRadius, style, seed: Math.floor(rng() * 1e9), detail: DETAIL });
+  // Bare stammen og dottene brukes her (løvet tegnes samlet for hele skogen)
+  geo.leaves.dispose();
+  geo.trunk.deleteAttribute('uv');
+  geo.trunk.computeBoundingBox();
+  return { geo, height, trunkRadius, palette };
 }
 
 export class Trees {
@@ -112,20 +56,31 @@ export class Trees {
   /** Urørte trær tegnes samlet, rute for rute (se SectorBatch). */
   readonly batch: SectorBatch;
 
+  /** Løvet til alle trærne. */
+  readonly leaves: TreeLeaves;
+  /** Materialet til stammer og greiner. */
+  readonly material: THREE.MeshLambertMaterial;
+  /** Kalles når løvklaser faller av et kuttet tre (midten av hver klase, i verden). */
+  onLeavesLost?: (centres: THREE.Vector3[], tree: number) => void;
+
+  /** Nytt materiale til en stamme som brenner (se Wildfire): kan sotes og gløde for seg selv. */
+  woodMaterial(): THREE.MeshLambertMaterial {
+    return paintedMaterial(
+      { palette: BARK_PALETTE, wrap: 0.45, shade: 0.5, soft: 0.08, strokes: 0.7, strokes3d: true, cutRef: BARK_VERTEX, moss: { color: '#6f9c38', amount: 1 } },
+      { vertexColors: true },
+    );
+  }
+
   constructor(terrain: Terrain) {
     const rng = createRng(WORLD.seed + 1);
-    const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 });
+    const material = (this.material = this.woodMaterial());
 
     // Trær langt ute i skogen deler form: noen få varianter, skalert og snudd.
     // Det sparer minne og tid når spillet starter. Et kuttet tre får sin egen form.
-    const variants: { geo: THREE.BufferGeometry; height: number; trunkRadius: number }[] = [];
-    for (let i = 0; i < 18; i++) {
-      const height = range(rng, 12, 17);
-      const trunkRadius = height * range(rng, 0.045, 0.06);
-      const geo = buildTree(rng, height, trunkRadius, i % 9 === 8);
-      variants.push({ geo, height, trunkRadius });
-    }
+    const variants: Built[] = [];
+    for (let i = 0; i < 18; i++) variants.push(buildTree(rng, range(rng, 12, 17), i % 9 === 8));
 
+    const builts: { built: Built; scale: number }[] = [];
     const place = (count: number, minR: number, maxR: number, big: boolean, shared = false) => {
       let tries = 0;
       let placed = 0;
@@ -139,29 +94,25 @@ export class Trees {
         const minDist = big ? 6 : shared ? 5.2 : 4.5;
         if (this.trees.some((t) => Math.hypot(t.x - x, t.z - z) < minDist)) continue;
 
-        let height: number;
-        let trunkRadius: number;
-        let mesh: THREE.Mesh;
+        let built: Built;
+        let k = 1;
         if (shared) {
-          const v = variants[Math.floor(rng() * variants.length)]!;
-          const k = range(rng, 0.85, 1.25);
-          height = v.height * k;
-          trunkRadius = v.trunkRadius * k;
-          mesh = new THREE.Mesh(v.geo, material);
-          mesh.scale.setScalar(k);
-          mesh.userData.shared = true;
+          built = variants[Math.floor(rng() * variants.length)]!;
+          k = range(rng, 0.85, 1.25);
         } else {
-          height = big ? range(rng, 14, 22) : range(rng, 11, 18);
-          trunkRadius = height * range(rng, 0.045, 0.06);
-          const magic = rng() < (big ? 0.22 : 0.12);
-          mesh = new THREE.Mesh(buildTree(rng, height, trunkRadius, magic), material);
+          const height = big ? range(rng, 14, 22) : range(rng, 11, 18);
+          built = buildTree(rng, height, rng() < (big ? 0.22 : 0.12));
         }
+        const mesh = new THREE.Mesh(built.geo.trunk, material);
+        mesh.scale.setScalar(k);
+        mesh.userData.shared = shared;
         mesh.position.set(x, terrain.heightAt(x, z) - 0.2, z);
         mesh.rotation.y = rng() * Math.PI * 2;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         this.group.add(mesh);
-        this.trees.push({ x, z, height, trunkRadius });
+        this.trees.push({ x, z, height: built.height * k, trunkRadius: built.trunkRadius * k });
+        builts.push({ built, scale: k });
         placed++;
       }
     };
@@ -172,6 +123,14 @@ export class Trees {
     this.group.name = 'trees';
     // Et tre som er kuttet eller borte tegnes for seg selv
     this.batch = new SectorBatch(this.group.children as THREE.Mesh[], material, 32, (i) => this.trees[i]!.height > 0 && !this.parts[i]);
+
+    this.leaves = new TreeLeaves(LEAF_PALETTES, this.trees.length);
+    builts.forEach(({ built, scale }, i) => {
+      const mesh = this.group.children[i]!;
+      mesh.updateMatrixWorld();
+      this.leaves.add(i, { cards: built.geo.cardList, clusters: built.geo.clusters, matrix: mesh.matrixWorld.clone(), scale, palette: built.palette });
+    });
+    this.leaves.sync();
   }
 
   /**
@@ -185,6 +144,7 @@ export class Trees {
       mesh.visible = Math.hypot(t.x - x, t.z - z) < far + t.height * 0.3;
     });
     this.batch.cull(x, z, far);
+    this.leaves.cull(x, z, far);
   }
 
   /** Collideren til hvert tre (samme rekkefølge som `trees` og meshene). */
@@ -227,6 +187,7 @@ export class Trees {
       mesh.geometry = new THREE.BufferGeometry();
       mesh.visible = false;
       info.height = 0;
+      this.dropLeaves(i, []);
       return;
     }
     // Kollider for stammen og røttene (det som går ned i bakken), nøyaktig etter
@@ -247,7 +208,9 @@ export class Trees {
     }
     // Tilbake til treets eget koordinatsystem
     mesh.updateMatrixWorld();
-    const local = remains.clone().applyMatrix4(mesh.matrixWorld.clone().invert());
+    this.dropLeaves(i, parts);
+    // Myke, runde flater som før kuttet; kuttflatene har egen farge og får skarp kant
+    const local = mergeVertices(remains.clone().applyMatrix4(mesh.matrixWorld.clone().invert()), 1e-3);
     local.computeVertexNormals();
     remains.dispose();
     if (!mesh.userData.shared) mesh.geometry.dispose();
@@ -256,5 +219,26 @@ export class Trees {
     local.computeBoundingBox();
     const top = local.boundingBox!.max.y * mesh.scale.y + mesh.position.y;
     info.height = Math.max(0, top - (this.groundY[i] ?? mesh.position.y));
+  }
+
+  /** Løvklasene som ikke lenger har en grein i nærheten, faller av. */
+  private dropLeaves(i: number, parts: THREE.BufferGeometry[]): void {
+    const arrays = parts.map((p) => p.getAttribute('position').array as Float32Array);
+    const lost = this.leaves.prune(i, (c, r) => {
+      const reach = (r * 0.9 + 0.35) ** 2;
+      for (const a of arrays) {
+        for (let k = 0; k < a.length; k += 3) {
+          const dx = a[k]! - c.x;
+          const dy = a[k + 1]! - c.y;
+          const dz = a[k + 2]! - c.z;
+          if (dx * dx + dy * dy + dz * dz < reach) return true;
+        }
+      }
+      return false;
+    });
+    if (lost.length) {
+      this.leaves.sync();
+      this.onLeavesLost?.(lost, i);
+    }
   }
 }
