@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "balance": "vite --open /balance.html",
+    "tree": "vite --open /tree.html",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
