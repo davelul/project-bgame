@@ -28,7 +28,7 @@ const STAT_ICONS: Record<StatId, string> = {
 
 const HEAL_ICON = `<svg viewBox="0 0 48 48"><polygon points="24,42 6,24 5,14 11,7 18,6 24,12" fill="#e8455f"/><polygon points="24,42 42,24 43,14 37,7 30,6 24,12" fill="#ff6b81"/></svg>`;
 
-const KEYS: Record<string, number> = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 };
+const KEYS: Record<string, number> = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Numpad1: 0, Numpad2: 1, Numpad3: 2, Numpad4: 3 };
 
 function spellName(id: SpellId): string {
   return SPELLS.find((s) => s.id === id)?.name ?? id;
@@ -48,6 +48,13 @@ export class LevelUpCards {
   private cards: Card[] = [];
   private lockedUntil = 0;
   private picked = false;
+  /** Trekk nye kort / forvis et kort (fra talentene). */
+  onReroll?: () => void;
+  onBanish?: (card: Card) => void;
+  private readonly tools: HTMLDivElement;
+  private readonly rerollBtn: HTMLButtonElement;
+  private readonly banishBtn: HTMLButtonElement;
+  private banishing = false;
 
   constructor() {
     this.root = document.createElement('div');
@@ -55,12 +62,23 @@ export class LevelUpCards {
     this.root.innerHTML = `
       <div class="levelup-title"></div>
       <div class="levelup-sub">Velg en</div>
-      <div class="levelup-row"></div>`;
+      <div class="levelup-row"></div>
+      <div class="levelup-tools">
+        <button type="button" class="levelup-tool reroll"></button>
+        <button type="button" class="levelup-tool banish"></button>
+      </div>`;
     this.title = this.root.querySelector('.levelup-title')!;
     this.row = this.root.querySelector('.levelup-row')!;
+    this.tools = this.root.querySelector('.levelup-tools')!;
+    this.rerollBtn = this.root.querySelector('.levelup-tool.reroll')!;
+    this.banishBtn = this.root.querySelector('.levelup-tool.banish')!;
+    this.rerollBtn.addEventListener('click', () => this.reroll());
+    this.banishBtn.addEventListener('click', () => this.toggleBanish());
     document.body.append(this.root);
     document.addEventListener('keydown', (e) => {
       if (!this.open) return;
+      if (e.code === 'KeyR') return this.reroll();
+      if (e.code === 'KeyF') return this.toggleBanish();
       const n = KEYS[e.code];
       if (n === undefined) return;
       e.preventDefault();
@@ -68,10 +86,17 @@ export class LevelUpCards {
     });
   }
 
-  show(title: string, cards: Card[]): void {
+  show(title: string, cards: Card[], rerolls = 0, banishes = 0): void {
     this.cards = cards;
     this.open = true;
     this.picked = false;
+    this.banishing = false;
+    this.root.classList.remove('banishing');
+    this.rerollBtn.innerHTML = `Trekk nye <kbd>R</kbd> <span>${rerolls}</span>`;
+    this.banishBtn.innerHTML = `Forvis <kbd>F</kbd> <span>${banishes}</span>`;
+    this.rerollBtn.hidden = rerolls <= 0;
+    this.banishBtn.hidden = banishes <= 0;
+    this.tools.hidden = rerolls <= 0 && banishes <= 0;
     this.lockedUntil = performance.now() + 450;
     this.title.textContent = title;
     this.row.innerHTML = '';
@@ -100,10 +125,28 @@ export class LevelUpCards {
     this.root.classList.add('hidden');
   }
 
+  private reroll(): void {
+    if (!this.open || this.picked || this.rerollBtn.hidden || performance.now() < this.lockedUntil) return;
+    this.onReroll?.();
+  }
+
+  private toggleBanish(): void {
+    if (!this.open || this.picked || this.banishBtn.hidden) return;
+    this.banishing = !this.banishing;
+    this.root.classList.toggle('banishing', this.banishing);
+  }
+
   private choose(i: number): void {
     if (!this.open || this.picked || performance.now() < this.lockedUntil) return;
     const c = this.cards[i];
     if (!c) return;
+    if (this.banishing) {
+      // Livskortet kan ikke forvises
+      if (c.type === 'heal') return;
+      this.banishing = false;
+      this.onBanish?.(c);
+      return;
+    }
     this.picked = true;
     const el = this.row.children[i] as HTMLElement | undefined;
     el?.classList.add('chosen');

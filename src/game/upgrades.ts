@@ -80,10 +80,12 @@ export interface SpellProgress {
 export interface Build {
   spells: Partial<Record<SpellId, SpellProgress>>;
   stats: Record<StatId, number>;
+  /** Kort du har forvist for resten av runden («spell:fire», «stat:swift»). */
+  banned: string[];
 }
 
 export function newBuild(start: readonly SpellId[]): Build {
-  const b: Build = { spells: {}, stats: { vitality: 0, swift: 0, magnet: 0, focus: 0 } };
+  const b: Build = { spells: {}, stats: { vitality: 0, swift: 0, magnet: 0, focus: 0 }, banned: [] };
   for (const id of start) b.spells[id] = { level: 1, picks: {} };
   return b;
 }
@@ -119,9 +121,10 @@ export const HEAL_AMOUNT = 0.4;
  * Trekker `n` ulike kort. Nye formler, forbedringer og styrker til
  * magikeren blandes; ingen formel eller styrke kommer to ganger samtidig.
  */
-export function rollCards(b: Build, all: readonly SpellId[], rng: () => number, n = 3, hurt = false): Card[] {
+export function rollCards(b: Build, all: readonly SpellId[], rng: () => number, n = 3, hurt = false, healChance = HEAL_CHANCE): Card[] {
   const pool: { w: number; make: () => Card }[] = [];
   for (const id of all) {
+    if (b.banned.includes(`spell:${id}`)) continue;
     if (!knows(b, id)) pool.push({ w: 1.2, make: () => ({ type: 'learn', spell: id }) });
     else {
       const kinds = openKinds(b, id);
@@ -134,7 +137,7 @@ export function rollCards(b: Build, all: readonly SpellId[], rng: () => number, 
     }
   }
   for (const s of STAT_LIST) {
-    if (b.stats[s] < MAX_LEVEL) pool.push({ w: 0.7, make: () => ({ type: 'stat', stat: s, level: b.stats[s] + 1 }) });
+    if (b.stats[s] < MAX_LEVEL && !b.banned.includes(`stat:${s}`)) pool.push({ w: 0.7, make: () => ({ type: 'stat', stat: s, level: b.stats[s] + 1 }) });
   }
   const out: Card[] = [];
   while (out.length < n && pool.length) {
@@ -153,9 +156,16 @@ export function rollCards(b: Build, all: readonly SpellId[], rng: () => number, 
     pool.splice(pick, 1);
   }
   // Livet fylles bare opp av et heldig kort (i stedet for en oppgradering)
-  if (out.length && hurt && rng() < HEAL_CHANCE) out[Math.floor(rng() * out.length)] = { type: 'heal' };
+  if (out.length && hurt && rng() < healChance) out[Math.floor(rng() * out.length)] = { type: 'heal' };
   if (!out.length) out.push({ type: 'heal' });
   return out;
+}
+
+/** Nøkkelen et kort forvises med (null for livskortet). */
+export function banKey(c: Card): string | null {
+  if (c.type === 'learn' || c.type === 'upgrade') return `spell:${c.spell}`;
+  if (c.type === 'stat') return `stat:${c.stat}`;
+  return null;
 }
 
 export function applyCard(b: Build, c: Card): void {

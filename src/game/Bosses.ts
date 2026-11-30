@@ -22,6 +22,11 @@ export class Bosses {
   /** Den siste sjefen er slått. */
   onVictory?: () => void;
 
+  /** Hvor mange skattekister hver sjef slipper (talentet Skattejeger gir to). */
+  chestsPerBoss = 1;
+  /** Sjefene (indeks i BOSSES) du har slått denne runden. */
+  readonly killed: number[] = [];
+
   private next = 0;
   private current: { spec: BossSpec; m: Monster } | null = null;
   private readonly chests: { g: THREE.Group; t: number; x: number; y: number; z: number }[] = [];
@@ -67,6 +72,7 @@ export class Bosses {
   reset(): void {
     this.next = 0;
     this.current = null;
+    this.killed.length = 0;
     for (const c of this.chests) this.group.remove(c.g);
     this.chests.length = 0;
     this.bar.classList.add('hidden');
@@ -127,11 +133,12 @@ export class Bosses {
     const spec = this.current.spec;
     this.current = null;
     this.bar.classList.add('hidden');
+    this.killed.push(BOSSES.indexOf(spec));
     if (spec.final) {
       this.onVictory?.();
       return;
     }
-    this.dropChest(x, y, z);
+    for (let i = 0; i < this.chestsPerBoss; i++) this.dropChest(x + (i ? 1.4 : 0), y, z + (i ? 0.6 : 0));
   }
 
   private dropChest(x: number, y: number, z: number): void {
