@@ -61,8 +61,9 @@ import { Chunks } from './world/cut/Chunks';
 import { Buildings } from './world/buildings/Buildings';
 import { WorldCutter } from './world/cut/WorldCutter';
 import { CutMagic } from './magic/CutMagic';
-import { groundGrip, WeatherState, WIND } from './world/weather/weather';
+import { WeatherState, WIND } from './world/weather/weather';
 import { WeatherFx } from './world/weather/WeatherFx';
+import { moodAt, sunDirectionFor } from './world/mood';
 import { pushWithWind } from './world/weather/windPush';
 import { createRng } from './core/random';
 import { Lightning } from './world/weather/Lightning';
@@ -70,7 +71,6 @@ import { LIGHTNING, LIGHTNING_EXPLOSION, type StrikeCandidate } from './world/we
 import { ThunderSounds } from './audio/ThunderSounds';
 import { WaterSounds } from './audio/WaterSounds';
 import { Water, type FloatInfo } from './world/water/Water';
-import { wadeFactor } from './world/water/waterMath';
 import { BROOK, nearestOnLine, WORLD } from './world/layout';
 import { brookBed } from './world/terrainHeight';
 import { FallingLeaves } from './world/FallingLeaves';
@@ -191,6 +191,10 @@ async function main(): Promise<void> {
   const ambience = new Ambience(audio);
   // Været: skifter av seg selv, eller fast fra innstillingene
   const weather = new WeatherState(createRng(Date.now() % 100000));
+  // Solretningen i himmelen følger stemningen
+  const skySun = (forest.sky.material as THREE.ShaderMaterial).uniforms.sunDir.value as THREE.Vector3;
+  /** Bare for testing: lås stemningen til et tidspunkt i runden (s). */
+  let moodPreview: number | null = null;
   const weatherFx = new WeatherFx(
     gfx.scene,
     forest.sky,
@@ -1356,7 +1360,7 @@ async function main(): Promise<void> {
 
   const fps = new FpsCounter(() => {
     const p = player.feet;
-    return `${rig.mode === 'first' ? 'First person' : 'Third person'} · ${player.speed.toFixed(1)} m/s${player.grounded ? '' : ' · in the air'}\nx ${p.x.toFixed(0)} y ${p.y.toFixed(1)} z ${p.z.toFixed(0)}`;
+    return `${player.speed.toFixed(1)} m/s${player.grounded ? '' : ' · in the air'}\nx ${p.x.toFixed(0)} y ${p.y.toFixed(1)} z ${p.z.toFixed(0)}`;
   });
 
   const fwd = new THREE.Vector3();
@@ -1398,7 +1402,6 @@ async function main(): Promise<void> {
         input.endFrame();
         return;
       }
-      if (input.pressed('toggleView')) rig.toggle();
 
       rig.forward(fwd);
       rig.right(right);
@@ -1414,22 +1417,13 @@ async function main(): Promise<void> {
       const s = awake ? (input.held('right') ? 1 : 0) - (input.held('left') ? 1 : 0) : 0;
       const wish = new THREE.Vector3().addScaledVector(fwd, grabbedBy ? 0 : f).addScaledVector(right, grabbedBy ? 0 : s);
       if (wish.lengthSq() > 1) wish.normalize();
-      // I vannet går du tregere jo dypere det er
-      const depth = Math.min(water.depthAt(player.feet.x, player.feet.z), water.pool.level - player.feet.y);
-      const wading = depth > 0.05;
-      if (wading) wish.multiplyScalar(wadeFactor(depth));
+      // Vannet bremser deg ikke, men du plasker og lager ringer når du vasser
+      const wading = Math.min(water.depthAt(player.feet.x, player.feet.z), water.pool.level - player.feet.y) > 0.05;
       // Slim (Slimkongens pøler) gjør deg treg
       wish.multiplyScalar(slowMul);
       slowMul = 1;
 
-      // Været: glatt på våt bakke, og vinden skyver deg (ikke under tak)
-      const roof = (weather.wet > 0.02 || weather.strength >= WIND.calm) && sheltered(player.feet.x, player.feet.y + 1.9, player.feet.z);
-      player.grip = roof ? 1 : groundGrip(weather.wet);
-      if (!roof && weather.strength >= WIND.calm && faintT < 0) {
-        const push = player.grounded ? WIND.player : WIND.playerAir;
-        player.drift.x += weather.wind.x * push;
-        player.drift.z += weather.wind.z * push;
-      }
+      // Vær og vann påvirker ikke hvordan du beveger deg: alltid fullt grep, ingen vind som dytter
       // Kanten av verden: åsene blir for bratte, og et mildt dytt holder deg inne
       const edge = Math.hypot(player.feet.x, player.feet.z) - WORLD.playRadius;
       if (edge > 0) {
@@ -1640,6 +1634,12 @@ async function main(): Promise<void> {
       rainShelter += ((under ? 1 : 0) - rainShelter) * Math.min(1, frameDt * 5);
       // Lyn bare mens du spiller (ikke i menyen eller pausen)
       if (playing) lightning.update(frameDt, wp.storm, player.feet, strikeCandidates, (x, z) => forest.terrain.heightAt(x, z));
+      // Stemningen følger rundetiden: dag, gyllen kveld og skumring. Sandkassa har alltid dag.
+      const mood = moodAt(moodPreview ?? (survival.active ? survival.time : null), weatherFx.mood);
+      sunDirectionFor(mood.elevation, gfx.sunDirection);
+      skySun.copy(gfx.sunDirection);
+      gfx.post.setLook({ tint: mood.tint, shadowTint: mood.shadowTint, saturation: mood.saturation, contrast: mood.contrast, bloom: mood.bloom, rays: mood.rays * (1 - wp.cloud * 0.8) * (1 - wp.fog), rayColor: mood.sunColor });
+      forest.motes.setGlow(mood.glow);
       weatherFx.update(frameDt, weather, gfx.camera, feet, playing, rainShelter, lightning.flash);
       // Regndråper lager små ringer på dammen
       if (Math.random() < frameDt * wp.rain * 14) {
@@ -1721,7 +1721,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, setMood: (seconds: number | null) => (moodPreview = seconds), ready: true };
 }
 
 main().catch((err) => {

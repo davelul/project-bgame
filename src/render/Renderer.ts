@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { pixelRatioFor, type QualityPreset } from '../core/settings';
+import { PostFx } from './PostFx';
 
 /** Oppretter renderer, scene, kamera og lys. */
 export class Renderer {
@@ -8,7 +9,10 @@ export class Renderer {
   readonly camera: THREE.PerspectiveCamera;
   readonly sun: THREE.DirectionalLight;
   readonly hemi: THREE.HemisphereLight;
+  /** Retningen mot sola. Endres av stemningen når sola går ned (se world/mood.ts). */
   readonly sunDirection = new THREE.Vector3(0.55, 0.75, 0.35).normalize();
+  /** Glød, solstråler og fargegradering. */
+  readonly post: PostFx;
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -20,6 +24,7 @@ export class Renderer {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     container.appendChild(this.renderer.domElement);
+    this.post = new PostFx(this.renderer);
 
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.Fog('#cde6f5', 55, 160);
@@ -75,6 +80,7 @@ export class Renderer {
   /** Bytter grafikkvalitet mens spillet kjører. */
   applyQuality(q: QualityPreset): void {
     this.renderer.setPixelRatio(pixelRatioFor(q, window.devicePixelRatio || 1));
+    this.post.setLevel({ post: q.post, rays: q.sunRays, samples: q.msaa });
     const sm = this.renderer.shadowMap;
     const type = q.softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     const changed = sm.enabled !== q.shadows || sm.type !== type;
@@ -97,6 +103,6 @@ export class Renderer {
   }
 
   render(): void {
-    this.renderer.render(this.scene, this.camera);
+    this.post.render(this.scene, this.camera, this.sunDirection);
   }
 }

@@ -10,7 +10,6 @@ export type Action =
   | 'right'
   | 'jump'
   | 'sprint'
-  | 'toggleView'
   | 'attack'
   | 'altCast'
   | 'interact'
@@ -36,7 +35,6 @@ export const ACTIONS: { action: Action; label: string }[] = [
   { action: 'right', label: 'Move right' },
   { action: 'jump', label: 'Jump' },
   { action: 'sprint', label: 'Run' },
-  { action: 'toggleView', label: 'Switch camera' },
   { action: 'attack', label: 'Cast spell' },
   { action: 'altCast', label: 'Teleport area / draw cut' },
   { action: 'interact', label: 'Use (open doors)' },
@@ -57,7 +55,6 @@ export const DEFAULT_BINDINGS: Bindings = {
   right: ['KeyD', 'ArrowRight'],
   jump: ['Space', ''],
   sprint: ['ShiftLeft', 'ShiftRight'],
-  toggleView: ['KeyV', ''],
   attack: ['Mouse0', ''],
   altCast: ['KeyE', ''],
   interact: ['KeyF', ''],

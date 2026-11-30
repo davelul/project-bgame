@@ -66,7 +66,8 @@ export class PlayerController {
     this.controller.enableAutostep(0.45, 0.2, false);
     this.controller.enableSnapToGround(0.35);
     this.controller.setMaxSlopeClimbAngle((50 * Math.PI) / 180);
-    this.controller.setMinSlopeSlideAngle((40 * Math.PI) / 180);
+    // Du sklir aldri av deg selv i bakker: står du, så står du
+    this.controller.setMinSlopeSlideAngle((89 * Math.PI) / 180);
     this.controller.setApplyImpulsesToDynamicBodies(true);
     this.controller.setCharacterMass(70);
 
@@ -100,8 +101,15 @@ export class PlayerController {
 
     // Traff vi noe? Juster farten til det vi faktisk fikk bevege oss.
     if (dt > 0) {
-      if (!drifting && Math.abs(moved.x - desired.x) > 1e-4) this.velocity.x = moved.x / dt;
-      if (!drifting && Math.abs(moved.z - desired.z) > 1e-4) this.velocity.z = moved.z / dt;
+      // Bare når noe faktisk stoppet oss (en vegg, et tre). I en bakke flytter
+      // vi oss litt kortere bortover enn ønsket, og det skal ikke bremse farten.
+      const want = Math.hypot(desired.x, desired.z);
+      const got = Math.hypot(moved.x, moved.z);
+      const turned = want > 1e-6 ? (moved.x * desired.x + moved.z * desired.z) / (want * Math.max(got, 1e-6)) : 1;
+      if (!drifting && want > 1e-6 && (got < want * 0.6 || turned < 0.9)) {
+        this.velocity.x = moved.x / dt;
+        this.velocity.z = moved.z / dt;
+      }
       // Slo hodet i noe, eller landet
       if (this.velocity.y > 0 && moved.y < desired.y - 1e-4) this.velocity.y = 0;
     }
