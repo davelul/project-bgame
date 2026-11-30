@@ -11,7 +11,7 @@ import type { Particles } from '../fx/Particles';
 import type { DamageElement } from '../fx/damageMath';
 import { decideMode, MONSTERS, type MonsterMode, type Senses, type Vec3 } from './monsterMath';
 
-export type MonsterKind = 'slime' | 'troll' | 'spider' | 'king' | 'spiderBoss' | 'egg';
+export type MonsterKind = 'slime' | 'troll' | 'spider' | 'king' | 'spiderBoss' | 'egg' | 'trollBoss';
 
 /** Det et monster trenger fra resten av spillet hvert steg. */
 export interface MonsterWorld {
@@ -35,8 +35,10 @@ export interface MonsterWorld {
   grabPlayer(by: Monster & { struggle(): void }, at: Vec3): boolean;
   /** Skade fra monsteret som holder magikeren (andre monstre når ham ikke da). */
   hurtHeld(amount: number): void;
-  /** Spytter magikeren ut på `at`, med et dytt. */
-  releasePlayer(at: Vec3, knockX: number, knockZ: number): void;
+  /** Flytter magikeren som holdes fast (hånda til trollet beveger seg). */
+  holdAt(at: Vec3): void;
+  /** Spytter (eller kaster) magikeren ut på `at`, med et dytt bortover og eventuelt opp (m/s). */
+  releasePlayer(at: Vec3, knockX: number, knockZ: number, up?: number): void;
   goo: Particles;
   /** Støv og grus (trollets slag og skritt). */
   dust: Particles;
@@ -66,6 +68,12 @@ export abstract class Monster {
   /** Er døden alt telt og tatt hånd om? */
   handled = false;
   mode: MonsterMode = 'wander';
+  /** Vrir du deg løs fra dette monsterets grep med bevegelsestastene (i stedet for med formler)? */
+  readonly mashToEscape: boolean = false;
+  /** Hvor langt du har kommet med å vri deg løs (0–1), for skjermen. */
+  get struggleProgress(): number {
+    return 0;
+  }
   /** Et sjefsmonster: tåler mye, kan ikke spises av det svarte hullet, og kuttet tar bare en bit. */
   boss = false;
   protected attackT = 0;

@@ -25,6 +25,9 @@ import { EggSac } from './EggSac';
 import { SpiderBoss } from './SpiderBoss';
 import { SpiderWebs } from './SpiderWebs';
 import { SPIDER_BOSS } from './spiderBossMath';
+import type { TrollBossSounds } from '../audio/TrollBossSounds';
+import { TrollBoss } from './TrollBoss';
+import { TrollHazards } from './TrollHazards';
 
 export class Monsters {
   readonly group = new THREE.Group();
@@ -41,6 +44,10 @@ export class Monsters {
   readonly puddles = new KingPuddles();
   /** Nettet fra The Spider (på bakken og veggene, til hun er slått). */
   readonly webs: SpiderWebs;
+  /** Kampesteiner, stammer, pigger og bølger fra The Troll. */
+  readonly hazards: TrollHazards;
+  /** De små trollene The Troll har vekket. */
+  private readonly summoned = new Set<Monster>();
   /** En eggsekk klekkes: lag `n` små edderkopper her (settes av main, svermen). */
   onBrood?: (x: number, y: number, z: number, n: number) => void;
   private spawnT = 3;
@@ -53,6 +60,7 @@ export class Monsters {
     private readonly spiderSounds: SpiderSounds,
     private readonly kingSounds: KingSounds,
     private readonly spiderBossSounds: SpiderBossSounds,
+    private readonly trollBossSounds: TrollBossSounds,
     /** Er (x, z) et lovlig sted å dukke opp (ikke i vann eller hus)? */
     private readonly spawnOk: (x: number, z: number) => boolean,
   ) {
@@ -64,6 +72,8 @@ export class Monsters {
     this.webs.onStuck = (x, y, z) => this.spiderBossSounds.stuck(x, y, z);
     this.webs.onStruggle = (x, y, z) => this.spiderBossSounds.struggle(x, y, z);
     this.group.add(this.webs.group);
+    this.hazards = new TrollHazards(trollBossSounds);
+    this.group.add(this.hazards.group);
   }
 
   /** Monsteret med denne collideren, om noen. */
@@ -138,10 +148,35 @@ export class Monsters {
     return s;
   }
 
-  /** Sjefen er slått (eller borte): slim, nett og egg forsvinner. */
+  /** The Troll, med kampesteiner, trær, pigger og små troll. */
+  spawnTrollBoss(w: MonsterWorld, at: { x: number; z: number }, hp: number): TrollBoss {
+    const t = new TrollBoss(this.physics, new THREE.Vector3(at.x, w.groundAt(at.x, at.z), at.z), hp, this.hazards, this.trollBossSounds, w.rng);
+    t.boss = true;
+    t.mode = 'chase';
+    t.groundFn = (x, z) => w.groundAt(x, z);
+    t.summonedAlive = () => {
+      for (const m of this.summoned) if (m.dead || !this.list.includes(m)) this.summoned.delete(m);
+      return this.summoned.size;
+    };
+    t.summon = (x, z) => {
+      const skin = TROLL_SKINS[Math.floor(w.rng() * TROLL_SKINS.length)]!;
+      const troll = this.spawnTroll(skin, new THREE.Vector3(x, w.groundAt(x, z) + 0.1, z), w.rng);
+      troll.mode = 'chase';
+      this.summoned.add(troll);
+    };
+    this.list.push(t);
+    this.byCollider.set(t.collider.handle, t);
+    this.byCollider.set(t.headCollider.handle, t);
+    this.group.add(t.root, t.fx);
+    return t;
+  }
+
+  /** Sjefen er slått (eller borte): slim, nett, egg og steiner forsvinner. */
   clearBossLeftovers(): void {
     this.puddles.clear();
     this.webs.clear();
+    this.hazards.clear();
+    this.summoned.clear();
     for (const m of [...this.list]) if (m instanceof EggSac) this.remove(m);
   }
 
@@ -176,6 +211,7 @@ export class Monsters {
     }
     this.puddles.step(dt, w);
     this.webs.step(dt, w);
+    this.hazards.step(dt, w);
     // Nye monstre dukker opp et stykke unna
     if (this.autoSpawn) this.spawnT -= dt;
     if (this.spawnT <= 0) {
@@ -252,6 +288,7 @@ export class Monsters {
    */
   spawnBoss(kind: 'troll' | 'spider', w: MonsterWorld, at: { x: number; z: number }, hp: number, scale: number, look?: string | [string, string]): Monster {
     if (kind === 'spider') return this.spawnSpiderBoss(w, at, hp);
+    if (kind === 'troll' && scale === 1 && !look) return this.spawnTrollBoss(w, at, hp);
     const pos = new THREE.Vector3(at.x, w.groundAt(at.x, at.z) + 0.1, at.z);
     const m =
       kind === 'troll'
@@ -327,6 +364,9 @@ export class Monsters {
       this.spiderBossSounds.die(c.x, c.y, c.z);
       w.shake(0.5, c.x, c.z);
       this.goo(at, '#9dff4a', 2, w);
+    } else if (m instanceof TrollBoss) {
+      this.trollBossSounds.die(c.x, c.y, c.z);
+      w.shake(0.8, c.x, c.z);
     } else if (m instanceof EggSac) {
       this.spiderBossSounds.hatch(c.x, c.y, c.z);
       this.goo(at, '#efe9f7', 1, w);
@@ -391,6 +431,8 @@ export class Monsters {
     for (const m of [...this.list]) this.remove(m);
     this.puddles.clear();
     this.webs.clear();
+    this.hazards.clear();
+    this.summoned.clear();
     this.spawnT = 3;
   }
 

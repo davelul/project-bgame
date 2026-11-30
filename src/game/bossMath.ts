@@ -3,8 +3,7 @@
  * siste sjefen avslutter runden: slår du den, har du vunnet.
  *
  * Skogen har tre sjefer (bestemt med Petter): Slimkongen etter 7 minutter,
- * Edderkoppen etter 14 og Trollet etter 20. Trollet er foreløpig en stor
- * utgave av det vanlige trollet til det er designet.
+ * Edderkoppen etter 14 og Trollet etter 20.
  */
 import type { ItemId } from './meta';
 import { tune } from '../balance/tune';
@@ -31,7 +30,7 @@ export interface BossSpec {
 export const BOSSES: readonly BossSpec[] = tune('bosses', 'BOSSES', [
   { at: 420, name: 'The Slime King', epithet: 'Ate his own subjects. Still hungry.', kind: 'slime', hp: 3600, scale: 1, trophy: 'slimeCrown' },
   { at: 840, name: 'The Spider', epithet: 'Eight legs. Zero friends.', kind: 'spider', hp: 7000, scale: 1, trophy: 'spiderSilk' },
-  { at: 1200, name: 'The Troll', epithet: "Hasn't seen the sun in a thousand years. Doesn't like you either.", kind: 'troll', hp: 14000, scale: 1.95, look: '#4f6b3a', final: true },
+  { at: 1200, name: 'The Troll', epithet: "Hasn't seen the sun in a thousand years. Doesn't like you either.", kind: 'troll', hp: 14000, scale: 1, trophy: 'trollTooth', final: true },
 ]);
 
 /** Hvor lenge en runde varer før den siste sjefen kommer (s). */
