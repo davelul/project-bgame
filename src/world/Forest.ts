@@ -32,12 +32,12 @@ export class Forest {
     this.trees = new Trees(this.terrain);
     this.rocks = new Rocks(this.terrain);
     this.grass = new Grass(this.terrain);
-    this.pond = new Pond();
-    this.brook = new Brook();
+    this.pond = new Pond((x, z) => this.terrain.heightAt(x, z));
+    this.brook = new Brook((x, z) => this.terrain.heightAt(x, z));
     this.ruin = new Ruin(this.terrain);
     this.undergrowth = new Undergrowth(this.terrain);
     this.motes = new MagicMotes();
-    scene.add(this.terrain.mesh, this.trees.group, this.trees.batch.group, this.trees.leaves.group, this.rocks.group, this.rocks.batch.group, this.grass.group, this.pond.mesh, this.brook.mesh, this.ruin.group, this.undergrowth.group, this.motes.points);
+    scene.add(this.terrain.mesh, this.trees.group, this.trees.batch.group, this.trees.leaves.group, this.rocks.group, this.rocks.batch.group, this.grass.group, this.pond.group, this.brook.group, this.ruin.group, this.undergrowth.group, this.motes.points);
   }
 
   createColliders(world: RAPIER.World, R: typeof RAPIER): void {
@@ -45,6 +45,8 @@ export class Forest {
     this.trees.createColliders(world, R, this.terrain);
     this.rocks.createColliders(world, R);
     this.ruin.createColliders(world, R);
+    this.brook.createColliders(world, R);
+    for (const h of this.brook.colliderHandles) this.rocks.colliderHandles.add(h);
     // Ruinen er stein: samme fottrinn som på steinene
     for (const h of this.ruin.colliderHandles) this.rocks.colliderHandles.add(h);
   }
@@ -65,8 +67,6 @@ export class Forest {
     this.trees.leaves.tick(Math.min(0.1, Math.max(0, time - this.lastTime)));
     this.lastTime = time;
     this.rocks.batch.sync();
-    this.pond.update(time);
-    this.brook.update(time);
     this.ruin.update(time);
     this.motes.update(time);
   }

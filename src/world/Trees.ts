@@ -4,7 +4,7 @@ import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferG
 import { createRng, range } from '../core/random';
 import { isInBuilding, isOpenGround, WORLD } from './layout';
 import type { Terrain } from './Terrain';
-import { isInPond } from './terrainHeight';
+import { isInGorge, isInPond } from './terrainHeight';
 import { SectorBatch } from './SectorBatch';
 import { paintedMaterial, type PaintPalette } from './painted/paint';
 import { BARK_PALETTE, BARK_VERTEX, buildPaintedTree, GREEN_PALETTES, MAGIC_PALETTES, PINE_PALETTE, type CrownStyle, type PaintedTreeGeometry } from './painted/PaintedTree';
@@ -94,7 +94,7 @@ export class Trees {
         const r = Math.sqrt(range(rng, minR * minR, maxR * maxR));
         const x = WORLD.clearing.x + Math.cos(a) * r;
         const z = WORLD.clearing.z + Math.sin(a) * r;
-        if (isInPond(x, z, 3) || isInBuilding(x, z, 4) || isOpenGround(x, z, 2.5)) continue;
+        if (isInPond(x, z, 3) || isInBuilding(x, z, 4) || isOpenGround(x, z, 2.5) || isInGorge(x, z, 3.5)) continue;
         const minDist = big ? 6 : shared ? 5.2 : 4.5;
         if (this.trees.some((t) => Math.hypot(t.x - x, t.z - z) < minDist)) continue;
 

@@ -47,6 +47,13 @@ export const BROOK = {
   depth: 0.75,
   /** Vannet står så høyt over bunnen (m). */
   water: 0.32,
+  /** Så høye er de små strykene nedover bekken (m). */
+  step: 0.8,
+  /**
+   * Fossen oppe i åsene: bekken renner utfor en kant `lip` meter fra kilden og
+   * faller ned i en kulp. Kulpen er en rund skål midt i en kløft av stein.
+   */
+  fall: { lip: 12.8, poolAt: 19, poolEnd: 25, poolRadius: 4.6, poolDepth: 0.7, wall: 1.3 },
 } as const;
 
 /** Stien fra lysningen (ved hytta) til ruinlysningen. */
