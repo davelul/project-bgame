@@ -30,6 +30,7 @@ export const LIGHTNING = {
 } as const;
 
 export const LIGHTNING_EXPLOSION: Explosion = {
+  element: 'lightning',
   radius: 4.5,
   strength: 8,
   lift: 1.6,

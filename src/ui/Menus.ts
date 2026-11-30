@@ -226,6 +226,7 @@ export class Menus {
         { value: 'high', label: 'Høy', sub: 'Gaming-PC' },
       ]),
       this.toggle('Vis FPS', 'showFps'),
+      this.toggle('Skadetall', 'damageNumbers'),
     );
     general.append(el('h2', 'menu-label', 'Verden'));
     general.append(
@@ -385,7 +386,7 @@ export class Menus {
     return row;
   }
 
-  private toggle(label: string, key: 'invertY' | 'showFps' | 'soundOn' | 'monsters'): HTMLButtonElement {
+  private toggle(label: string, key: 'invertY' | 'showFps' | 'soundOn' | 'monsters' | 'damageNumbers'): HTMLButtonElement {
     const b = el('button', 'setting-row setting-toggle', `<span class="setting-name">${label}</span><span class="switch"><span></span></span>`);
     b.addEventListener('click', () => this.set(key, !this.settings[key]));
     const refresh = (): void => {

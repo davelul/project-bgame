@@ -1,6 +1,8 @@
 /**
  * Regnestykkene bak kraftstøtet, uten grafikk og fysikkmotor, så de kan testes.
  */
+import type { DamageElement } from '../fx/damageMath';
+
 export const BLAST = {
   /** Fart på kulen (m/s). */
   speed: 34,
@@ -35,6 +37,8 @@ export interface Explosion {
   selfDamage: number;
   /** Hvor langt skaden på magikeren selv når (m). */
   selfReach: number;
+  /** Elementet (fargen på skadetallene). Uten = ren kraft. */
+  element?: DamageElement;
 }
 
 export const FORCE_EXPLOSION: Explosion = {
@@ -106,6 +110,7 @@ export const FIRE = {
 } as const;
 
 export const FIRE_EXPLOSION: Explosion = {
+  element: 'fire',
   radius: 5,
   strength: 13,
   lift: 1.1,
@@ -134,6 +139,7 @@ export const METEOR = {
 } as const;
 
 export const METEOR_EXPLOSION: Explosion = {
+  element: 'fire',
   radius: 11,
   strength: 22,
   lift: 1.5,

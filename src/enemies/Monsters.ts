@@ -221,7 +221,7 @@ export class Monsters {
       if (m.dead) continue;
       const c = m.centre();
       const d = Math.hypot(c.x - point.x, c.y - point.y, c.z - point.z);
-      m.damage(blastDamage(d, e.radius, e.damage, m.radius));
+      m.damage(blastDamage(d, e.radius, e.damage, m.radius), e.element);
     }
   }
 
