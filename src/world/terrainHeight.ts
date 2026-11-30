@@ -1,5 +1,5 @@
 import { fbm2D, smoothstep } from '../core/random';
-import { BROOK, nearestOnLine, WORLD } from './layout';
+import { BROOK, nearestOnLine, PLACES, WORLD } from './layout';
 
 /**
  * Ren høydefunksjon for terrenget (uten Three.js), så den kan testes.
@@ -34,6 +34,10 @@ function landHeight(x: number, z: number): number {
     const base = hillsAt(ruinGlade.x, ruinGlade.z) + 1.2 + smoothstep(45, 100, Math.hypot(ruinGlade.x, ruinGlade.z)) * 5;
     h = h * (1 - flat) + (base + bumps) * flat;
   }
+
+  // Haugen huset står på: flat på toppen, slake sider
+  const { knoll } = PLACES;
+  h += (1 - smoothstep(knoll.top, knoll.foot, Math.hypot(x - knoll.x, z - knoll.z))) * knoll.height;
 
   // Dammen: en glatt skål
   const dp = Math.hypot(x - pond.x, z - pond.z);

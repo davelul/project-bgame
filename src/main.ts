@@ -225,7 +225,7 @@ async function main(): Promise<void> {
     const hit = physics.world.castRay(downRay, 0.6, true, undefined, undefined, player.collider);
     const h = hit?.collider.handle ?? -1;
     const onRock = !!hit && (forest.rocks.colliderHandles.has(h) || buildings.stoneFloors.has(h) || chunks.byHandle(h)?.material === 'stone');
-    const onWood = !!hit && (buildings.woodFloors.has(h) || (!!props.byHandle(h) && !onRock) || chunks.byHandle(h)?.material === 'wood');
+    const onWood = !!hit && (buildings.woodFloors.has(h) || forest.places.woodHandles.has(h) || (!!props.byHandle(h) && !onRock) || chunks.byHandle(h)?.material === 'wood');
     return surfaceAt(f.x, f.z, f.y, onRock, onWood);
   }
   wizard.onFootstep = (foot, speed) => {

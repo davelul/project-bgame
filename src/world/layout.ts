@@ -115,10 +115,28 @@ export function nearestOnLine(x: number, z: number, pts: readonly MapPoint[]): {
   return { d: Math.sqrt(best), t: bestT, x: bx, z: bz };
 }
 
+/**
+ * Stedene i skogen (se Places.ts og Trees.ts). `clear` = så stor plass rundt
+ * dem holdes fri for trær, steiner og kratt (m).
+ */
+export const PLACES = {
+  /** Haugen huset står på, med steintrapp opp fra lysningen. */
+  knoll: { x: -3, z: -12.5, top: 5, foot: 8.6, height: 1.5 },
+  /** Brønnen i lysningen. */
+  well: { x: 6.4, z: 6.2, clear: 2 },
+  /** Brua over bekken: så langt fra kilden (m). */
+  bridge: { along: 118, length: 7.2, width: 2.3 },
+  /** Den gamle uglestatuen ved stien til ruinen. */
+  statue: { x: -41.5, z: 27.5, clear: 4 },
+  /** Det hule kjempetreet. */
+  hollowTree: { x: 47, z: 41, clear: 13, door: Math.PI * 1.22 },
+} as const;
+
 /** Er punktet i bekken, på stien eller i en lysning, så det ikke skal stå trær eller steiner der? */
 export function isOpenGround(x: number, z: number, margin = 0): boolean {
   if (nearestOnLine(x, z, BROOK.points).d < BROOK.width + margin) return true;
   if (nearestOnLine(x, z, PATH.points).d < PATH.width + margin) return true;
+  for (const p of [PLACES.well, PLACES.statue, PLACES.hollowTree]) if (Math.hypot(x - p.x, z - p.z) < p.clear + margin) return true;
   const g = WORLD.ruinGlade;
   return Math.hypot(x - g.x, z - g.z) < g.radius + margin;
 }
@@ -161,4 +179,19 @@ export function isInBuilding(x: number, z: number, margin = 0): boolean {
     if (Math.abs(lx) < b.width / 2 + margin && Math.abs(lz) < b.depth / 2 + margin) return true;
   }
   return false;
+}
+
+/** Steintrappa opp til huset: fra foten av haugen (`from`) og opp til døra (`to`), og hvor bred den er. */
+export function stairLine(): { x: number; z: number; dx: number; dz: number; from: number; to: number; width: number } {
+  const b = BUILDINGS[0]!;
+  const len = Math.hypot(b.x, b.z);
+  return { x: b.x, z: b.z, dx: -b.x / len, dz: -b.z / len, from: PLACES.knoll.foot - 0.1, to: b.depth / 2 + 0.75, width: 1.7 };
+}
+
+/** Er punktet på trappa opp til huset? */
+export function onStairs(x: number, z: number, margin = 0): boolean {
+  const s = stairLine();
+  const along = (x - s.x) * s.dx + (z - s.z) * s.dz;
+  const side = (x - s.x) * -s.dz + (z - s.z) * s.dx;
+  return along > s.to - 0.4 - margin && along < s.from + 0.4 + margin && Math.abs(side) < s.width / 2 + margin;
 }

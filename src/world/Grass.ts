@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createRng, pick, range, valueNoise2D } from '../core/random';
 import { paintedMaterial, type PaintPalette } from './painted/paint';
-import { BROOK, isInBuilding, nearestOnLine, PATH, WORLD } from './layout';
+import { BROOK, isInBuilding, nearestOnLine, onStairs, PATH, PLACES, WORLD } from './layout';
 import type { Terrain } from './Terrain';
 import { isInGorge, isInPond } from './terrainHeight';
 
@@ -48,7 +48,9 @@ function inWater(x: number, z: number): boolean {
 const GRASS_PALETTE: PaintPalette = { shadow: '#2a5a3a', mid: '#4f9a45', light: '#78c850', highlight: '#b6e06a' };
 /** Antall gresstuster (fire strå i hver) og blomster på høyeste grafikkvalg. */
 const TUFTS = 90000;
-const FLOWERS = 2600;
+const FLOWERS = 3200;
+/** Så mange av blomstene står i hagen rundt huset. */
+const GARDEN = 0.2;
 /** Herfra og utover tar gresset i rutene over for gresset i lysningen (m fra midten). */
 const FIELD_START = 41;
 
@@ -107,7 +109,7 @@ export class Grass {
     let i = 0;
     while (i < count) {
       const [x, z] = spot(rng, 42, 0.8);
-      if (isInPond(x, z, 0.3) || isInBuilding(x, z, 0.05) || inWater(x, z)) continue;
+      if (isInPond(x, z, 0.3) || isInBuilding(x, z, 0.05) || inWater(x, z) || onStairs(x, z, -0.1)) continue;
       const y = terrain.heightAt(x, z);
       p.set(x, y - 0.02, z);
       e.set(range(rng, -0.12, 0.12), rng() * Math.PI * 2, range(rng, -0.12, 0.12));
@@ -140,7 +142,7 @@ export class Grass {
         if (rng() > keep) continue;
         const x = gx + rng() * CELL;
         const z = gz + rng() * CELL;
-        if (isInPond(x, z, 0.3) || isInBuilding(x, z, 0.05) || inWater(x, z)) continue;
+        if (isInPond(x, z, 0.3) || isInBuilding(x, z, 0.05) || inWater(x, z) || onStairs(x, z, -0.1)) continue;
         const key = `${Math.floor(x / SECTOR)},${Math.floor(z / SECTOR)}`;
         let list = lists.get(key);
         if (!list) lists.set(key, (list = []));
@@ -216,14 +218,22 @@ export class Grass {
     i = 0;
     while (i < fCount) {
       // Blomster i klynger med samme farge, som i en eng
-      const [cx, cz] = spot(rng, 38, 0.7);
+      let [cx, cz] = spot(rng, 38, 0.7);
       const colour = pick(rng, colours);
       const cluster = 5 + Math.floor(rng() * 14);
-      const spread = range(rng, 0.8, 2.4);
+      let spread = range(rng, 0.8, 2.4);
+      if (i < fCount * GARDEN) {
+        // Hagen: tette bed inntil veggene og nedover haugen
+        const a = rng() * Math.PI * 2;
+        const r = range(rng, 3.2, PLACES.knoll.foot);
+        cx = PLACES.knoll.x + Math.cos(a) * r;
+        cz = PLACES.knoll.z + Math.sin(a) * r;
+        spread = range(rng, 0.5, 1.1);
+      }
       for (let k = 0; k < cluster && i < fCount; k++) {
         const x = cx + range(rng, -spread, spread);
         const z = cz + range(rng, -spread, spread);
-        if (isInPond(x, z, 0.6) || isInBuilding(x, z, 0.3) || inWater(x, z)) continue;
+        if (isInPond(x, z, 0.6) || isInBuilding(x, z, 0.3) || inWater(x, z) || onStairs(x, z)) continue;
         p.set(x, terrain.heightAt(x, z) - 0.02, z);
         e.set(range(rng, -0.2, 0.2), rng() * Math.PI * 2, range(rng, -0.2, 0.2));
         q.setFromEuler(e);

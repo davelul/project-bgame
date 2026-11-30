@@ -1,5 +1,6 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { solidPaint } from './painted/paint';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createRng, range } from '../core/random';
 import { PATH, WORLD } from './layout';
@@ -105,7 +106,7 @@ export class Ruin {
       this.add(parts, x, z, range(rng, 0.5, 0.8), range(rng, 0.4, 0.55), range(rng, 0.9, 1.5), q, 0.1, rng() < 0.6);
     }
 
-    const stoneMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 });
+    const stoneMat = solidPaint('#ffffff', { local: false, strokes: 0.4, strokes3d: true, moss: { color: '#6f9c38', amount: 0.8 } }, { vertexColors: true });
     const merged = mergeGeometries(parts)!;
     merged.computeVertexNormals();
     const mesh = new THREE.Mesh(merged, stoneMat);

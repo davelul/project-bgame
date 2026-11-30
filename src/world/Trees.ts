@@ -1,8 +1,8 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { createRng, range } from '../core/random';
-import { isInBuilding, isOpenGround, WORLD } from './layout';
+import { createRng, range, valueNoise2D } from '../core/random';
+import { isInBuilding, isOpenGround, PLACES, WORLD } from './layout';
 import type { Terrain } from './Terrain';
 import { isInGorge, isInPond } from './terrainHeight';
 import { SectorBatch } from './SectorBatch';
@@ -51,6 +51,95 @@ function buildTree(rng: () => number, height: number, magic: boolean): Built {
   return { geo, height, trunkRadius, palette };
 }
 
+/** Det hule kjempetreet: hvor høy den hule stammen er, og hvor tykk veggen er (m). */
+const HOLLOW = { height: 14, base: 4.9, top: 3.1, wall: 0.95, doorHalf: 0.36, doorHeight: 4.3, crownAt: 10 } as const;
+
+/**
+ * Den hule stammen til kjempetreet: en tykk vegg av bark med røtter som
+ * brer seg utover, et rom inni og en buet åpning du kan gå inn gjennom.
+ * Åpningen vender mot +x før treet snus.
+ */
+function hollowBole(): THREE.BufferGeometry {
+  const nA = 64;
+  const nH = 28;
+  const m = 3; // så mange ruter på hver side av midten er åpningen
+  const pos: number[] = [];
+  const idx: number[] = [];
+  const yAt = (r: number) => -1.6 + (r / nH) * (HOLLOW.height + 1.6);
+  /** Halve bredden på åpningen (radianer) i denne høyden: en bue. */
+  const doorAt = (y: number) => (y < HOLLOW.doorHeight ? HOLLOW.doorHalf * Math.sqrt(Math.max(0, 1 - Math.pow(Math.max(0, y) / HOLLOW.doorHeight, 2.4))) : 0);
+  const angle = (j: number, y: number) => {
+    const w = doorAt(y);
+    const k = j <= nA / 2 ? j : j - nA; // -nA/2 … nA/2
+    if (Math.abs(k) <= m) return (k / m) * Math.max(w, 0.02);
+    const t = (Math.abs(k) - m) / (nA / 2 - m);
+    return Math.sign(k) * (Math.max(w, 0.02) + t * (Math.PI - Math.max(w, 0.02)));
+  };
+  const outer = (a: number, y: number) => {
+    const t = Math.min(1, Math.max(0, y / HOLLOW.height));
+    const taper = HOLLOW.base + (HOLLOW.top - HOLLOW.base) * Math.pow(t, 0.7);
+    // Røtter: brede rygger nederst som glir ut i stammen oppover
+    const roots = Math.pow(Math.abs(Math.sin(a * 3.5 + 0.6)), 2.2) * 2.3 * Math.exp(-Math.max(0, y + 0.3) / 2.3);
+    const bumps = (valueNoise2D(a * 2.2 + 3, y * 0.5, 41) - 0.5) * 0.5 + (valueNoise2D(a * 6, y * 1.6, 43) - 0.5) * 0.16;
+    return taper + roots + bumps;
+  };
+  const inner = (a: number, y: number) => {
+    const t = Math.min(1, Math.max(0, y / HOLLOW.height));
+    const taper = HOLLOW.base + (HOLLOW.top - HOLLOW.base) * Math.pow(t, 0.7) - HOLLOW.wall + (valueNoise2D(a * 3, y * 0.8, 47) - 0.5) * 0.25;
+    // Rommet lukker seg som en kuppel under krona
+    const roof = HOLLOW.crownAt - 0.6;
+    return taper * Math.sqrt(Math.max(0.0004, 1 - Math.pow(Math.max(0, y) / roof, 3)));
+  };
+  // Ytterside, innside og toppen
+  const vOuter = (r: number, j: number) => r * nA + (j % nA);
+  const vInner = (r: number, j: number) => (nH + 1) * nA + r * nA + (j % nA);
+  for (const shell of [outer, inner]) {
+    for (let r = 0; r <= nH; r++) {
+      const y = yAt(r);
+      for (let j = 0; j < nA; j++) {
+        const a = angle(j, y);
+        const rad = shell === inner && y > HOLLOW.crownAt - 0.6 ? 0.02 : shell(a, y);
+        pos.push(Math.cos(a) * rad, shell === inner ? Math.min(y, HOLLOW.crownAt - 0.6) : y, Math.sin(a) * rad);
+      }
+    }
+  }
+  const isDoor = (r: number, j: number) => {
+    const k = j < nA / 2 ? j : j - nA;
+    return k >= -m && k < m && yAt(r + 1) > -0.4 && doorAt(yAt(r)) > 0;
+  };
+  for (let r = 0; r < nH; r++) {
+    for (let j = 0; j < nA; j++) {
+      if (isDoor(r, j)) continue;
+      idx.push(vOuter(r, j), vOuter(r + 1, j), vOuter(r, j + 1), vOuter(r, j + 1), vOuter(r + 1, j), vOuter(r + 1, j + 1));
+      idx.push(vInner(r, j), vInner(r, j + 1), vInner(r + 1, j), vInner(r, j + 1), vInner(r + 1, j + 1), vInner(r + 1, j));
+    }
+    // Karmen: veggen mellom ytterside og innside i åpningen
+    if (isDoor(r, 0)) {
+      for (const [j, flip] of [[m, false], [nA - m, true]] as const) {
+        const a = vOuter(r, j);
+        const b = vOuter(r + 1, j);
+        const c = vInner(r, j);
+        const d = vInner(r + 1, j);
+        if (flip) idx.push(a, b, c, c, b, d);
+        else idx.push(a, c, b, c, d, b);
+      }
+    }
+  }
+  // Lokk på toppen
+  const cap = pos.length / 3;
+  pos.push(0, HOLLOW.height + 0.3, 0);
+  for (let j = 0; j < nA; j++) idx.push(vOuter(nH, j), cap, vOuter(nH, j + 1));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  const bark = new THREE.Color(BARK_VERTEX);
+  const col = new Float32Array(pos.length);
+  for (let i = 0; i < col.length; i += 3) bark.toArray(col, i);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+
 export class Trees {
   readonly group = new THREE.Group();
   readonly trees: TreeInfo[] = [];
@@ -84,7 +173,7 @@ export class Trees {
     const variants: Built[] = [];
     for (let i = 0; i < 18; i++) variants.push(buildTree(rng, range(rng, 24, 34), i % 9 === 8));
 
-    const builts: { built: Built; scale: number }[] = [];
+    const builts: { built: Built; scale: number; lift?: number }[] = [];
     const place = (count: number, minR: number, maxR: number, big: boolean, shared = false) => {
       let tries = 0;
       let placed = 0;
@@ -121,6 +210,30 @@ export class Trees {
       }
     };
 
+    // Det hule kjempetreet: en hul stamme du kan gå inn i, med en stor krone på toppen
+    {
+      const h = PLACES.hollowTree;
+      // Krona: et eget, svært tre som vokser ut av toppen av den hule stammen
+      const crownGeo = buildPaintedTree({ height: 46, trunkRadius: HOLLOW.top * 0.9, style: 'dense', seed: WORLD.seed + 404, detail: DETAIL });
+      crownGeo.leaves.dispose();
+      crownGeo.trunk.deleteAttribute('uv');
+      const crown: Built = { geo: crownGeo, height: 46, trunkRadius: HOLLOW.top, palette: 0 };
+      const bole = hollowBole();
+      const upper = crown.geo.trunk.clone().translate(0, HOLLOW.crownAt, 0);
+      const geo = mergeGeometries([bole, upper])!;
+      geo.computeBoundingBox();
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.position.set(h.x, terrain.heightAt(h.x, h.z), h.z);
+      mesh.rotation.y = -h.door;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData.shared = false;
+      this.group.add(mesh);
+      this.hollow = { index: 0, bole };
+      this.trees.push({ x: h.x, z: h.z, height: crown.height + HOLLOW.crownAt, trunkRadius: HOLLOW.base });
+      builts.push({ built: crown, scale: 1, lift: HOLLOW.crownAt });
+    }
+
     place(22, WORLD.innerForest.min, WORLD.innerForest.max, true);
     place(70, WORLD.outerForest.min, WORLD.outerForest.max, false);
     place(270, WORLD.deepForest.min, WORLD.deepForest.max, false, true);
@@ -129,10 +242,12 @@ export class Trees {
     this.batch = new SectorBatch(this.group.children as THREE.Mesh[], material, 32, (i) => this.trees[i]!.height > 0 && !this.parts[i]);
 
     this.leaves = new TreeLeaves(LEAF_PALETTES, this.trees.length, 32, (x, z) => terrain.heightAt(x, z));
-    builts.forEach(({ built, scale }, i) => {
+    builts.forEach(({ built, scale, lift }, i) => {
       const mesh = this.group.children[i]!;
       mesh.updateMatrixWorld();
-      this.leaves.add(i, { cards: built.geo.cardList, clusters: built.geo.clusters, matrix: mesh.matrixWorld.clone(), scale, palette: built.palette });
+      const matrix = mesh.matrixWorld.clone();
+      if (lift) matrix.multiply(new THREE.Matrix4().makeTranslation(0, lift, 0));
+      this.leaves.add(i, { cards: built.geo.cardList, clusters: built.geo.clusters, matrix, scale, palette: built.palette });
     });
     this.leaves.sync();
   }
@@ -151,6 +266,9 @@ export class Trees {
     this.leaves.cull(x, z, far);
   }
 
+  /** Det hule kjempetreet: hvilket tre det er, og formen på den hule stammen (til hitboksen). */
+  private hollow: { index: number; bole: THREE.BufferGeometry } | null = null;
+
   /** Collideren til hvert tre (samme rekkefølge som `trees` og meshene). */
   readonly colliders: (RAPIER.Collider | null)[] = [];
   /** Delene et kuttet tre består av nå (i verden), til neste kutt. */
@@ -159,10 +277,20 @@ export class Trees {
   readonly groundY: number[] = [];
 
   createColliders(world: RAPIER.World, R: typeof RAPIER, terrain: Terrain): void {
-    for (const t of this.trees) {
+    for (const [i, t] of this.trees.entries()) {
       const half = t.height * 0.35;
       const ground = terrain.heightAt(t.x, t.z);
       this.groundY.push(ground);
+      if (this.hollow?.index === i) {
+        // Hitboksen følger den hule stammen nøyaktig, så du kan gå inn gjennom åpningen
+        const mesh = this.group.children[i]!;
+        mesh.updateMatrixWorld();
+        const g = this.hollow.bole.clone().applyMatrix4(mesh.matrixWorld);
+        const desc = R.ColliderDesc.trimesh(new Float32Array(g.getAttribute('position').array), new Uint32Array(g.index!.array));
+        this.colliders.push(desc ? world.createCollider(desc) : null);
+        g.dispose();
+        continue;
+      }
       this.colliders.push(world.createCollider(R.ColliderDesc.cylinder(half, t.trunkRadius * 0.85).setTranslation(t.x, ground + half, t.z)));
     }
   }

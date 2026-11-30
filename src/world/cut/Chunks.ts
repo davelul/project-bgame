@@ -8,6 +8,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BreakSounds } from '../../audio/BreakSounds';
+import { solidPaint } from '../painted/paint';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 
 export type ChunkMaterial = 'wood' | 'stone';
@@ -61,7 +62,7 @@ export const CHUNKS = {
 /** Når et støt er hardt nok til å lage lyd (som for rusk). */
 const HIT = { minSpeed: 0.9, minAccel: 70 } as const;
 
-export const CHUNK_MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 });
+export const CHUNK_MATERIAL = solidPaint('#ffffff', { strokes: 0.4, strokes3d: true }, { vertexColors: true, flatShading: true });
 
 /** Lengste side av boksen rundt en del. */
 function extentOf(g: THREE.BufferGeometry): number {
