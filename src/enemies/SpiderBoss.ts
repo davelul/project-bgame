@@ -11,7 +11,9 @@
  * - Eggsekker: kaster egg som klekkes til små edderkopper om du ikke
  *   skyter dem i stykker.
  * - Giftsprut: en grønn kjegle foran henne. Står du der, blir du forgiftet.
- * - Bitt: kommer du for nær, biter hun.
+ * - Nærkamp: står du foran henne, reiser hun seg og kaster seg fram med
+ *   et bitt. Står du ved siden av eller bak, løfter hun et bein og
+ *   stikker det ned der du står (en rød ring varsler).
  *
  * Under halve livet (fase to) blir hun raskere, soppene gløder rødt, og hun
  * spinner nettvegger i en ring rundt deg med noen få åpninger.
@@ -75,7 +77,7 @@ export function buildSilk(): THREE.Group {
   return g;
 }
 
-type Act = 'walk' | 'bite' | 'volley' | 'eggs' | 'venom' | 'rear';
+type Act = 'walk' | 'bite' | 'stab' | 'volley' | 'eggs' | 'venom' | 'rear';
 
 interface Leg {
   /** Hofta i kroppens rom (fram er +z). */
@@ -116,6 +118,10 @@ export class SpiderBoss extends Monster {
   private readonly bodyMat: THREE.MeshStandardMaterial;
   private readonly cone: THREE.Mesh;
   private readonly coneMat: THREE.MeshBasicMaterial;
+  /** Den røde ringen der beinet skal stikke. */
+  private readonly ring: THREE.Group;
+  private readonly ringMat: THREE.MeshBasicMaterial;
+  private readonly ringFillMat: THREE.MeshBasicMaterial;
 
   private x: number;
   private z: number;
@@ -130,6 +136,12 @@ export class SpiderBoss extends Monster {
   private lastAttack: SpiderAttack | null = null;
   private biteT = 0;
   private bitten = false;
+  /** Hodet dukker ned i bittet (0–1). */
+  private dip = 0;
+  private stabT = 1;
+  private stabLeg: Leg | null = null;
+  private readonly stabAt = new THREE.Vector3();
+  private stabbed = false;
   private touchT = 0;
   private shots: { x: number; z: number }[] = [];
   private shotI = 0;
@@ -318,6 +330,17 @@ export class SpiderBoss extends Monster {
     rim.renderOrder = 4;
     this.cone.add(rim);
     this.fx.add(this.cone);
+    // Ringen for beinstikket
+    this.ringMat = new THREE.MeshBasicMaterial({ color: '#ff4a3a', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+    this.ringFillMat = this.ringMat.clone();
+    this.ring = new THREE.Group();
+    const ringEdge = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 32).rotateX(-Math.PI / 2), this.ringMat);
+    const ringFill = new THREE.Mesh(new THREE.CircleGeometry(0.82, 32).rotateX(-Math.PI / 2), this.ringFillMat);
+    ringEdge.renderOrder = 4;
+    ringFill.renderOrder = 3;
+    this.ring.add(ringFill, ringEdge);
+    this.ring.visible = false;
+    this.fx.add(this.ring);
     this.fx.name = 'spider-boss-fx';
     this.root.name = 'spider-boss';
     physics.link(body, this.root);
@@ -370,6 +393,7 @@ export class SpiderBoss extends Monster {
     this.t += dt;
     this.touchT -= dt;
     this.biteT -= dt;
+    this.stabT -= dt;
     const maxHp = w.playerMaxHp;
     const px = w.player.x;
     const pz = w.player.z;
@@ -392,7 +416,7 @@ export class SpiderBoss extends Monster {
     const want = Math.atan2(px - this.x, pz - this.z);
     let d = want - this.yaw;
     d = Math.atan2(Math.sin(d), Math.cos(d));
-    const turn = B.turn * (this.act === 'venom' && this.t > B.venomWindup ? 0.25 : this.act === 'walk' ? 1 : 0.6) * dt;
+    const turn = B.turn * (this.act === 'stab' ? 0 : this.act === 'venom' && this.t > B.venomWindup ? 0.25 : this.act === 'walk' ? 1 : 0.6) * dt;
     this.yaw += Math.max(-turn, Math.min(turn, d));
 
     let speed = 0;
@@ -407,7 +431,12 @@ export class SpiderBoss extends Monster {
           this.strafeT = 2 + this.rng() * 2;
           this.strafe = this.rng() < 0.5 ? -1 : 1;
         }
-        if (flat > keep + 1) {
+        const close = flat <= B.stabRange;
+        if (close) {
+          // Du er inntil henne: hun står og snur seg mot deg, klar til å slå
+          dirX = 0;
+          dirZ = 0;
+        } else if (flat > keep + 1) {
           dirX = Math.sin(this.yaw);
           dirZ = Math.cos(this.yaw);
         } else {
@@ -418,12 +447,18 @@ export class SpiderBoss extends Monster {
           dirZ = Math.cos(a) + Math.cos(want) * inward;
           speed *= 0.6;
         }
-        // Bitt når du er nær
-        if (edge <= B.biteReach && this.biteT <= 0) {
+        // Nærkamp: bitt foran, beinstikk ved siden av og bak
+        const front = Math.abs(d) < 0.75;
+        if (flat <= B.biteRange && front && this.biteT <= 0) {
           this.start('bite', w);
           break;
         }
-        this.nextAttack -= dt;
+        if (close && this.stabT <= 0 && (!front || this.biteT > 0.4)) {
+          this.start('stab', w);
+          break;
+        }
+        // Står du inntil henne, kommer angrepene på avstand sjeldnere
+        this.nextAttack -= close ? dt * 0.4 : dt;
         if (this.rage && this.wallT >= B.wallEvery) {
           this.start('rear', w);
           break;
@@ -436,22 +471,86 @@ export class SpiderBoss extends Monster {
         break;
       }
       case 'bite': {
-        this.fangOpen = Math.min(1, this.t / B.biteWindup);
-        dirX = Math.sin(this.yaw);
-        dirZ = Math.cos(this.yaw);
-        speed = this.t < B.biteWindup ? 1.2 : 0;
-        if (!this.bitten && this.t >= B.biteWindup) {
-          this.bitten = true;
-          this.fangOpen = 0;
-          const m = this.mouth;
-          this.sounds.bite(m.x, m.y, m.z);
-          if (w.playerAlive && edge <= B.biteReach + 0.6) {
-            w.hurtPlayer(B.biteDamage * maxHp, new THREE.Vector3(this.x, w.player.y + 1, this.z));
-            const k = B.biteKnock / Math.max(0.1, flat);
-            w.knockPlayer((px - this.x) * k, (pz - this.z) * k);
+        // Reiser seg og trekker seg litt tilbake, kaster seg fram og smeller kjevene sammen
+        const wind = B.biteWindup;
+        const fwdX = Math.sin(this.yaw);
+        const fwdZ = Math.cos(this.yaw);
+        if (this.t < wind) {
+          const k = this.t / wind;
+          this.fangOpen = k;
+          this.rear = 0.5 * Math.sin((k * Math.PI) / 2);
+          dirX = -fwdX;
+          dirZ = -fwdZ;
+          speed = 1.2;
+        } else if (this.t < wind + 0.16) {
+          // Utfallet
+          if (this.dip === 0) {
+            this.vx = fwdX * B.biteLunge;
+            this.vz = fwdZ * B.biteLunge;
+          }
+          this.dip = 1;
+          this.rear = Math.max(0, 0.5 - (this.t - wind) * 5);
+          this.fangOpen = 1;
+          dirX = fwdX;
+          dirZ = fwdZ;
+          speed = B.biteLunge;
+          if (!this.bitten && this.t >= wind + 0.1) {
+            this.bitten = true;
+            this.fangOpen = 0;
+            const m = this.mouth;
+            this.sounds.bite(m.x, m.y, m.z);
+            const ahead = (px - this.x) * fwdX + (pz - this.z) * fwdZ;
+            if (w.playerAlive && ahead > 0 && Math.hypot(px - m.x, pz - m.z) <= B.biteReach) {
+              w.hurtPlayer(B.biteDamage * maxHp, new THREE.Vector3(m.x, w.player.y + 1, m.z));
+              const k = B.biteKnock / Math.max(0.1, flat);
+              w.knockPlayer((px - this.x) * k, (pz - this.z) * k);
+              w.shake(0.3, px, pz);
+            }
+          }
+        } else {
+          this.rear = 0;
+          speed = 0;
+        }
+        if (this.t >= wind + 0.6) this.toWalk(0.4);
+        break;
+      }
+      case 'stab': {
+        // Løfter et bein høyt og stikker det ned der du står
+        const wind = B.stabWindup;
+        if (this.t < wind * 0.65) this.stabAt.set(px, w.groundAt(px, pz), pz);
+        this.ring.visible = this.t < wind + 0.05;
+        if (this.ring.visible) {
+          const k = Math.min(1, this.t / wind);
+          this.ring.position.set(this.stabAt.x, this.stabAt.y + 0.3, this.stabAt.z);
+          this.ring.scale.setScalar((B.stabRadius + 0.2) * (1.25 - 0.25 * k));
+          this.ringMat.opacity = 0.35 + 0.45 * k + Math.sin(this.t * 34) * 0.1;
+          this.ringFillMat.opacity = 0.08 + 0.17 * k;
+        }
+        if (!this.stabbed && this.t >= wind + 0.07) {
+          this.stabbed = true;
+          const a = this.stabAt;
+          this.sounds.stab(a.x, a.y, a.z);
+          w.shake(0.22, a.x, a.z);
+          for (let i = 0; i < 12; i++) {
+            const ang = this.rng() * Math.PI * 2;
+            const s = 1.5 + this.rng() * 2.5;
+            w.dust.spawn({ x: a.x, y: a.y + 0.1, z: a.z, vx: Math.cos(ang) * s, vy: 1.5 + this.rng() * 2.5, vz: Math.sin(ang) * s, color: new THREE.Color('#7a6a55'), life: 0.6, size: 0.2, gravity: 9 });
+          }
+          const dx = px - a.x;
+          const dz = pz - a.z;
+          const dd = Math.hypot(dx, dz);
+          if (w.playerAlive && dd <= B.stabRadius + 0.4) {
+            w.hurtPlayer(B.stabDamage * maxHp, new THREE.Vector3(a.x, w.player.y + 1, a.z));
+            // Bort fra stikket (eller bort fra henne hvis det traff midt på)
+            const ox = dd > 0.2 ? dx / dd : (px - this.x) / Math.max(0.1, flat);
+            const oz = dd > 0.2 ? dz / dd : (pz - this.z) / Math.max(0.1, flat);
+            w.knockPlayer(ox * B.stabKnock, oz * B.stabKnock);
           }
         }
-        if (this.t >= B.biteWindup + 0.45) this.toWalk(0.6);
+        if (this.t >= wind + 0.5) {
+          this.stabLeg = null;
+          this.toWalk(0.3);
+        }
         break;
       }
       case 'volley': {
@@ -593,15 +692,37 @@ export class SpiderBoss extends Monster {
     }
   }
 
-  private start(a: SpiderAttack | 'bite' | 'rear', w: MonsterWorld): void {
+  private start(a: SpiderAttack | 'bite' | 'stab' | 'rear', w: MonsterWorld): void {
     this.act = a;
     this.t = 0;
     this.cone.visible = false;
     this.rear = 0;
     const c = this.centre();
+    this.ring.visible = false;
+    this.stabLeg = null;
+    const melee = this.rage ? B.meleeRage : 1;
     if (a === 'bite') {
       this.bitten = false;
-      this.biteT = B.biteEvery;
+      this.dip = 0;
+      this.biteT = B.biteEvery * melee;
+      this.sounds.hiss(c.x, c.y, c.z, 0.4);
+      return;
+    }
+    if (a === 'stab') {
+      this.stabbed = false;
+      this.stabT = B.stabEvery * melee;
+      this.stabAt.set(w.player.x, w.groundAt(w.player.x, w.player.z), w.player.z);
+      // Beinet som står nærmest der du er
+      let best = Infinity;
+      for (const l of this.legs) {
+        const f = this.toWorld(l.rest, this.tmp2);
+        const dd = Math.hypot(f.x - w.player.x, f.z - w.player.z);
+        if (dd < best) {
+          best = dd;
+          this.stabLeg = l;
+        }
+      }
+      this.sounds.hiss(c.x, c.y, c.z, 0.35);
       return;
     }
     if (a === 'rear') {
@@ -624,12 +745,16 @@ export class SpiderBoss extends Monster {
   private toWalk(extra = 0): void {
     this.act = 'walk';
     this.t = 0;
+    this.ring.visible = false;
+    this.stabLeg = null;
     this.nextAttack = (this.rage ? B.attackEveryRage : B.attackEvery) * (0.8 + this.rng() * 0.4) + extra;
     this.cone.visible = false;
   }
 
   protected dying(): void {
     this.cone.visible = false;
+    this.ring.visible = false;
+    this.stabLeg = null;
     this.poisonT = 0;
   }
 
@@ -641,7 +766,8 @@ export class SpiderBoss extends Monster {
     const dead = this.dead ? Math.min(1, this.deadT / 1.2) : 0;
     const r = this.rage ? Math.min(1, this.rageT / B.rageBlend) : 0;
     // Kroppen: puster, reiser seg, bakkroppen vippes
-    this.torso.rotation.x = -this.rear * 0.55 + dead * 0.15;
+    this.torso.rotation.x = -this.rear * 0.55 + dead * 0.15 + this.dip * 0.28;
+    if (this.act !== 'bite' || this.t > B.biteWindup + 0.16) this.dip *= Math.max(0, 1 - dt * 5);
     this.torso.position.y = -dead * 1.2 + Math.sin(this.breathe * 2.2) * 0.03;
     const abdTarget = this.dead ? -0.2 : this.abdTilt;
     this.abdomen.rotation.x += (-abdTarget * 0.6 - this.abdomen.rotation.x) * Math.min(1, dt * 8);
@@ -685,7 +811,19 @@ export class SpiderBoss extends Monster {
         const wx = root.x + l.rest.x * cs + l.rest.z * sn + this.vx * 0.32;
         const wz = root.z - l.rest.x * sn + l.rest.z * cs + this.vz * 0.32;
         const wantFront = l.hip.z > 0.3 && this.rear > 0.2;
-        if (l.stepT >= 0) {
+        if (l === this.stabLeg) {
+          // Beinstikket: løftes høyt over deg, så rett ned
+          l.stepT = -1;
+          const wind = B.stabWindup;
+          const tx = this.stabAt.x - hx;
+          const tz = this.stabAt.z - hz;
+          const tl = Math.hypot(tx, tz) || 1;
+          const reach = Math.min(tl * 0.7, 3.4);
+          const up = this.tmp2.set(hx + (tx / tl) * reach, hy + 2.6, hz + (tz / tl) * reach);
+          if (this.t < wind) l.foot.lerp(up, Math.min(1, dt * 9));
+          else if (this.t < wind + 0.07) l.foot.lerpVectors(up, this.stabAt, (this.t - wind) / 0.07);
+          else l.foot.copy(this.stabAt);
+        } else if (l.stepT >= 0) {
           l.stepT += dt / stepTime;
           const k = Math.min(1, l.stepT);
           l.foot.lerpVectors(l.from, l.to, k);
@@ -753,6 +891,9 @@ export class SpiderBoss extends Monster {
     super.dispose();
     this.coneMat.dispose();
     this.cone.geometry.dispose();
+    this.ringMat.dispose();
+    this.ringFillMat.dispose();
+    for (const c of this.ring.children) (c as THREE.Mesh).geometry.dispose();
     (this.cone.children[0] as THREE.Mesh).geometry.dispose();
   }
 }

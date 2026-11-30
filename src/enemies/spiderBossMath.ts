@@ -20,13 +20,28 @@ export const SPIDER_BOSS = tune('bosses', 'SPIDER_BOSS', {
   /** Hun liker å holde seg et stykke unna (m) og skyte; kommer du nærmere, biter hun. */
   keepAway: 7,
 
-  /** Bitt: hvor langt det når fra kanten av kroppen (m), skade (andel av maks liv), tid før det smeller og tid mellom bitt (s). */
-  biteReach: 1.6,
+  /** Bitt foran: hvor nær du må stå (m fra midten av henne) før hun går til angrep, og hvor langt kjevene når fra munnen etter utfallet (m). */
+  biteRange: 4.8,
+  biteReach: 2.1,
+  /** Bittet: skade (andel av maks liv), tid hun reiser seg før utfallet og tid mellom bitt (s). */
   biteDamage: 0.14,
-  biteWindup: 0.45,
+  biteWindup: 0.55,
   biteEvery: 1.8,
+  /** Hvor fort hun kaster seg fram når hun biter (m/s). */
+  biteLunge: 10,
   /** Hvor hardt bittet dytter deg bort (m/s). */
   biteKnock: 9,
+  /** Beinstikk når du står ved siden av eller bak henne: hvor nær du må være (m fra midten) og hvor stort treffet er (radius, m). */
+  stabRange: 5.6,
+  stabRadius: 1.2,
+  /** Stikket: skade (andel av maks liv), tid beinet løftes og tid mellom stikk (s). */
+  stabDamage: 0.1,
+  stabWindup: 0.6,
+  stabEvery: 2.2,
+  /** Hvor hardt stikket dytter deg (m/s). */
+  stabKnock: 6,
+  /** Nærkampangrepene kommer så mye oftere når hun er sint (gange). */
+  meleeRage: 0.75,
 
   /** Tid mellom angrepene (s): vanlig og sint. */
   attackEvery: 3.4,

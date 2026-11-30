@@ -101,6 +101,16 @@ export class SpiderBossSounds {
     ping(a.ctx, a.out, a.t, 'square', 320, 160, 0.08, 0.1);
   }
 
+  /** Et bein stikker ned i bakken: sus og et hardt dunk. */
+  stab(x: number, y: number, z: number): void {
+    const a = this.at(x, y, z, 6, 70);
+    if (!a) return;
+    noiseBurst(this.audio, a.out, a.t - 0.004, 'bandpass', 900, 2600, 1.5, 0.002, 0.08, 0.12, 'white');
+    noiseBurst(this.audio, a.out, a.t + 0.06, 'lowpass', 420, 90, 1, 0.002, 0.22, 0.4, 'brown');
+    noiseBurst(this.audio, a.out, a.t + 0.06, 'bandpass', 1900, 0, 3, 0.001, 0.04, 0.2, 'white');
+    ping(a.ctx, a.out, a.t + 0.06, 'sine', 110, 45, 0.25, 0.2);
+  }
+
   /** En nettvegg rives ned. */
   tear(x: number, y: number, z: number): void {
     const a = this.at(x, y, z, 4, 60);
