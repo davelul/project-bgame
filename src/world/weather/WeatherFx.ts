@@ -1,5 +1,5 @@
 /**
- * Hvordan været ser ut: himmelfarge, lys, tåke, skyer som driver med
+ * Hvordan været ser ut: himmelfarge, lys, tåke, malte skyer som driver med
  * vinden, regn rundt kameraet med små plask, våt og mørkere bakke og
  * blader som blåser forbi. Leser bare tallene fra `WeatherState`.
  *
@@ -12,10 +12,11 @@ import type { Quality } from '../../core/settings';
 import type { Particles } from '../../fx/Particles';
 import type { WeatherState } from './weather';
 import { waterUniforms } from '../water/paintedWater';
+import type { CloudLayer } from '../Sky';
 
 /** Fargene himmelen glir mellom. */
 const SKY = {
-  clear: { top: new THREE.Color('#4a9bff'), horizon: new THREE.Color('#cfeaff'), bottom: new THREE.Color('#bfe3c8') },
+  clear: { top: new THREE.Color('#2166d1'), horizon: new THREE.Color('#bde3f8'), bottom: new THREE.Color('#9eccb3') },
   overcast: { top: new THREE.Color('#7d8c9c'), horizon: new THREE.Color('#bcc5cc'), bottom: new THREE.Color('#a9b5ad') },
   fog: new THREE.Color('#c8d0d3'),
   sun: new THREE.Color('#fff2c4'),
@@ -32,10 +33,15 @@ const SUN = { intensity: 2.6, hemi: 1.25, exposure: 1.05 };
 const WET_GROUND = new THREE.Color('#8d9590');
 const LEAVES = ['#d98a2b', '#c9a43a', '#9cbc4a', '#b4642c', '#e0b84a'].map((c) => new THREE.Color(c));
 const SPLASH = new THREE.Color('#d8e6f2');
-const GREY_CLOUD = new THREE.Color('#9aa3ab');
-const STORM_CLOUD = new THREE.Color('#4f5862');
-const CLOUD_GLOW = new THREE.Color('#5a6670');
-const STORM_GLOW = new THREE.Color('#242a31');
+/** Skyenes farger: der sola treffer og i skyggen under, i godvær, gråvær og storm. */
+const CLOUD = {
+  lit: new THREE.Color('#f3f0e8'),
+  shade: new THREE.Color('#8fa6d4'),
+  greyLit: new THREE.Color('#b9c0c7'),
+  greyShade: new THREE.Color('#7f8a96'),
+  stormLit: new THREE.Color('#5d6670'),
+  stormShade: new THREE.Color('#353c45'),
+};
 
 /** Antall regndråper per grafikkvalg. */
 const RAIN_DROPS: Record<Quality, number> = { low: 1800, medium: 4000, high: 7000 };
@@ -43,25 +49,10 @@ const RAIN_DROPS: Record<Quality, number> = { low: 1800, medium: 4000, high: 700
 const RAIN_BOX = { w: 44, h: 26 };
 const RAIN_SPEED = 21;
 
-const CLOUDS = 34;
-const PUFFS = 6;
-const CLOUD_FIELD = 230;
-
-interface Cloud {
-  x: number;
-  z: number;
-  y: number;
-  scale: number;
-  /** Puffene i skya, relativt til midten. */
-  puffs: { x: number; y: number; z: number; s: number }[];
-}
-
 export class WeatherFx {
   readonly rain: THREE.LineSegments;
-  readonly clouds: THREE.InstancedMesh;
   private readonly rainMat: THREE.ShaderMaterial;
-  private readonly cloudMat: THREE.MeshLambertMaterial;
-  private readonly cloudList: Cloud[] = [];
+  private readonly cloudLayer: CloudLayer;
   private readonly skyU: Record<string, THREE.IUniform>;
   private readonly fog: THREE.Fog;
   private readonly terrainMat: THREE.MeshLambertMaterial;
@@ -69,10 +60,6 @@ export class WeatherFx {
   private time = 0;
   private splashAcc = 0;
   private leafAcc = 0;
-  private readonly m = new THREE.Matrix4();
-  private readonly q = new THREE.Quaternion();
-  private readonly v = new THREE.Vector3();
-  private readonly s = new THREE.Vector3();
 
   constructor(
     scene: THREE.Scene,
@@ -165,33 +152,7 @@ export class WeatherFx {
     this.rain.name = 'rain';
     scene.add(this.rain);
 
-    // --- Skyer: klumper av kantete puffer som driver med vinden
-    const puff = new THREE.IcosahedronGeometry(1, 1);
-    this.cloudMat = new THREE.MeshLambertMaterial({ color: '#ffffff', flatShading: true, fog: false, emissive: '#5a6670', transparent: true });
-    this.clouds = new THREE.InstancedMesh(puff, this.cloudMat, CLOUDS * PUFFS);
-    this.clouds.frustumCulled = false;
-    this.clouds.name = 'clouds';
-    for (let i = 0; i < CLOUDS; i++) {
-      const puffs: Cloud['puffs'] = [];
-      const n = PUFFS;
-      for (let k = 0; k < n; k++) {
-        const along = (k / (n - 1) - 0.5) * 2;
-        puffs.push({
-          x: along * 2.2 + (this.rng() - 0.5) * 0.8,
-          y: (1 - Math.abs(along)) * 0.9 + this.rng() * 0.4,
-          z: (this.rng() - 0.5) * 1.6,
-          s: 1.1 + (1 - Math.abs(along)) * 0.9 + this.rng() * 0.4,
-        });
-      }
-      this.cloudList.push({
-        x: (this.rng() - 0.5) * CLOUD_FIELD * 2,
-        z: (this.rng() - 0.5) * CLOUD_FIELD * 2,
-        y: 62 + this.rng() * 30,
-        scale: 4 + this.rng() * 4,
-        puffs,
-      });
-    }
-    scene.add(this.clouds);
+    this.cloudLayer = sky.userData.clouds as CloudLayer;
   }
 
   setQuality(q: Quality): void {
@@ -214,8 +175,8 @@ export class WeatherFx {
     mul(this.skyU.bottomColor.value as THREE.Color, m.skyBottom);
     mul(this.skyU.sunColor.value as THREE.Color, m.sunDisc);
     mul(this.fog.color, m.fog);
-    mul(this.cloudMat.color, m.cloud);
-    mul(this.cloudMat.emissive, m.cloud);
+    mul(this.cloudLayer.uniforms.uLit.value, m.cloud);
+    mul(this.cloudLayer.uniforms.uShade.value, m.cloud);
     this.sun.color.setRGB(m.sunColor[0], m.sunColor[1], m.sunColor[2]);
     this.sun.intensity *= m.sun;
     this.hemi.color.setRGB(m.hemiSky[0], m.hemiSky[1], m.hemiSky[2]);
@@ -252,14 +213,16 @@ export class WeatherFx {
     // --- Våt bakke: mørkere
     this.terrainMat.color.setRGB(1, 1, 1).lerp(WET_GROUND, w.wet * 0.85);
 
-    // --- Skyer
-    const shown = Math.round(CLOUDS * Math.min(1, 0.18 + cloud * 0.95));
-    this.clouds.count = shown * PUFFS;
-    this.cloudMat.color.setRGB(1, 1, 1).lerp(GREY_CLOUD, Math.max(0, cloud - 0.3) * 1.2).lerp(STORM_CLOUD, st);
-    this.cloudMat.emissive.copy(CLOUD_GLOW).lerp(STORM_GLOW, st).lerp(SKY.flash, fl * 0.8);
+    // --- Skyer: flere og gråere jo mer overskyet, mørke i storm. De driver med vinden.
+    const cl = this.cloudLayer.uniforms;
+    cl.uCover.value = Math.min(1, 0.1 + cloud * 0.95);
+    cl.uLit.value.copy(CLOUD.lit).lerp(CLOUD.greyLit, Math.max(0, cloud - 0.3) * 1.3).lerp(CLOUD.stormLit, st).lerp(SKY.flash, fl * 0.8);
+    cl.uShade.value.copy(CLOUD.shade).lerp(CLOUD.greyShade, Math.max(0, cloud - 0.3) * 1.3).lerp(CLOUD.stormShade, st).lerp(SKY.flash, fl * 0.5);
     // I tåka forsvinner skyene i det grå
-    this.cloudMat.opacity = 1 - p.fog * 0.92;
-    this.clouds.visible = this.cloudMat.opacity > 0.02;
+    this.skyU.uCloudAlpha.value = 1 - p.fog * 0.92;
+    const drift = (0.25 + w.strength * 1.4) * dt * 0.012;
+    cl.uDrift.value.x -= Math.cos(w.windAngle) * drift;
+    cl.uDrift.value.z -= Math.sin(w.windAngle) * drift;
     this.applyMood();
     // Vannet farges av lyset akkurat nå, og speiler himmelen
     {
@@ -274,29 +237,9 @@ export class WeatherFx {
       waterUniforms.uGlitter.value = sunny * (1 - p.fog) * Math.min(1, this.mood.sun * 1.5);
       waterUniforms.uTime.value = this.time;
     }
-    const drift = 2 + w.strength * 9;
-    const cam = camera.getWorldPosition(this.v.set(0, 0, 0));
-    const cx = cam.x;
-    const cz = cam.z;
-    let n = 0;
-    for (let i = 0; i < shown; i++) {
-      const c = this.cloudList[i];
-      c.x += Math.cos(w.windAngle) * drift * dt;
-      c.z += Math.sin(w.windAngle) * drift * dt;
-      // Skyer som driver ut av feltet kommer inn igjen på andre siden
-      const F = CLOUD_FIELD;
-      c.x = cx - F + (((c.x - cx + F) % (2 * F)) + 2 * F) % (2 * F);
-      c.z = cz - F + (((c.z - cz + F) % (2 * F)) + 2 * F) % (2 * F);
-      // Lavere og større skyer når det er overskyet
-      const sc = c.scale * (1 + cloud * 0.6);
-      const y = c.y - cloud * 14;
-      for (const pf of c.puffs) {
-        this.s.set(pf.s * sc, pf.s * sc * 0.65, pf.s * sc);
-        this.m.compose(this.v.set(c.x + pf.x * sc, y + pf.y * sc * 0.7, c.z + pf.z * sc), this.q, this.s);
-        this.clouds.setMatrixAt(n++, this.m);
-      }
-    }
-    this.clouds.instanceMatrix.needsUpdate = true;
+    // De første stjernene kommer fram i skumringen
+    this.skyU.uStars.value = Math.max(0, (this.mood.glow - 0.3) / 0.7) * (1 - Math.min(1, cloud * 1.3)) * (1 - p.fog);
+    this.cloudLayer.render(this.gl);
 
     // --- Regn
     const amount = p.rain * this.rainDensity * (1 - shelter);
