@@ -50,6 +50,17 @@ export interface PaintOptions {
    * på avstand, egne farger per tre og løv som brenner opp.
    */
   cards?: { atlas: number; palettes: PaintPalette[]; treeState: THREE.Texture };
+  /**
+   * Fargene hentes fra fargen i hjørnene (eller per kopi) i stedet for fra
+   * paletten: skygge, mellomtone, lys og høylys lages ut fra den. Brukes av
+   * bakken, gresset og blomstene, så de glir over i hverandre og kan svis
+   * av brannen ved å endre fargen.
+   */
+  fromColor?: boolean;
+  /** Med `wind: 'grass'`: ikke mørkere nederst og ingen flekker (kronblader på blomster). */
+  flatBlade?: boolean;
+  /** Store, myke lyse og mørke flekker over bakken (0 = av). Gresset har dette alltid. */
+  patches?: number;
   /** Penselstrøk regnet ut fra hvor flaten er i verden, i stedet for fra teksturen (stammer i spillet). */
   strokes3d?: boolean;
   /** Der fargen i hjørnene er lysere enn denne (kuttflater), vises hjørnefargen i stedet for barken. */
@@ -290,7 +301,10 @@ const FRAG_OUT = /* glsl */ `
     tone += (paintTex.r - 0.5) * uPaintParams.w;
   #endif
 
-  #ifdef PAINT_GRASS
+  #ifdef PAINT_PATCHES
+    tone += (paintNoise(vPaintWorld.xz * 0.09) * 0.6 + paintNoise(vPaintWorld.xz * 0.31) * 0.4 - 0.5) * PAINT_PATCHES;
+  #endif
+  #if defined(PAINT_GRASS) && !defined(PAINT_FLAT_BLADE)
     // Mørkt nede ved rota, lyst i tuppen, og store flekker i enga
     float patchN = paintNoise(vPatch * 0.09) * 0.6 + paintNoise(vPatch * 0.31) * 0.4;
     tone = tone * mix(0.55, 1.0, vBladeY) + (patchN - 0.5) * 0.34;
@@ -309,6 +323,12 @@ const FRAG_OUT = /* glsl */ `
     vec3 palMid = uPalettes[paintPi + 1];
     vec3 palLight = uPalettes[paintPi + 2];
     vec3 palHigh = uPalettes[paintPi + 3];
+  #elif defined(PAINT_FROM_COLOR)
+    // Paletten lages av fargen på flaten: kjølige skygger, varme høylys
+    vec3 palLight = paintTex.rgb;
+    vec3 palShadow = palLight * vec3(0.36, 0.5, 0.58);
+    vec3 palMid = palLight * vec3(0.7, 0.8, 0.74);
+    vec3 palHigh = min(palLight * vec3(1.2, 1.18, 0.95) + vec3(0.05, 0.06, 0.0), vec3(1.0));
   #else
     vec3 palShadow = uPaintShadow;
     vec3 palMid = uPaintMid;
@@ -373,6 +393,9 @@ function defines(o: PaintOptions): Record<string, string> {
     d.PAINT_PALETTES = String(o.cards.palettes.length);
   }
   if (o.strokes3d) d.PAINT_STROKES3D = '';
+  if (o.fromColor) d.PAINT_FROM_COLOR = '';
+  if (o.flatBlade) d.PAINT_FLAT_BLADE = '';
+  if (o.patches) d.PAINT_PATCHES = o.patches.toFixed(3);
   if (o.cutRef) d.PAINT_CUTREF = '';
   return d;
 }

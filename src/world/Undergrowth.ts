@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createRng, pick, range } from '../core/random';
-import { windMaterial, type WindUniforms } from './Grass';
+import { paintedMaterial, type PaintPalette } from './painted/paint';
+import { buildLeafClump, GREEN_PALETTES } from './painted/PaintedTree';
+import { TreeLeaves } from './painted/TreeLeaves';
 import { isInBuilding, isOpenGround, WORLD } from './layout';
 import type { Terrain } from './Terrain';
 import { isInPond } from './terrainHeight';
@@ -11,11 +12,17 @@ import { isInPond } from './terrainHeight';
  * runde busker og små klynger med sopp. Alt er instanser, så tusenvis av
  * planter tegnes med noen få kall. De har ingen fysikk, du går gjennom dem.
  */
+/** Brukes ikke til fargene (de kommer fra hver plante), men materialet trenger en palett. */
+const PLANT_PALETTE: PaintPalette = { shadow: '#2a5a3a', mid: '#4f9a45', light: '#78c850', highlight: '#b6e06a' };
+
 export class Undergrowth {
   readonly group = new THREE.Group();
   private readonly meshes: { mesh: THREE.InstancedMesh; full: number }[] = [];
 
-  constructor(terrain: Terrain, wind: WindUniforms) {
+  /** Buskene: løvdotter som tegnes samlet, rute for rute. */
+  readonly bushes: TreeLeaves;
+
+  constructor(terrain: Terrain) {
     const rng = createRng(WORLD.seed + 51);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
@@ -58,48 +65,74 @@ export class Undergrowth {
       this.meshes.push({ mesh, full: i });
     };
 
-    // Bregner: seks blader som bøyer seg ut fra midten
-    const fronds: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 6; i++) {
-      const leaf = new THREE.ConeGeometry(0.16, 1.1, 3, 1);
-      leaf.scale(1, 1, 0.25);
-      leaf.translate(0, 0.55, 0);
-      leaf.rotateX(0.6 + (i % 2) * 0.25);
-      leaf.rotateY((i / 6) * Math.PI * 2);
-      fronds.push(leaf.toNonIndexed());
-      leaf.dispose();
+    // Bregner: buede blader som brer seg ut fra midten og vaier i vinden
+    const fp: number[] = [];
+    const fb: number[] = [];
+    const fi: number[] = [];
+    const FRONDS = 8;
+    for (let f = 0; f < FRONDS; f++) {
+      const a = (f / FRONDS) * Math.PI * 2 + rng() * 0.5;
+      const len = range(rng, 0.75, 1.1);
+      const rise = range(rng, 0.5, 0.8);
+      const rand = rng();
+      const base = fp.length / 3;
+      const SEG = 5;
+      for (let k = 0; k <= SEG; k++) {
+        const t = k / SEG;
+        // Bladet stiger først og bøyer seg så utover og ned i tuppen
+        const out = t * len;
+        const up = Math.sin(t * 2.2) * rise * 0.6;
+        const w = 0.16 * Math.sin(Math.min(1, t * 1.15 + 0.12) * Math.PI) + 0.01;
+        for (const side of [-1, 1]) {
+          fp.push(Math.cos(a) * out - Math.sin(a) * side * w, up, Math.sin(a) * out + Math.cos(a) * side * w);
+          fb.push(0.25 + t * 0.75, rand, 0.5);
+        }
+        if (k < SEG) {
+          const v = base + k * 2;
+          fi.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+        }
+      }
     }
-    const fernGeo = mergeGeometries(fronds)!;
-    fernGeo.computeVertexNormals();
-    const fernMat = windMaterial(new THREE.MeshStandardMaterial({ color: '#ffffff', flatShading: true, roughness: 0.9, side: THREE.DoubleSide }), wind, 0.25);
+    const fernGeo = new THREE.BufferGeometry();
+    fernGeo.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));
+    fernGeo.setAttribute('aBlade', new THREE.Float32BufferAttribute(fb, 3));
+    fernGeo.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(fp.length).fill(0).map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
+    fernGeo.setIndex(fi);
+    const fernMat = paintedMaterial({ palette: PLANT_PALETTE, fromColor: true, wind: 'grass', upNormal: true, wrap: 0.3, soft: 0.1, translucency: 0.3, shade: 0.45 }, { side: THREE.DoubleSide });
     place(new THREE.InstancedMesh(fernGeo, fernMat, 1400), 1400, ['#3f8f45', '#4fa64e', '#5bb858', '#357d48'], [0.7, 1.3]);
 
-    // Busker: noen runde klumper
-    const blobs: THREE.BufferGeometry[] = [];
-    for (const [x, y, z, r] of [[0, 0.45, 0, 0.6], [0.45, 0.35, 0.15, 0.45], [-0.35, 0.32, -0.2, 0.42], [0.05, 0.3, -0.45, 0.38]] as const) {
-      const b = new THREE.IcosahedronGeometry(r, 0);
-      b.translate(x, y, z);
-      blobs.push(b.toNonIndexed());
-      b.dispose();
+    // Busker: små klaser av løvdotter, malt som trekronene
+    const clumps = [0, 1, 2, 3, 4, 5].map((v) => {
+      const cl = [{ x: 0, y: 0.5, z: 0, r: 0.62 }];
+      const n = 2 + Math.floor(rng() * 3);
+      for (let k = 0; k < n; k++) {
+        const a = rng() * Math.PI * 2;
+        const r = range(rng, 0.36, 0.5);
+        cl.push({ x: Math.cos(a) * 0.5, y: range(rng, 0.28, 0.5), z: Math.sin(a) * 0.5, r });
+      }
+      return buildLeafClump(cl, 500 + v, 0.6);
+    });
+    const BUSHES = 320;
+    this.bushes = new TreeLeaves(GREEN_PALETTES, BUSHES);
+    for (let i = 0; i < BUSHES; i++) {
+      const xz = spot();
+      if (!xz) continue;
+      const k = range(rng, 0.9, 1.7);
+      p.set(xz[0], terrain.heightAt(xz[0], xz[1]) - 0.05, xz[1]);
+      q.setFromAxisAngle(UP, rng() * Math.PI * 2);
+      const clump = pick(rng, clumps);
+      this.bushes.add(i, { cards: clump.cardList, clusters: clump.clusters, matrix: new THREE.Matrix4().compose(p, q, s.setScalar(k)), scale: k, palette: Math.floor(rng() * GREEN_PALETTES.length) });
     }
-    const bushGeo = mergeGeometries(blobs)!;
-    bushGeo.computeVertexNormals();
-    const bushMat = new THREE.MeshStandardMaterial({ color: '#ffffff', flatShading: true, roughness: 0.85 });
-    const bushes = new THREE.InstancedMesh(bushGeo, bushMat, 320);
-    place(bushes, 320, ['#3f9a4a', '#52b356', '#2f8a5a', '#6aa84a', '#8fbf4a'], [0.8, 1.6]);
-    bushes.castShadow = true;
+    this.bushes.sync();
+    this.group.add(this.bushes.group);
 
-    // Sopp: rød hatt med lys fot, i små ringer
-    const stem = new THREE.CylinderGeometry(0.045, 0.06, 0.22, 6);
-    stem.translate(0, 0.11, 0);
-    const cap = new THREE.ConeGeometry(0.15, 0.12, 7);
-    cap.translate(0, 0.27, 0);
-    const stemGeo = stem.toNonIndexed();
-    const capGeo = cap.toNonIndexed();
-    stem.dispose();
-    cap.dispose();
-    stemGeo.computeVertexNormals();
-    capGeo.computeVertexNormals();
+    // Sopp: rund hatt med lys fot, i små ringer
+    const stemGeo = new THREE.CylinderGeometry(0.04, 0.06, 0.22, 8);
+    stemGeo.translate(0, 0.11, 0);
+    const capGeo = new THREE.SphereGeometry(0.16, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    capGeo.scale(1, 0.75, 1);
+    capGeo.translate(0, 0.2, 0);
+    const shroomMat = paintedMaterial({ palette: PLANT_PALETTE, fromColor: true, wrap: 0.5, soft: 0.08, shade: 0.5 });
     let ring: [number, number] | null = null;
     let left = 0;
     const inRing = (): [number, number] | null => {
@@ -112,7 +145,7 @@ export class Undergrowth {
       const a = rng() * Math.PI * 2;
       return [ring[0] + Math.cos(a) * range(rng, 0.2, 1.1), ring[1] + Math.sin(a) * range(rng, 0.2, 1.1)];
     };
-    const caps = new THREE.InstancedMesh(capGeo, new THREE.MeshStandardMaterial({ color: '#ffffff', flatShading: true, roughness: 0.6, emissive: '#2a0a0a' }), 420);
+    const caps = new THREE.InstancedMesh(capGeo, shroomMat, 420);
     // Samme steder for hatt og fot: lagre rng-tilstanden ved å lage stedene først
     const spots: [number, number][] = [];
     for (let i = 0; i < 420; i++) {
@@ -121,10 +154,11 @@ export class Undergrowth {
     }
     let k = 0;
     place(caps, spots.length, ['#e8483f', '#f07a3a', '#d9445e', '#c9925a', '#f2d36b'], [1.2, 2.4], () => spots[k++] ?? null);
-    const stems = new THREE.InstancedMesh(stemGeo, new THREE.MeshStandardMaterial({ color: '#f3ead6', flatShading: true, roughness: 0.8 }), caps.count);
+    const stems = new THREE.InstancedMesh(stemGeo, shroomMat, caps.count);
     for (let i = 0; i < caps.count; i++) {
       caps.getMatrixAt(i, m);
       stems.setMatrixAt(i, m);
+      stems.setColorAt(i, c.set('#f3ead6'));
     }
     stems.count = caps.count;
     stems.receiveShadow = true;

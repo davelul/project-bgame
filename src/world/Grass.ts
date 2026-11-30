@@ -1,42 +1,14 @@
 import * as THREE from 'three';
-import { createRng, pick, range } from '../core/random';
+import { createRng, pick, range, valueNoise2D } from '../core/random';
+import { paintedMaterial, type PaintPalette } from './painted/paint';
 import { BROOK, isInBuilding, nearestOnLine, PATH, WORLD } from './layout';
 import type { Terrain } from './Terrain';
 import { isInPond } from './terrainHeight';
 
 /**
- * Gresstuster og blomster som instanser (tusenvis tegnes med ett kall).
- * Gresset svaier i vinden via en liten tillegg i shaderen.
+ * Gress og blomster som instanser (tusenvis tegnes med ett kall), malt i
+ * samme stil som trærne. Vinden kommer fra de felles `paintUniforms`.
  */
-export interface WindUniforms {
-  uTime: { value: number };
-  uWind: { value: number };
-  /** Vinden som vektor (x, z): gresset lener seg med den. */
-  uLean: { value: THREE.Vector2 };
-}
-
-export function windMaterial(base: THREE.MeshStandardMaterial, uniforms: WindUniforms, bendy: number): THREE.MeshStandardMaterial {
-  base.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = uniforms.uTime;
-    shader.uniforms.uWind = uniforms.uWind;
-    shader.uniforms.uLean = uniforms.uLean;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uWind;\nuniform vec2 uLean;')
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        vec4 wp = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-        float sway = sin(uTime * 1.7 + wp.x * 0.35 + wp.z * 0.25) * 0.6
-                   + sin(uTime * 3.1 + wp.x * 0.9) * 0.25;
-        float bend = max(position.y, 0.0) * ${bendy.toFixed(2)} * uWind;
-        float lean = max(position.y, 0.0) * ${bendy.toFixed(2)};
-        transformed.x += sway * bend + uLean.x * lean;
-        transformed.z += sway * bend * 0.5 + uLean.y * lean;`,
-      );
-  };
-  return base;
-}
-
 /**
  * Et tilfeldig sted for gress: mest i den store lysningen (innenfor `r`),
  * men også i ruinlysningen og langs stien og bekken. `home` er andelen
@@ -72,97 +44,137 @@ function inWater(x: number, z: number): boolean {
   return nearestOnLine(x, z, BROOK.points).d < BROOK.width * 0.9 || nearestOnLine(x, z, PATH.points).d < PATH.width * 0.45;
 }
 
+/** Brukes ikke til fargene (de kommer fra hver tust), men materialet trenger en palett. */
+const GRASS_PALETTE: PaintPalette = { shadow: '#2a5a3a', mid: '#4f9a45', light: '#78c850', highlight: '#b6e06a' };
+/** Antall gresstuster (fire strå i hver) og blomster på høyeste grafikkvalg. */
+const TUFTS = 90000;
+const FLOWERS = 2600;
+
 export class Grass {
   readonly group = new THREE.Group();
-  readonly uniforms: WindUniforms = { uTime: { value: 0 }, uWind: { value: 1 }, uLean: { value: new THREE.Vector2() } };
   private readonly meshes: { mesh: THREE.InstancedMesh; full: number }[] = [];
   /** Gress og blomster som kan brenne (se fire/Wildfire.ts). */
   readonly burnables: THREE.InstancedMesh[] = [];
 
   constructor(terrain: Terrain, density = 1) {
     const rng = createRng(WORLD.seed + 3);
-
-    // Én gresstust = tre skrå strå
-    const blade = new THREE.BufferGeometry();
-    const verts: number[] = [];
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2;
-      const ox = Math.cos(a) * 0.08;
-      const oz = Math.sin(a) * 0.08;
-      const lean = 0.12;
-      verts.push(
-        ox - 0.05, 0, oz,
-        ox + 0.05, 0, oz,
-        ox + Math.cos(a) * lean, 0.55, oz + Math.sin(a) * lean,
-      );
-    }
-    blade.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-    blade.computeVertexNormals();
-
-    const grassMat = windMaterial(
-      new THREE.MeshStandardMaterial({ color: '#ffffff', side: THREE.DoubleSide, roughness: 1, flatShading: true }),
-      this.uniforms,
-      0.35,
-    );
-    const count = Math.floor(8800 * density);
-    const grass = new THREE.InstancedMesh(blade, grassMat, count);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
     const s = new THREE.Vector3();
     const p = new THREE.Vector3();
     const c = new THREE.Color();
-    const greens = ['#6fcf4f', '#8bdc5a', '#58b84a', '#a4e06a'];
+
+    // Én gresstust = fire myke strå som står litt på skrå ut fra midten.
+    // Hvert strå er bredt nederst og spisst øverst, med ledd så det kan bøye seg.
+    const pos: number[] = [];
+    const bladeAttr: number[] = [];
+    const idx: number[] = [];
+    const BLADES = 4;
+    for (let b = 0; b < BLADES; b++) {
+      const a = (b / BLADES) * Math.PI * 2 + rng() * 0.8;
+      const ox = Math.cos(a) * 0.06;
+      const oz = Math.sin(a) * 0.06;
+      const face = a + Math.PI / 2 + range(rng, -0.6, 0.6);
+      const lean = range(rng, 0.1, 0.32);
+      const tall = range(rng, 0.7, 1);
+      const w = range(rng, 0.036, 0.05);
+      const rand = rng();
+      const base = pos.length / 3;
+      for (const [side, y] of [[-1, 0], [1, 0], [-0.75, 0.45], [0.75, 0.45], [-0.4, 0.8], [0.4, 0.8], [0, 1]] as const) {
+        const out = y * y * lean;
+        pos.push(ox + Math.cos(face) * side * w + Math.cos(a) * out, y * tall, oz + Math.sin(face) * side * w + Math.sin(a) * out);
+        bladeAttr.push(y, rand, 1);
+      }
+      for (const k of [0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6]) idx.push(base + k);
+    }
+    const tuft = new THREE.BufferGeometry();
+    tuft.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    tuft.setAttribute('aBlade', new THREE.Float32BufferAttribute(bladeAttr, 3));
+    tuft.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    tuft.setIndex(idx);
+
+    // Fargen kommer fra hver tust (samme som bakken under), så gresset glir
+    // over i bakken og brannen kan svi det ved å endre fargen.
+    const grassMat = paintedMaterial({ palette: GRASS_PALETTE, fromColor: true, wind: 'grass', upNormal: true, wrap: 0.3, soft: 0.1, translucency: 0.25, shade: 0.5 }, { side: THREE.DoubleSide });
+    const count = Math.floor(TUFTS * density);
+    const grass = new THREE.InstancedMesh(tuft, grassMat, count);
     let i = 0;
     while (i < count) {
       const [x, z] = spot(rng, 42, 0.8);
       if (isInPond(x, z, 0.3) || isInBuilding(x, z, 0.05) || inWater(x, z)) continue;
-      p.set(x, terrain.heightAt(x, z) - 0.03, z);
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng() * Math.PI);
-      const sc = range(rng, 0.7, 1.5);
-      s.set(sc, sc * range(rng, 0.8, 1.4), sc);
+      const y = terrain.heightAt(x, z);
+      p.set(x, y - 0.02, z);
+      e.set(range(rng, -0.12, 0.12), rng() * Math.PI * 2, range(rng, -0.12, 0.12));
+      q.setFromEuler(e);
+      // Lavt og mykt, med høyere tuer her og der
+      const high = valueNoise2D(x * 0.25, z * 0.25, 9);
+      const h = range(rng, 0.2, 0.34) * (0.75 + high * 0.9);
+      const k = range(rng, 0.85, 1.35);
+      s.set(k, h, k);
       grass.setMatrixAt(i, m.compose(p, q, s));
-      grass.setColorAt(i, c.set(pick(rng, greens)).offsetHSL(0, 0, range(rng, -0.05, 0.05)));
+      grass.setColorAt(i, terrain.colorAt(x, z, y, c).offsetHSL(range(rng, -0.012, 0.012), 0, range(rng, -0.05, 0.02)));
       i++;
     }
     grass.receiveShadow = true;
     grass.frustumCulled = false;
     this.group.add(grass);
 
-    // Blomster: en liten stilk og et fargerikt hode
-    const flowerGeo = new THREE.OctahedronGeometry(0.15, 0);
-    flowerGeo.scale(1, 0.6, 1);
-    flowerGeo.translate(0, 0.38, 0);
-    const stem = new THREE.CylinderGeometry(0.012, 0.012, 0.38, 3);
-    stem.translate(0, 0.19, 0);
-    const flowerMat = windMaterial(
-      new THREE.MeshStandardMaterial({ color: '#ffffff', flatShading: true, roughness: 0.6, emissive: '#221122' }),
-      this.uniforms,
-      0.25,
-    );
-    const stemMat = windMaterial(new THREE.MeshStandardMaterial({ color: '#4f9a3f' }), this.uniforms, 0.25);
-    const fCount = Math.floor(450 * density);
+    // Blomster: fem kronblader rundt en liten midte, på en tynn stilk
+    const petals: number[] = [];
+    const petalBlade: number[] = [];
+    const petalIdx: number[] = [];
+    const HEAD = 0.3;
+    const centre = petals.length / 3;
+    petals.push(0, HEAD + 0.012, 0);
+    petalBlade.push(1, 0.5, 0.7);
+    for (let k = 0; k < 5; k++) {
+      const a = (k / 5) * Math.PI * 2;
+      const l = (a - 0.42);
+      const r = (a + 0.42);
+      const base = petals.length / 3;
+      petals.push(Math.cos(l) * 0.075, HEAD + 0.03, Math.sin(l) * 0.075, Math.cos(r) * 0.075, HEAD + 0.03, Math.sin(r) * 0.075, Math.cos(a) * 0.14, HEAD + 0.055, Math.sin(a) * 0.14);
+      for (let v = 0; v < 3; v++) petalBlade.push(1, 0.5, 0.7);
+      petalIdx.push(centre, base + 1, base, base, base + 1, base + 2);
+    }
+    const flowerGeo = new THREE.BufferGeometry();
+    flowerGeo.setAttribute('position', new THREE.Float32BufferAttribute(petals, 3));
+    flowerGeo.setAttribute('aBlade', new THREE.Float32BufferAttribute(petalBlade, 3));
+    flowerGeo.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(petals.length).fill(0).map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
+    flowerGeo.setIndex(petalIdx);
+    const stem = new THREE.BufferGeometry();
+    stem.setAttribute('position', new THREE.Float32BufferAttribute([-0.008, 0, 0, 0.008, 0, 0, 0.008, HEAD + 0.02, 0, -0.008, HEAD + 0.02, 0, 0, 0, -0.008, 0, 0, 0.008, 0, HEAD + 0.02, 0.008, 0, HEAD + 0.02, -0.008], 3));
+    stem.setAttribute('aBlade', new THREE.Float32BufferAttribute([0, 0.5, 0.7, 0, 0.5, 0.7, 1, 0.5, 0.7, 1, 0.5, 0.7, 0, 0.5, 0.7, 0, 0.5, 0.7, 1, 0.5, 0.7, 1, 0.5, 0.7], 3));
+    stem.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(24).fill(0).map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
+    stem.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+    // Kronbladene er lyse hele veien (ikke mørke ved «rota» som gresset)
+    const flowerMat = paintedMaterial({ palette: GRASS_PALETTE, fromColor: true, wind: 'grass', upNormal: true, wrap: 1, soft: 0.1, shade: 0.7, flatBlade: true }, { side: THREE.DoubleSide });
+    const stemMat = paintedMaterial({ palette: GRASS_PALETTE, fromColor: true, wind: 'grass', upNormal: true, wrap: 0.3, soft: 0.1, shade: 0.5 }, { side: THREE.DoubleSide });
+    const fCount = Math.floor(FLOWERS * density);
     const heads = new THREE.InstancedMesh(flowerGeo, flowerMat, fCount);
     const stems = new THREE.InstancedMesh(stem, stemMat, fCount);
-    const petals = ['#ff7eb6', '#ffd34d', '#ffffff', '#8fb4ff', '#c38cff', '#ff9d5c'];
+    const colours = ['#ff7eb6', '#ffd34d', '#ffffff', '#8fb4ff', '#c38cff', '#ff9d5c', '#ff5d6c', '#fff3a8'];
     i = 0;
     while (i < fCount) {
-      // Blomster i små klynger
-      const [cx, cz] = spot(rng, 30, 0.75);
-      const color = pick(rng, petals);
-      const cluster = 3 + Math.floor(rng() * 6);
+      // Blomster i klynger med samme farge, som i en eng
+      const [cx, cz] = spot(rng, 38, 0.7);
+      const colour = pick(rng, colours);
+      const cluster = 5 + Math.floor(rng() * 14);
+      const spread = range(rng, 0.8, 2.4);
       for (let k = 0; k < cluster && i < fCount; k++) {
-        const x = cx + range(rng, -1.2, 1.2);
-        const z = cz + range(rng, -1.2, 1.2);
+        const x = cx + range(rng, -spread, spread);
+        const z = cz + range(rng, -spread, spread);
         if (isInPond(x, z, 0.6) || isInBuilding(x, z, 0.3) || inWater(x, z)) continue;
         p.set(x, terrain.heightAt(x, z) - 0.02, z);
-        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng() * Math.PI);
-        const sc = range(rng, 0.8, 1.3);
-        s.set(sc, sc, sc);
+        e.set(range(rng, -0.2, 0.2), rng() * Math.PI * 2, range(rng, -0.2, 0.2));
+        q.setFromEuler(e);
+        const sc = range(rng, 0.8, 1.5);
+        s.set(sc, sc * range(rng, 0.9, 1.5), sc);
         m.compose(p, q, s);
         heads.setMatrixAt(i, m);
         stems.setMatrixAt(i, m);
-        heads.setColorAt(i, c.set(color));
-        stems.setColorAt(i, c.set('#ffffff'));
+        heads.setColorAt(i, c.set(colour).offsetHSL(0, 0, range(rng, -0.04, 0.04)));
+        stems.setColorAt(i, c.set('#5aa843'));
         i++;
       }
     }
@@ -177,9 +189,5 @@ export class Grass {
   /** Viser bare en andel (0–1) av gresset og blomstene, for bedre ytelse. */
   setDensity(fraction: number): void {
     for (const { mesh, full } of this.meshes) mesh.count = Math.floor(full * Math.min(1, Math.max(0, fraction)));
-  }
-
-  update(time: number): void {
-    this.uniforms.uTime.value = time;
   }
 }

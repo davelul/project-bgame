@@ -319,6 +319,18 @@ function leafGeometry(clusters: LeafCluster[], shape: TreeShape, rng: () => numb
   return { geo, cards, cardList };
 }
 
+/**
+ * Løvdotter for en busk eller annen liten klump uten stamme: klasene er gitt
+ * i klumpens egne koordinater (meter). Tegnes med TreeLeaves som trærne.
+ */
+export function buildLeafClump(clusters: LeafCluster[], seed: number, detail = 1): { cardList: LeafCard[]; clusters: LeafCluster[] } {
+  let r = 0.1;
+  for (const c of clusters) r = Math.max(r, c.r);
+  const { geo, cardList } = leafGeometry(clusters, { height: r / 0.15, trunkRadius: 0, style: 'dense', seed, detail }, createRng(seed));
+  geo.dispose();
+  return { cardList, clusters };
+}
+
 /** Bygger formen til ett tre. Samme `seed` gir alltid samme tre. */
 export function buildPaintedTree(shape: TreeShape): PaintedTreeGeometry {
   const rng = createRng(shape.seed);

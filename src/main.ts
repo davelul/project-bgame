@@ -1594,6 +1594,7 @@ async function main(): Promise<void> {
       if (cullT <= 0) {
         cullT = 0.25;
         forest.trees.cull(gfx.camera.position.x, gfx.camera.position.z, (gfx.scene.fog as THREE.Fog).far * 0.85);
+        forest.undergrowth.bushes.cull(gfx.camera.position.x, gfx.camera.position.z, (gfx.scene.fog as THREE.Fog).far * 0.85);
       }
       brookNear = nearestOnLine(feet.x, feet.z, BROOK.points);
       ambience.setBrook(brookNear.x, brookBed(brookNear.t) + BROOK.water, brookNear.z);
@@ -1700,8 +1701,6 @@ async function main(): Promise<void> {
       paintUniforms.uTime.value = time;
       paintUniforms.uWind.value.set(Math.cos(weather.windAngle), Math.sin(weather.windAngle), 0.25 + weather.strength * 0.75 + ambience.gust * 0.1);
       gfx.camera.getWorldPosition(paintUniforms.uPaintEye.value);
-      forest.grass.uniforms.uWind.value = 0.7 + weather.strength * 1.5 + ambience.gust * 0.25;
-      forest.grass.uniforms.uLean.value.set(weather.wind.x, weather.wind.z).multiplyScalar(0.12);
       audio.updateListener(gfx.camera);
       gfx.render();
       fps.update(frameDt);

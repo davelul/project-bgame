@@ -63,7 +63,7 @@ export class WeatherFx {
   private readonly cloudList: Cloud[] = [];
   private readonly skyU: Record<string, THREE.IUniform>;
   private readonly fog: THREE.Fog;
-  private readonly terrainMat: THREE.MeshStandardMaterial;
+  private readonly terrainMat: THREE.MeshLambertMaterial;
   private rainDensity = 1;
   private time = 0;
   private splashAcc = 0;
@@ -86,7 +86,7 @@ export class WeatherFx {
   ) {
     this.skyU = (sky.material as THREE.ShaderMaterial).uniforms;
     this.fog = scene.fog as THREE.Fog;
-    this.terrainMat = terrain.material as THREE.MeshStandardMaterial;
+    this.terrainMat = terrain.material as THREE.MeshLambertMaterial;
 
     // --- Regn: streker som faller i en boks som følger kameraet. Alt regnes ut i shaderen.
     const max = RAIN_DROPS.high;
@@ -248,9 +248,8 @@ export class WeatherFx {
     this.fog.near = THREE.MathUtils.lerp(THREE.MathUtils.lerp(55, 32, p.rain), 14, p.fog);
     this.fog.far = THREE.MathUtils.lerp(THREE.MathUtils.lerp(160, 120, p.rain), 78, p.fog);
 
-    // --- Våt bakke: mørkere og blankere
+    // --- Våt bakke: mørkere
     this.terrainMat.color.setRGB(1, 1, 1).lerp(WET_GROUND, w.wet * 0.85);
-    this.terrainMat.roughness = 0.95 - w.wet * 0.4;
 
     // --- Skyer
     const shown = Math.round(CLOUDS * Math.min(1, 0.18 + cloud * 0.95));
