@@ -32,6 +32,12 @@ export const MONSTER_EXP = tune('exp', 'MONSTER_EXP', {
   /** Troll og edderkopp. */
   troll: 40,
   spider: 18,
+  /** En eggsekk fra The Spider du skyter i stykker. */
+  egg: 4,
+  /** Sjefene: Slimkongen (og hver av de små han deler seg i) og The Spider. */
+  king: 150,
+  smallKing: 60,
+  spiderBoss: 300,
 } as const);
 
 /**
@@ -108,7 +114,7 @@ export const HEART = tune('exp', 'HEART', {
   /** Liv den gir. */
   heal: 15,
   /** Sjansen for at et monster slipper en. */
-  chance: { swarm: 0.004, beetle: 0.012, slime: 0.04, spider: 0.15, troll: 0.3, king: 0.6 },
+  chance: { swarm: 0.004, beetle: 0.012, slime: 0.04, spider: 0.15, troll: 0.3, king: 0.6, spiderBoss: 0.6, egg: 0.04 },
 } as const);
 
 export function tierOf(value: number): number {

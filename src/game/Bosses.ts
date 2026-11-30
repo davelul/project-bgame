@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import type { Monster, MonsterWorld } from '../enemies/Monster';
 import type { Monsters } from '../enemies/Monsters';
 import { buildCrown, SlimeKing } from '../enemies/SlimeKing';
+import { buildSilk } from '../enemies/SpiderBoss';
 import type { Particles } from '../fx/Particles';
 import { BOSSES, type BossSpec } from './bossMath';
 import type { ItemId } from './meta';
@@ -97,7 +98,7 @@ export class Bosses {
   reset(): void {
     this.next = 0;
     this.current = null;
-    this.monsters.puddles.clear();
+    this.monsters.clearBossLeftovers();
     this.killed.length = 0;
     for (const c of this.chests) this.group.remove(c.g);
     this.chests.length = 0;
@@ -207,7 +208,7 @@ export class Bosses {
     const spec = BOSSES[index];
     if (!spec) return;
     if (this.current) for (const m of this.current.ms) this.monsters.despawn(m);
-    this.monsters.puddles.clear();
+    this.monsters.clearBossLeftovers();
     this.current = null;
     this.spawn(spec, w, at);
   }
@@ -237,8 +238,8 @@ export class Bosses {
     if (cur.ms.length) return;
     const spec = cur.spec;
     this.current = null;
-    // Slimet tørker bort når sjefen er slått
-    this.monsters.puddles.clear();
+    // Slimet tørker bort, og nett og egg forsvinner, når sjefen er slått
+    this.monsters.clearBossLeftovers();
     this.bar.classList.add('hidden');
     // Troféet blir ditt med en gang (lagres), selv om du går til menyen før det har flydd til deg
     if (spec.trophy && !this.hasTrophy?.(spec.trophy)) {
@@ -253,12 +254,12 @@ export class Bosses {
     for (let i = 0; i < this.chestsPerBoss; i++) this.dropChest(x + (i ? 1.4 : 0), y, z + (i ? 0.6 : 0));
   }
 
-  /** Troféet (nå bare Slimkongens krone) stiger opp der sjefen døde og flyr til deg. */
+  /** Troféet (Slimkongens krone eller The Spiders silke) stiger opp der sjefen døde og flyr til deg. */
   private dropTrophy(id: ItemId, x: number, y: number, z: number): void {
     const g = new THREE.Group();
-    const crown = buildCrown();
-    crown.scale.setScalar(0.5);
-    g.add(crown);
+    const model = id === 'spiderSilk' ? buildSilk() : buildCrown();
+    model.scale.setScalar(0.5);
+    g.add(model);
     g.position.set(x, y, z);
     this.group.add(g);
     this.trophies.push({ g, id, t: 0, x, y: y - 0.9, z });
