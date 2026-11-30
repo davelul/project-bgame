@@ -11,8 +11,7 @@ import { createMist, fallMaterial, fallRibbon, ribbon, setMistScale, streamMater
 /**
  * Bekken: kommer ut mellom steinene oppe i åsene, renner bratt ned til en
  * kant og faller som en foss ned i en kulp i en kløft av stein. Derfra går
- * den i små trinn gjennom skogen og ut i dammen i lysningen: stille kulper
- * med et lite, hvitt stryk mellom hver.
+ * den i en jevn bakke gjennom skogen og ut i dammen i lysningen.
  */
 export class Brook {
   readonly group = new THREE.Group();

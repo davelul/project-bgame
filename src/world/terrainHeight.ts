@@ -47,8 +47,7 @@ function landHeight(x: number, z: number): number {
  * Bunnen av bekken langs veien fra kilden (0) til dammen (1). Vann renner
  * aldri oppover, så bunnen går bare nedover: der bakken stiger, graver
  * bekken seg dypere ned. Øverst renner den bratt ned til kanten av fossen,
- * faller ned i kulpen, og går så videre i små trinn: stille kulper med et
- * lite stryk mellom hver.
+ * faller ned i kulpen, og renner så videre i en jevn bakke ned til dammen.
  */
 const BED_STEPS = 256;
 let bedTable: Float32Array | null = null;
@@ -83,13 +82,6 @@ export function brookPoint(d: number): [number, number] {
   return [pts[i]![0] + (pts[i + 1]![0] - pts[i]![0]) * k, pts[i]![1] + (pts[i + 1]![1] - pts[i]![1]) * k];
 }
 
-/** Gjør en jevn helling om til trinn: flatt et stykke, så et kort stryk ned til neste. */
-function terrace(h: number): number {
-  const q = h / BROOK.step;
-  const f = q - Math.floor(q);
-  return BROOK.step * (Math.floor(q) + smoothstep(0.78, 1, f));
-}
-
 function bedTableGet(): Float32Array {
   if (bedTable) return bedTable;
   const { total } = courseGet();
@@ -101,15 +93,23 @@ function bedTableGet(): Float32Array {
     low = Math.min(low, landHeight(x, z) - BROOK.depth);
     raw[s] = low;
   }
-  const rawAt = (d: number): number => raw[Math.min(BED_STEPS, Math.max(0, Math.round((d / total) * BED_STEPS)))]!;
+  // Nedenfor fossen jevnes bunnen ut over noen meter, så vannet renner i en myk
+  // bakke uten knekk. (Snittet av noe som bare går nedover, går også bare nedover.)
+  const per = total / BED_STEPS;
+  const win = Math.max(1, Math.round(4 / per));
+  const smoothAt = (s: number): number => {
+    let sum = 0;
+    for (let k = -win; k <= win; k++) sum += raw[Math.min(BED_STEPS, Math.max(0, s + k))]!;
+    return sum / (win * 2 + 1);
+  };
   // Kulpen under fossen ligger på høyde med bekken der den renner ut av kløfta
-  const pool = terrace(rawAt(fall.poolEnd));
+  const pool = smoothAt(Math.round((fall.poolEnd / total) * BED_STEPS));
   const table = new Float32Array(BED_STEPS + 1);
   for (let s = 0; s <= BED_STEPS; s++) {
     const d = (s / BED_STEPS) * total;
     if (d < fall.lip) table[s] = raw[s]!;
     else if (d <= fall.poolEnd) table[s] = pool;
-    else table[s] = Math.min(pool, terrace(raw[s]!));
+    else table[s] = Math.min(pool, smoothAt(s));
   }
   bedTable = table;
   return table;
