@@ -4,6 +4,10 @@ import { smoothstep, valueNoise2D } from '../core/random';
 import { CRATER, craterDelta, craterTint, craterWobble } from './crater';
 import { BROOK, nearestOnLine, PATH, WORLD } from './layout';
 import { baseHeight } from './terrainHeight';
+import { paintedMaterial, type PaintPalette } from './painted/paint';
+
+/** Brukes ikke til fargene (de kommer fra hjørnene), men materialet trenger en palett. */
+const GROUND_PALETTE: PaintPalette = { shadow: '#2a5a3a', mid: '#4f9a45', light: '#78c850', highlight: '#b6e06a' };
 
 /** Fargene på bakken. */
 const GROUND = {
@@ -44,11 +48,12 @@ export class Terrain {
         this.heights[iz * n + ix] = baseHeight(x, z);
       }
     }
-    this.mesh = new THREE.Mesh(this.buildGeometry(), new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      flatShading: true,
-      roughness: 0.95,
-    }));
+    // Malt bakke: fargene ligger i hjørnene (så brann og kratere kan endre dem),
+    // og lyset deles i myke fargetoner som på trærne og gresset.
+    this.mesh = new THREE.Mesh(
+      this.buildGeometry(),
+      paintedMaterial({ palette: GROUND_PALETTE, fromColor: true, patches: 0.3, wrap: 0.35, soft: 0.1, shade: 0.5, toneScale: 0.82 }, { vertexColors: true }),
+    );
     this.mesh.receiveShadow = true;
     this.mesh.name = 'terrain';
   }
@@ -81,7 +86,22 @@ export class Terrain {
     return h00 + (h11 - h01) * fx + (h01 - h00) * fz;
   }
 
-  private colorAt(x: number, z: number, y: number, out: THREE.Color): THREE.Color {
+  /**
+   * Fargen bakken har i nærmeste hjørne av rutenettet, lest rett fra formen.
+   * Rask, og tar med det brann og kratere har endret.
+   */
+  vertexColor(x: number, z: number, out: THREE.Color): THREE.Color {
+    const ix = Math.min(this.segments, Math.max(0, Math.round((x + this.size / 2) / this.step)));
+    const iz = Math.min(this.segments, Math.max(0, Math.round((z + this.size / 2) / this.step)));
+    const cx = Math.min(this.segments - 1, ix);
+    const cz = Math.min(this.segments - 1, iz);
+    // Hjørnene i en rute ligger i rekkefølgen (0,0) (1,1) (1,0) (0,0) (0,1) (1,1)
+    const k = ix === cx ? (iz === cz ? 0 : 4) : iz === cz ? 2 : 1;
+    return out.fromBufferAttribute(this.mesh.geometry.getAttribute('color') as THREE.BufferAttribute, (cz * this.segments + cx) * 6 + k);
+  }
+
+  /** Fargen på bakken i et punkt (gresset bruker den samme, så det glir over i bakken). */
+  colorAt(x: number, z: number, y: number, out: THREE.Color): THREE.Color {
     const { pond, clearing } = WORLD;
     const { grass, lush, dry, moss, sand, mud, dirt, pebble, heath } = GROUND;
 
@@ -118,13 +138,21 @@ export class Terrain {
   private buildGeometry(): THREE.BufferGeometry {
     const positions: number[] = [];
     const colors: number[] = [];
+    const normals: number[] = [];
     const color = new THREE.Color();
+    const nrm = new THREE.Vector3();
+    // Farge og retning regnes ut i hvert hjørne, så bakken får myke overganger
+    const corner = (x: number, z: number, h: number) => {
+      positions.push(x, h, z);
+      this.colorAt(x, z, h, color);
+      colors.push(color.r, color.g, color.b);
+      this.normalAt(Math.round((x + this.size / 2) / this.step), Math.round((z + this.size / 2) / this.step), nrm);
+      normals.push(nrm.x, nrm.y, nrm.z);
+    };
     const pushTri = (ax: number, az: number, bx: number, bz: number, cx: number, cz: number, ha: number, hb: number, hc: number) => {
-      positions.push(ax, ha, az, bx, hb, bz, cx, hc, cz);
-      this.colorAt((ax + bx + cx) / 3, (az + bz + cz) / 3, (ha + hb + hc) / 3, color);
-      // Litt tilfeldig lysstyrke per trekant gir den typiske lavpoly-looken.
-      const jitter = 0.94 + valueNoise2D(ax * 3.1, az * 2.7, 3) * 0.12;
-      for (let i = 0; i < 3; i++) colors.push(color.r * jitter, color.g * jitter, color.b * jitter);
+      corner(ax, az, ha);
+      corner(bx, bz, hb);
+      corner(cx, cz, hc);
     };
 
     for (let iz = 0; iz < this.segments; iz++) {
@@ -143,8 +171,13 @@ export class Terrain {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    geo.computeVertexNormals();
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
     return geo;
+  }
+
+  /** Hvilken vei bakken vender i et punkt på rutenettet (jevnet ut mellom naborutene). */
+  private normalAt(ix: number, iz: number, out: THREE.Vector3): THREE.Vector3 {
+    return out.set(this.h(ix - 1, iz) - this.h(ix + 1, iz), 2 * this.step, this.h(ix, iz - 1) - this.h(ix, iz + 1)).normalize();
   }
 
   /** Lager en statisk fysikk-kollider som matcher terrenget nøyaktig. */
@@ -199,6 +232,8 @@ export class Terrain {
     const geo = this.mesh.geometry;
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;
     const col = geo.getAttribute('color') as THREE.BufferAttribute;
+    const nor = geo.getAttribute('normal') as THREE.BufferAttribute;
+    const nrm = new THREE.Vector3();
     const faces: number[] = [];
     const inner = new THREE.Color('#4e3b2b');
     const outer = new THREE.Color('#86663f');
@@ -213,7 +248,13 @@ export class Terrain {
         const v = (iz * this.segments + ix) * 6;
         // Samme rekkefølge som i buildGeometry
         const ys = [h00, h11, h10, h00, h01, h11];
-        for (let k = 0; k < 6; k++) pos.setY(v + k, ys[k]);
+        // Hjørnene i samme rekkefølge: (ix, iz) for hvert av de seks
+        const at = [[0, 0], [1, 1], [1, 0], [0, 0], [0, 1], [1, 1]] as const;
+        for (let k = 0; k < 6; k++) {
+          pos.setY(v + k, ys[k]);
+          this.normalAt(ix + at[k]![0], iz + at[k]![1], nrm);
+          nor.setXYZ(v + k, nrm.x, nrm.y, nrm.z);
+        }
         for (let t = 0; t < 2; t++) {
           const f = v / 3 + t;
           const cx = (pos.getX(f * 3) + pos.getX(f * 3 + 1) + pos.getX(f * 3 + 2)) / 3;
@@ -234,6 +275,7 @@ export class Terrain {
     }
     pos.needsUpdate = true;
     col.needsUpdate = true;
+    nor.needsUpdate = true;
     geo.computeBoundingSphere();
     return faces;
   }

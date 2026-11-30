@@ -1219,19 +1219,6 @@ async function main(): Promise<void> {
     applyBuild();
   };
 
-  // Løv som mister greina si drysser ned
-  const LEAF_BITS = ['#3f8f3a', '#69b53a', '#2f7d33', '#b9e25c'].map((c) => new THREE.Color(c));
-  forest.trees.onLeavesLost = (centres) => {
-    for (const c of centres) {
-      for (let k = 0; k < 14; k++) {
-        dust.spawn({
-          x: c.x + (Math.random() - 0.5) * 2.4, y: c.y + (Math.random() - 0.5) * 1.8, z: c.z + (Math.random() - 0.5) * 2.4,
-          vx: (Math.random() - 0.5) * 2.5, vy: Math.random() * 1.5, vz: (Math.random() - 0.5) * 2.5,
-          color: LEAF_BITS[Math.floor(Math.random() * LEAF_BITS.length)]!, life: 1.4 + Math.random() * 1.4, size: 0.16 + Math.random() * 0.14, gravity: 3.2, drag: 1.6,
-        });
-      }
-    }
-  };
   const worldCutter = new WorldCutter(physics, props, destruction, chunks, forest.trees, forest.rocks, player.collider);
   area.cutter = (centre, radius, rotation) => worldCutter.cut(centre, radius, rotation);
   // Kuttemagi: tegn en strek, og alt den går over kuttes i to langs streken
@@ -1291,6 +1278,7 @@ async function main(): Promise<void> {
       const faces = terrain.dig(point.x, point.z);
       terrain.rebuildCollider(physics.world, R);
       wildfire.groundChanged(faces, point.x, point.z, CRATER.radius * 0.85, CRATER.radius * CRATER.reach * 1.2, (x, z) => terrain.heightAt(x, z));
+      forest.grass.reshape(point.x, point.z, CRATER.radius * 0.85, CRATER.radius * CRATER.reach * 1.2, (x, z) => terrain.heightAt(x, z));
     }
     pushBodies(physics, point, meteor.explosion);
     destruction.blast(point, METEOR_EXPLOSION);
@@ -1594,6 +1582,8 @@ async function main(): Promise<void> {
       if (cullT <= 0) {
         cullT = 0.25;
         forest.trees.cull(gfx.camera.position.x, gfx.camera.position.z, (gfx.scene.fog as THREE.Fog).far * 0.85);
+        forest.grass.cull(gfx.camera.position.x, gfx.camera.position.z, (gfx.scene.fog as THREE.Fog).far * 0.85);
+        forest.undergrowth.bushes.cull(gfx.camera.position.x, gfx.camera.position.z, (gfx.scene.fog as THREE.Fog).far * 0.85);
       }
       brookNear = nearestOnLine(feet.x, feet.z, BROOK.points);
       ambience.setBrook(brookNear.x, brookBed(brookNear.t) + BROOK.water, brookNear.z);
@@ -1700,8 +1690,6 @@ async function main(): Promise<void> {
       paintUniforms.uTime.value = time;
       paintUniforms.uWind.value.set(Math.cos(weather.windAngle), Math.sin(weather.windAngle), 0.25 + weather.strength * 0.75 + ambience.gust * 0.1);
       gfx.camera.getWorldPosition(paintUniforms.uPaintEye.value);
-      forest.grass.uniforms.uWind.value = 0.7 + weather.strength * 1.5 + ambience.gust * 0.25;
-      forest.grass.uniforms.uLean.value.set(weather.wind.x, weather.wind.z).multiplyScalar(0.12);
       audio.updateListener(gfx.camera);
       gfx.render();
       fps.update(frameDt);

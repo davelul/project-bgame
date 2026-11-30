@@ -86,7 +86,8 @@ function growSkeleton(shape: TreeShape, rng: () => number): { limbs: Limb[]; clu
   const pine = shape.style === 'pine';
   const H = shape.height;
   const clusterBase = H * (pine ? 0.115 : dense ? 0.155 : 0.145);
-  const coarse = 1 + (1 - (shape.detail ?? 1)) * 0.8;
+  // I spillet følger leddene på greinene høyden på treet, så et høyt tre ikke får flere trekanter enn et lavt
+  const coarse = (shape.detail ?? 1) >= 1 ? 1 : Math.max(1.4, H / 9);
   let azimuth = rng() * Math.PI * 2;
 
   const addCluster = (p: THREE.Vector3, d: THREE.Vector3, scale: number) => {
@@ -317,6 +318,18 @@ function leafGeometry(clusters: LeafCluster[], shape: TreeShape, rng: () => numb
   geo.boundingSphere = new THREE.Sphere(centre.clone(), crownR + shape.height * 0.12);
   geo.boundingBox = new THREE.Box3().setFromCenterAndSize(centre, new THREE.Vector3(1, 1, 1).multiplyScalar((crownR + shape.height * 0.12) * 2));
   return { geo, cards, cardList };
+}
+
+/**
+ * Løvdotter for en busk eller annen liten klump uten stamme: klasene er gitt
+ * i klumpens egne koordinater (meter). Tegnes med TreeLeaves som trærne.
+ */
+export function buildLeafClump(clusters: LeafCluster[], seed: number, detail = 1): { cardList: LeafCard[]; clusters: LeafCluster[] } {
+  let r = 0.1;
+  for (const c of clusters) r = Math.max(r, c.r);
+  const { geo, cardList } = leafGeometry(clusters, { height: r / 0.15, trunkRadius: 0, style: 'dense', seed, detail }, createRng(seed));
+  geo.dispose();
+  return { cardList, clusters };
 }
 
 /** Bygger formen til ett tre. Samme `seed` gir alltid samme tre. */

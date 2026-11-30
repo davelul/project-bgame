@@ -35,7 +35,7 @@ export class Forest {
     this.pond = new Pond();
     this.brook = new Brook();
     this.ruin = new Ruin(this.terrain);
-    this.undergrowth = new Undergrowth(this.terrain, this.grass.uniforms);
+    this.undergrowth = new Undergrowth(this.terrain);
     this.motes = new MagicMotes();
     scene.add(this.terrain.mesh, this.trees.group, this.trees.batch.group, this.trees.leaves.group, this.rocks.group, this.rocks.batch.group, this.grass.group, this.pond.mesh, this.brook.mesh, this.ruin.group, this.undergrowth.group, this.motes.points);
   }
@@ -55,12 +55,16 @@ export class Forest {
     this.motes.setDensity(q.moteDensity);
   }
 
+  private lastTime = 0;
+
   update(time: number): void {
     // Har et tre tatt fyr, eller er noe kuttet? Da tegnes det for seg selv.
     this.trees.batch.sync();
     this.trees.leaves.sync();
+    // Løv som daler fra kuttede trær
+    this.trees.leaves.tick(Math.min(0.1, Math.max(0, time - this.lastTime)));
+    this.lastTime = time;
     this.rocks.batch.sync();
-    this.grass.update(time);
     this.pond.update(time);
     this.brook.update(time);
     this.ruin.update(time);

@@ -21,7 +21,7 @@ const LEAF_PALETTES: PaintPalette[] = [...GREEN_PALETTES, PINE_PALETTE, ...MAGIC
 const PINE_INDEX = GREEN_PALETTES.length;
 const MAGIC_INDEX = PINE_INDEX + 1;
 /** Hvor enkel formen er i spillet (1 = som i forhåndsvisningen). */
-const DETAIL = 0.5;
+const DETAIL = 0.85;
 
 export interface TreeInfo {
   x: number;
@@ -40,7 +40,8 @@ interface Built {
 function buildTree(rng: () => number, height: number, magic: boolean): Built {
   const pine = !magic && rng() < 0.35;
   const style: CrownStyle = pine ? 'pine' : rng() < 0.5 ? 'airy' : 'dense';
-  const trunkRadius = height * (pine ? range(rng, 0.03, 0.038) : range(rng, 0.038, 0.05));
+  // Høye, gamle trær: tykke stammer, men ikke så tykke at de stenger skogen
+  const trunkRadius = height * (pine ? range(rng, 0.021, 0.027) : range(rng, 0.027, 0.035));
   const palette = magic ? MAGIC_INDEX + Math.floor(rng() * MAGIC_PALETTES.length) : pine ? PINE_INDEX : Math.floor(rng() * GREEN_PALETTES.length);
   const geo = buildPaintedTree({ height, trunkRadius, style, seed: Math.floor(rng() * 1e9), detail: DETAIL });
   // Bare stammen og dottene brukes her (løvet tegnes samlet for hele skogen)
@@ -63,10 +64,13 @@ export class Trees {
   /** Kalles når løvklaser faller av et kuttet tre (midten av hver klase, i verden). */
   onLeavesLost?: (centres: THREE.Vector3[], tree: number) => void;
 
-  /** Nytt materiale til en stamme som brenner (se Wildfire): kan sotes og gløde for seg selv. */
-  woodMaterial(): THREE.MeshLambertMaterial {
+  /**
+   * Nytt materiale til en stamme som brenner (se Wildfire): kan sotes og gløde for seg selv.
+   * Med `rest` følger barken flaten (til løse, kuttede biter, se Chunks).
+   */
+  woodMaterial(rest = false): THREE.MeshLambertMaterial {
     return paintedMaterial(
-      { palette: BARK_PALETTE, wrap: 0.45, shade: 0.5, soft: 0.08, strokes: 0.7, strokes3d: true, cutRef: BARK_VERTEX, moss: { color: '#6f9c38', amount: 1 } },
+      { palette: BARK_PALETTE, wrap: 0.45, shade: 0.5, soft: 0.08, strokes: 0.7, strokes3d: true, cutRef: BARK_VERTEX, moss: { color: '#6f9c38', amount: 1 }, rest },
       { vertexColors: true },
     );
   }
@@ -78,7 +82,7 @@ export class Trees {
     // Trær langt ute i skogen deler form: noen få varianter, skalert og snudd.
     // Det sparer minne og tid når spillet starter. Et kuttet tre får sin egen form.
     const variants: Built[] = [];
-    for (let i = 0; i < 18; i++) variants.push(buildTree(rng, range(rng, 12, 17), i % 9 === 8));
+    for (let i = 0; i < 18; i++) variants.push(buildTree(rng, range(rng, 24, 34), i % 9 === 8));
 
     const builts: { built: Built; scale: number }[] = [];
     const place = (count: number, minR: number, maxR: number, big: boolean, shared = false) => {
@@ -100,7 +104,7 @@ export class Trees {
           built = variants[Math.floor(rng() * variants.length)]!;
           k = range(rng, 0.85, 1.25);
         } else {
-          const height = big ? range(rng, 14, 22) : range(rng, 11, 18);
+          const height = big ? range(rng, 28, 44) : range(rng, 22, 36);
           built = buildTree(rng, height, rng() < (big ? 0.22 : 0.12));
         }
         const mesh = new THREE.Mesh(built.geo.trunk, material);
@@ -124,7 +128,7 @@ export class Trees {
     // Et tre som er kuttet eller borte tegnes for seg selv
     this.batch = new SectorBatch(this.group.children as THREE.Mesh[], material, 32, (i) => this.trees[i]!.height > 0 && !this.parts[i]);
 
-    this.leaves = new TreeLeaves(LEAF_PALETTES, this.trees.length);
+    this.leaves = new TreeLeaves(LEAF_PALETTES, this.trees.length, 32, (x, z) => terrain.heightAt(x, z));
     builts.forEach(({ built, scale }, i) => {
       const mesh = this.group.children[i]!;
       mesh.updateMatrixWorld();

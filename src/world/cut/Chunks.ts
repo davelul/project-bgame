@@ -6,7 +6,7 @@
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BreakSounds } from '../../audio/BreakSounds';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 
@@ -15,6 +15,8 @@ export type ChunkMaterial = 'wood' | 'stone';
 export interface Chunk {
   body: RAPIER.RigidBody;
   collider: RAPIER.Collider;
+  /** Alle kolliderne (biter av trær har én per stamme og tykk grein). */
+  colliders: RAPIER.Collider[];
   mesh: THREE.Mesh;
   /** Delene den er laget av, i bitens eget koordinatsystem (til neste kutt). */
   parts: THREE.BufferGeometry[];
@@ -22,15 +24,25 @@ export interface Chunk {
   density: number;
   material: ChunkMaterial;
   age: number;
+  /** Tegnes som malt bark (biter av trær). */
+  look?: ChunkLook;
+  /** Fra bitens koordinater til der barkmønsteret ble «malt» (se `rest` i paint.ts). */
+  rest?: THREE.Matrix4;
   /** >0: krymper bort (for mange biter). */
   fading: number;
   lastSound: number;
 }
 
+/** Hvordan en bit tegnes: `bark` er den malte barken til trærne. */
+export type ChunkLook = 'bark';
+
 export interface ChunkOptions {
   fixed: boolean;
   density: number;
   material: ChunkMaterial;
+  look?: ChunkLook;
+  /** Fra verden (slik delene ligger nå) til der barkmønsteret ble «malt». Utelatt: der de ligger nå. */
+  rest?: THREE.Matrix4;
   linvel?: THREE.Vector3;
   angvel?: THREE.Vector3;
 }
@@ -40,12 +52,38 @@ export const CHUNKS = {
   maxLoose: 70,
   /** Hvor lenge de krymper (s). */
   fade: 1,
+  /** Greiner tynnere enn dette (radius, m) på et felt tre stopper ingen. */
+  minLimb: 0.14,
+  /** Høyst så mange former i hitboxen til ett felt tre. */
+  maxHulls: 14,
 } as const;
 
 /** Når et støt er hardt nok til å lage lyd (som for rusk). */
 const HIT = { minSpeed: 0.9, minAccel: 70 } as const;
 
 export const CHUNK_MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 });
+
+/** Lengste side av boksen rundt en del. */
+function extentOf(g: THREE.BufferGeometry): number {
+  g.computeBoundingBox();
+  const b = g.boundingBox!;
+  return Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z);
+}
+
+/** Omtrent hvor tykk en avlang del er (radius): overflaten delt på lengden rundt. */
+function thickness(g: THREE.BufferGeometry): number {
+  const p = g.getAttribute('position').array as Float32Array;
+  let area = 0;
+  for (let i = 0; i + 8 < p.length; i += 9) {
+    const ax = p[i + 3]! - p[i]!, ay = p[i + 4]! - p[i + 1]!, az = p[i + 5]! - p[i + 2]!;
+    const bx = p[i + 6]! - p[i]!, by = p[i + 7]! - p[i + 1]!, bz = p[i + 8]! - p[i + 2]!;
+    area += 0.5 * Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
+  }
+  g.computeBoundingBox();
+  const b = g.boundingBox!;
+  const len = Math.hypot(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z);
+  return area / (2 * Math.PI * Math.max(len, 1e-3));
+}
 
 export class Chunks {
   readonly group = new THREE.Group();
@@ -63,6 +101,9 @@ export class Chunks {
     this.group.name = 'chunks';
   }
 
+  /** Materialet til biter av trær (settes av WorldCutter). Uten det tegnes de som vanlige biter. */
+  bark: THREE.Material | null = null;
+
   private warm: THREE.Mesh | null = null;
 
   /** En usynlig liten bit, så materialet kan bygges før første kutt. */
@@ -71,6 +112,13 @@ export class Chunks {
       this.warm = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), CHUNK_MATERIAL);
       this.warm.castShadow = true;
       this.group.add(this.warm);
+      if (this.bark) {
+        const g = new THREE.BoxGeometry(0.01, 0.01, 0.01);
+        g.setAttribute('color', g.getAttribute('position').clone());
+        g.setAttribute('aRest', g.getAttribute('position').clone());
+        g.setAttribute('aRestN', g.getAttribute('normal').clone());
+        this.warm.add(new THREE.Mesh(g, this.bark));
+      }
     } else if (!on && this.warm) {
       this.group.remove(this.warm);
       this.warm.geometry.dispose();
@@ -94,13 +142,26 @@ export class Chunks {
     const points = merged.getAttribute('position').array as Float32Array;
 
     const R = this.R;
-    let desc: RAPIER.ColliderDesc | null;
+    const descs: RAPIER.ColliderDesc[] = [];
     if (o.fixed) {
       const idx = new Uint32Array(points.length / 3);
       for (let i = 0; i < idx.length; i++) idx[i] = i;
-      desc = R.ColliderDesc.trimesh(new Float32Array(points), idx);
-    } else desc = R.ColliderDesc.convexHull(new Float32Array(points));
-    if (!desc) {
+      descs.push(R.ColliderDesc.trimesh(new Float32Array(points), idx));
+    } else if (o.look === 'bark' && parts.length > 1) {
+      // Et felt tre: én form rundt stammen og hver tykke grein. Én form rundt alt
+      // sammen ville blitt en usynlig vegg mellom greinene. Kvister stopper ingen.
+      const sized = parts.map((p) => ({ p, r: thickness(p), size: extentOf(p) })).sort((a, b) => b.r * b.size - a.r * a.size);
+      sized.forEach(({ p, r }, k) => {
+        if (k > 0 && (r < CHUNKS.minLimb || descs.length >= CHUNKS.maxHulls)) return;
+        const d = R.ColliderDesc.convexHull(new Float32Array(p.getAttribute('position').array));
+        if (d) descs.push(d);
+      });
+    }
+    if (!descs.length && !o.fixed) {
+      const d = R.ColliderDesc.convexHull(new Float32Array(points));
+      if (d) descs.push(d);
+    }
+    if (!descs.length) {
       merged.dispose();
       return null;
     }
@@ -112,21 +173,37 @@ export class Chunks {
       if (o.angvel) bodyDesc.setAngvel({ x: o.angvel.x, y: o.angvel.y, z: o.angvel.z });
     }
     const body = this.physics.world.createRigidBody(bodyDesc);
-    desc.setDensity(o.density).setFriction(0.75).setRestitution(0.15);
-    if (!o.fixed) desc.setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(60);
-    const collider = this.physics.world.createCollider(desc, body);
-    if (!o.fixed) collider.setContactForceEventThreshold(Math.max(60, body.mass() * HIT.minAccel));
+    const colliders = descs.map((desc) => {
+      desc.setDensity(o.density).setFriction(0.75).setRestitution(0.15);
+      if (!o.fixed) desc.setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(60);
+      return this.physics.world.createCollider(desc, body);
+    });
+    if (!o.fixed) for (const c of colliders) c.setContactForceEventThreshold(Math.max(60, body.mass() * HIT.minAccel));
+    const collider = colliders[0]!;
 
-    merged.computeVertexNormals();
-    const mesh = new THREE.Mesh(merged, CHUNK_MATERIAL);
+    let mesh: THREE.Mesh;
+    let rest: THREE.Matrix4 | undefined;
+    if (o.look === 'bark' && this.bark) {
+      // Samme malte bark som treet: myke, runde flater, og mønsteret sitter fast i biten
+      rest = (o.rest ? o.rest.clone() : new THREE.Matrix4()).multiply(new THREE.Matrix4().makeTranslation(centre.x, centre.y, centre.z));
+      const smooth = mergeVertices(merged, 1e-3);
+      smooth.computeVertexNormals();
+      smooth.setAttribute('aRest', smooth.getAttribute('position').clone().applyMatrix4(rest));
+      smooth.setAttribute('aRestN', smooth.getAttribute('normal').clone().transformDirection(rest));
+      merged.dispose();
+      mesh = new THREE.Mesh(smooth, this.bark);
+    } else {
+      merged.computeVertexNormals();
+      mesh = new THREE.Mesh(merged, CHUNK_MATERIAL);
+    }
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.position.copy(centre);
     this.group.add(mesh);
     this.physics.link(body, mesh);
-    const chunk: Chunk = { body, collider, mesh, parts, fixed: o.fixed, density: o.density, material: o.material, age: 0, fading: 0, lastSound: this.time };
+    const chunk: Chunk = { body, collider, colliders, mesh, parts, fixed: o.fixed, density: o.density, material: o.material, look: rest ? o.look : undefined, rest, age: 0, fading: 0, lastSound: this.time };
     this.list.push(chunk);
-    this.byCollider.set(collider.handle, chunk);
+    for (const c of colliders) this.byCollider.set(c.handle, chunk);
     return chunk;
   }
 
@@ -142,7 +219,7 @@ export class Chunks {
     const i = this.list.indexOf(c);
     if (i < 0) return;
     this.list.splice(i, 1);
-    this.byCollider.delete(c.collider.handle);
+    for (const col of c.colliders) this.byCollider.delete(col.handle);
     this.physics.unlink(c.body);
     if (this.physics.alive(c.body)) this.physics.world.removeRigidBody(c.body);
     this.group.remove(c.mesh);

@@ -90,13 +90,32 @@ export function splitConnected(geo: THREE.BufferGeometry, touching = true): THRE
     if (ra !== rb) parent[ra] = rb;
   };
   // Trekanter som deler et hjørne
-  const seen = new Map<string, number>();
-  for (let v = 0; v < pos.count; v++) {
-    const key = `${Math.round(pos.getX(v) * 1e4)},${Math.round(pos.getY(v) * 1e4)},${Math.round(pos.getZ(v) * 1e4)}`;
-    const t = (v / 3) | 0;
-    const other = seen.get(key);
-    if (other === undefined) seen.set(key, t);
-    else join(t, other);
+  // Hjørnene rundes til 0,1 mm og pakkes i ett tall (raskere enn tekst). Går fint
+  // så lenge formen er under ca. 13 m × 2^17 trinn per akse; ellers brukes tekst.
+  g.computeBoundingBox();
+  const min = g.boundingBox!.min;
+  const size = g.boundingBox!.getSize(new THREE.Vector3());
+  const arr = pos.array as Float32Array;
+  const STEP = 131072;
+  const q = Math.max(size.x, size.y, size.z) * 1e4 < STEP - 2 ? 1e4 : (STEP - 2) / Math.max(size.x, size.y, size.z);
+  if (q >= 2000) {
+    const seen = new Map<number, number>();
+    for (let v = 0; v < pos.count; v++) {
+      const key = (Math.round((arr[v * 3]! - min.x) * q) * STEP + Math.round((arr[v * 3 + 1]! - min.y) * q)) * STEP + Math.round((arr[v * 3 + 2]! - min.z) * q);
+      const t = (v / 3) | 0;
+      const other = seen.get(key);
+      if (other === undefined) seen.set(key, t);
+      else join(t, other);
+    }
+  } else {
+    const seen = new Map<string, number>();
+    for (let v = 0; v < pos.count; v++) {
+      const key = `${Math.round(pos.getX(v) * 1e4)},${Math.round(pos.getY(v) * 1e4)},${Math.round(pos.getZ(v) * 1e4)}`;
+      const t = (v / 3) | 0;
+      const other = seen.get(key);
+      if (other === undefined) seen.set(key, t);
+      else join(t, other);
+    }
   }
   const groups = new Map<number, number[]>();
   for (let t = 0; t < tris; t++) {
