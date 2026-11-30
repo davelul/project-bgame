@@ -3,8 +3,10 @@
  * Monstrene bruker samme system senere.
  */
 import { FORCE_EXPLOSION, type Explosion } from '../magic/blast';
+import { tune } from '../balance/tune';
 
-export const HEALTH = {
+export const HEALTH = tune('player', 'HEALTH', {
+  /** Maks liv ved start av en runde. */
   max: 100,
   /** Hvor lenge etter siste skade før livet begynner å fylles opp igjen (s). */
   regenDelay: 5,
@@ -12,7 +14,7 @@ export const HEALTH = {
   regenRate: 8,
   /** Hvor lenge du er usårbar etter å ha våknet igjen (s). */
   spawnProtection: 2,
-} as const;
+} as const);
 
 export class Health {
   hp: number = HEALTH.max;
@@ -65,7 +67,12 @@ export class Health {
  * Fallskade fra hvor fort du traff bakken (m/s). Vanlige hopp og små fall
  * gjør ingenting; omtrent 4 m fall begynner å gjøre vondt.
  */
-export const FALL = { safeSpeed: 14, perMs: 5.5 } as const;
+export const FALL = tune('player', 'FALL', {
+  /** Fart (m/s) du tåler å treffe bakken med uten skade. */
+  safeSpeed: 14,
+  /** Skade per m/s over det. */
+  perMs: 5.5,
+} as const);
 export function fallDamage(speed: number): number {
   return Math.max(0, (speed - FALL.safeSpeed) * FALL.perMs);
 }

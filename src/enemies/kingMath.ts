@@ -3,26 +3,29 @@
  * grafikk her, så det kan testes. Skaden er en andel av magikerens maks liv,
  * så den er like farlig uansett hvor mye liv du har samlet.
  */
+import { tune } from '../balance/tune';
 
-export const KING = {
+export const KING = tune('bosses', 'KING', {
   /** Radius for den store kongen og de to små (m). */
   radius: 2.3,
   smallRadius: 1.25,
   /** Hvor flat kroppen er (høyde/bredde). */
   squash: 0.8,
 
-  /** Små hopp etter magikeren. */
+  /** Små hopp etter magikeren: tid mellom hoppene (s), vanlig og når han er sint. */
   hopEvery: 1.05,
   hopEveryRage: 0.75,
+  /** Hvor lenge et lite hopp varer (s). */
   hopTime: 0.55,
+  /** Hvor høyt og langt et lite hopp går (m). */
   hopHeight: 1.3,
   hopDist: 3.2,
 
-  /** Tid mellom angrepene (s). */
+  /** Tid mellom angrepene (s): vanlig, og når han er sint. */
   attackEvery: 3.6,
   attackEveryRage: 2.3,
 
-  /** Stort hopp: synker sammen, flyr, lander. */
+  /** Stort hopp: tid han synker sammen (vanlig og sint), tid i lufta, høyde og tid før han går videre (s, m). */
   crouch: 0.8,
   crouchRage: 0.5,
   airTime: 1.2,
@@ -30,6 +33,7 @@ export const KING = {
   recover: 0.7,
   /** Hvor langt utenfor kroppen landingen treffer (m). */
   landReach: 1.2,
+  /** Skade når han lander på deg (andel av ditt maks liv). */
   landDamage: 0.35,
   /**
    * Sjokkbølgen: farten, hvor langt den går, hvor tykk den er og skaden.
@@ -72,7 +76,7 @@ export const KING = {
   rageBlend: 1.5,
   /** Hver lille konge får denne andelen av livet til den store. */
   splitShare: 0.25,
-} as const;
+} as const);
 
 export type KingAttack = 'jump' | 'spit' | 'swallow';
 

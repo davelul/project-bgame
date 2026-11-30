@@ -3,8 +3,9 @@
  * farge en exp-kule får etter hvor mye den er verdt, og hvordan kulene
  * flyr mot deg når du kommer nær. Ingen grafikk her, så det kan testes.
  */
+import { tune } from '../balance/tune';
 
-export const EXP = {
+export const EXP = tune('exp', 'EXP', {
   /** Kulene innenfor denne avstanden flyr mot deg (m). */
   pickupRadius: 3.2,
   /** Så nær må en kule være for å bli tatt (m). */
@@ -22,19 +23,34 @@ export const EXP = {
   /** Hvor fort kulene øker farten mot deg (m/s²), og høyeste fart (m/s). */
   pull: 46,
   maxSpeed: 26,
-} as const;
+} as const);
 
 /** Exp fra de store monstrene. Svermen har sin egen verdi i `SWARM`. */
-export const MONSTER_EXP = {
+export const MONSTER_EXP = tune('exp', 'MONSTER_EXP', {
+  /** Slim etter størrelse: [ubrukt, lite, middels, stort]. */
   slime: [0, 2, 4, 8] as readonly number[],
+  /** Troll og edderkopp. */
   troll: 40,
   spider: 18,
-} as const;
+} as const);
+
+/**
+ * Exp som trengs for hvert nivå i runden: `base` til nivå 2, så `perLevel`
+ * mer for hvert nivå, pluss `square` × nivå² (så det blir brattere).
+ */
+export const LEVEL_CURVE = tune('exp', 'LEVEL_CURVE', {
+  /** Exp fra nivå 1 til 2. */
+  base: 5,
+  /** Så mye mer for hvert nivå. */
+  perLevel: 7,
+  /** Pluss dette × (nivå − 1)², så det blir brattere og brattere. */
+  square: 0.35,
+});
 
 /** Exp som trengs for å gå fra `level` til neste. Litt mer for hvert nivå. */
 export function expForLevel(level: number): number {
   const n = Math.max(0, Math.floor(level) - 1);
-  return Math.round(5 + 7 * n + 0.35 * n * n);
+  return Math.round(LEVEL_CURVE.base + LEVEL_CURVE.perLevel * n + LEVEL_CURVE.square * n * n);
 }
 
 export interface LevelState {
@@ -86,14 +102,14 @@ export const ORB_TIERS: readonly OrbTier[] = [
 ];
 
 /** Livskula: sjelden, rød, og gir litt liv (i stedet for exp). */
-export const HEART = {
+export const HEART = tune('exp', 'HEART', {
   color: 0xff3b5c,
   size: 0.3,
   /** Liv den gir. */
   heal: 15,
   /** Sjansen for at et monster slipper en. */
   chance: { swarm: 0.004, beetle: 0.012, slime: 0.04, spider: 0.15, troll: 0.3, king: 0.6 },
-} as const;
+} as const);
 
 export function tierOf(value: number): number {
   let t = 0;

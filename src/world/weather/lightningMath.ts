@@ -4,9 +4,10 @@
  */
 import type { Rng } from '../../core/random';
 import type { Explosion } from '../../magic/blast';
+import { tune } from '../../balance/tune';
 
-export const LIGHTNING = {
-  /** Tid mellom lynene (s) i full storm. */
+export const LIGHTNING = tune('spells', 'LIGHTNING', {
+  /** Tid mellom lynene i full storm: korteste og lengste (s). */
   minWait: 4,
   maxWait: 12,
   /** Under denne stormstyrken kommer det ikke lyn. */
@@ -27,9 +28,9 @@ export const LIGHTNING = {
   soundSpeed: 343,
   /** Radius for ilden lynet tenner (m). */
   ignite: 2.2,
-} as const;
+} as const);
 
-export const LIGHTNING_EXPLOSION: Explosion = {
+export const LIGHTNING_EXPLOSION: Explosion = tune('spells', 'LIGHTNING_EXPLOSION', {
   element: 'lightning',
   radius: 4.5,
   strength: 8,
@@ -38,7 +39,7 @@ export const LIGHTNING_EXPLOSION: Explosion = {
   damageReach: 2.2,
   selfDamage: 40,
   selfReach: 4,
-};
+});
 
 export interface Point3 {
   x: number;

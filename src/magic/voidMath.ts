@@ -3,8 +3,9 @@
  * så de kan testes.
  */
 import type { Explosion } from './blast';
+import { tune } from '../balance/tune';
 
-export const VOID = {
+export const VOID = tune('spells', 'VOID', {
   /** Hvor langt unna du kan åpne det (m). */
   range: 45,
   /** Hvor høyt over bakken det henger (m). */
@@ -18,7 +19,7 @@ export const VOID = {
   core: 0.9,
   /** Hvor langt det drar i ting (m). */
   reach: 15,
-  /** Hvor sterkt det drar: fart (m/s²) = pull / avstand², opp til `maxPull`. */
+  /** Hvor sterkt det drar: fart (m/s²) = pull / avstand², og høyeste drag (`maxPull`). */
   pull: 420,
   maxPull: 45,
   /** Hvor mye ting svinger rundt i stedet for rett inn (0..1). */
@@ -36,7 +37,7 @@ export const VOID = {
   /** Skade per sekund hvis du er helt inntil. */
   burn: 16,
   cooldown: 10,
-} as const;
+} as const);
 
 /** Hvor stort hullet er (0..1) `t` sekunder etter at det åpnet seg. */
 export function voidScale(t: number): number {

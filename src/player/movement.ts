@@ -2,21 +2,27 @@
  * Ren bevegelsesmatematikk for spilleren, uten Three.js og Rapier, så den
  * kan testes. All finjustering av «følelsen» ligger i MOVE.
  */
-export const MOVE = {
+import { tune } from '../balance/tune';
+export const MOVE = tune('player', 'MOVE', {
+  /** Fart når du går og når du løper (m/s). */
   walkSpeed: 4.6,
   sprintSpeed: 8.2,
+  /** Hvor fort du kommer opp i fart, og stopper, på bakken (m/s²). */
   groundAccel: 55,
   groundDecel: 40,
+  /** Hvor mye du kan styre i lufta (m/s²). */
   airAccel: 14,
+  /** Tyngdekraft (m/s²). */
   gravity: 26,
   /** Fallhastighet med Space holdt nede er lavere: korte trykk gir lave hopp. */
   jumpHeight: 1.35,
+  /** Raskeste fart du kan falle med (m/s). */
   maxFallSpeed: 40,
   /** Hopp tillates litt etter at du har gått utfor en kant. */
   coyoteTime: 0.12,
   /** Et hopp-trykk like før landing huskes. */
   jumpBuffer: 0.14,
-} as const;
+} as const);
 
 export function jumpVelocity(height = MOVE.jumpHeight, gravity = MOVE.gravity): number {
   return Math.sqrt(2 * gravity * height);

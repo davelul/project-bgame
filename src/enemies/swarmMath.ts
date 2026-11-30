@@ -4,6 +4,7 @@
  * testes og kjøres raskt for hundrevis av monstre.
  */
 import type { Rng } from '../core/random';
+import { tune } from '../balance/tune';
 
 export type SwarmKind = 'slimeling' | 'spiderling' | 'beetle';
 export const SWARM_KIND_LIST: readonly SwarmKind[] = ['slimeling', 'spiderling', 'beetle'];
@@ -13,6 +14,7 @@ export interface SwarmKindSpec {
   radius: number;
   /** Høyden på midten over bakken (m), der treff sikter. */
   centre: number;
+  /** Liv. */
   hp: number;
   /** Fart mot deg (m/s). */
   speed: number;
@@ -27,16 +29,16 @@ export interface SwarmKindSpec {
   exp: number;
 }
 
-export const SWARM: Record<SwarmKind, SwarmKindSpec> = {
+export const SWARM: Record<SwarmKind, SwarmKindSpec> = tune('monsters', 'SWARM', {
   /** Små slimklatter som hopper etter deg. */
   slimeling: { radius: 0.36, centre: 0.3, hp: 14, speed: 3.3, accel: 5, damage: 4, hitEvery: 0.9, knock: 1, exp: 1 },
   /** Små, raske edderkopper. Lite liv, kommer ofte i flokk. */
   spiderling: { radius: 0.32, centre: 0.22, hp: 9, speed: 4.7, accel: 8, damage: 3, hitEvery: 0.7, knock: 1.15, exp: 1 },
   /** Biller med tykt skall: trege, men tåler mye. */
   beetle: { radius: 0.5, centre: 0.32, hp: 48, speed: 2.4, accel: 3, damage: 8, hitEvery: 1.2, knock: 0.55, exp: 4 },
-};
+});
 
-export const SWARM_LIMITS = {
+export const SWARM_LIMITS = tune('monsters', 'SWARM_LIMITS', {
   /** Flest monstre i svermen samtidig, uansett innstilling. */
   capacity: 900,
   /** Tyngdekraft når de blir kastet opp i lufta (m/s²). */
@@ -52,7 +54,7 @@ export const SWARM_LIMITS = {
    * en hel flokk, biter de etter tur i stedet for alle på en gang.
    */
   biteGap: 0.28,
-} as const;
+} as const);
 
 /**
  * Et rutenett med lenkede lister: rask oppslag av hvem som er i nærheten.
@@ -124,19 +126,19 @@ export class SpatialHash {
  * Overlevelses-modus: hvor mye som kommer, og hva, etter `t` sekunder.
  * Det starter rolig, og blir tettere og farligere for hvert minutt.
  */
-export const SURVIVAL = {
+export const SURVIVAL = tune('waves', 'SURVIVAL', {
   /** Monstre per sekund ved start, økning per minutt, og høyest. */
   rateStart: 1.2,
   ratePerMinute: 1.9,
   rateMax: 16,
-  /** Hvor mange som kan være ute samtidig ved start, økning per minutt. */
+  /** Hvor mange som kan være ute samtidig ved start, og økning per minutt. */
   aliveStart: 40,
   alivePerMinute: 90,
   /** Monstrene tåler så mye mer per minutt (andel). */
   hpPerMinute: 0.32,
   /** Og biter så mye hardere per minutt (andel). */
   damagePerMinute: 0.08,
-  /** De kommer så langt unna deg (m). */
+  /** Hvor langt unna deg de kommer: minst og lengst (m). */
   ringMin: 26,
   ringMax: 36,
   /** Aldri lenger ut enn dette fra midten av kartet (m). */
@@ -147,7 +149,7 @@ export const SURVIVAL = {
   /** Et troll som sjefsmonster, så ofte (s), og første gang. */
   trollEvery: 120,
   trollFirst: 150,
-} as const;
+} as const);
 
 export interface Wave {
   /** Nye monstre per sekund. */

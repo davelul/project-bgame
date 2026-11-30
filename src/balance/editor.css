@@ -1,0 +1,375 @@
+/* Balance Editor: mørkt og rolig, med fargene fra spillet som aksent. */
+:root {
+  --bg: #15131f;
+  --panel: #1f1c2e;
+  --panel2: #282438;
+  --line: #3a3550;
+  --text: #ece8f6;
+  --dim: #a59fbd;
+  --accent: #ffb84a;
+  --accent2: #ff7eb6;
+  --changed: #ffb84a;
+  --dirty: #5fb8f0;
+  --bad: #ff5a6e;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+code {
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+}
+.hidden {
+  display: none !important;
+}
+.be-loading {
+  padding: 40px;
+  color: var(--dim);
+}
+
+/* --- Topp ---------------------------------------------------------------- */
+.be-head {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 24px;
+  background: rgba(21, 19, 31, 0.94);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+}
+.be-title h1 {
+  margin: 0;
+  font-size: 20px;
+  background: linear-gradient(90deg, var(--accent), var(--accent2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.be-sub {
+  color: var(--dim);
+  font-size: 12px;
+}
+.be-search {
+  flex: 1;
+  max-width: 360px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+.be-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.be-status {
+  color: var(--dim);
+  font-size: 13px;
+  margin-right: 6px;
+}
+.be-status.dirty {
+  color: var(--dirty);
+  font-weight: 600;
+}
+.be-btn {
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.be-btn:hover:not(:disabled) {
+  border-color: var(--dim);
+}
+.be-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.be-save {
+  background: linear-gradient(90deg, var(--accent), var(--accent2));
+  border: 0;
+  color: #241a10;
+  font-weight: 700;
+}
+
+/* --- Faner --------------------------------------------------------------- */
+.be-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 14px 24px 0;
+}
+.be-tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 10px 10px 0 0;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.be-tab:hover {
+  color: var(--text);
+}
+.be-tab.on {
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--text);
+}
+.be-badge {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--changed);
+  color: #241a10;
+  font-size: 12px;
+  text-align: center;
+}
+
+/* --- Innhold ------------------------------------------------------------- */
+.be-warn {
+  margin: 12px 24px 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgba(255, 90, 110, 0.12);
+  border: 1px solid var(--bad);
+}
+.be-warn .be-btn {
+  margin-left: 8px;
+}
+.be-body {
+  margin: 0 24px;
+  padding: 16px 20px 24px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0 12px 12px 12px;
+  min-height: 60vh;
+}
+.be-tabtext {
+  margin: 0 0 12px;
+  color: var(--dim);
+}
+.be-empty {
+  color: var(--dim);
+}
+.be-card {
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.be-cardhead {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.be-cardhead h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.be-id {
+  color: var(--accent);
+  font-size: 12px;
+}
+.be-file {
+  margin-left: auto;
+  color: var(--dim);
+  font-size: 11px;
+  font-family: ui-monospace, Consolas, monospace;
+}
+.be-doc {
+  margin: 4px 0 8px;
+  color: var(--dim);
+}
+
+/* --- Rader --------------------------------------------------------------- */
+.be-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 220px) auto 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+.be-key {
+  color: var(--text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.be-rowdoc {
+  margin: 0;
+  color: var(--dim);
+  font-size: 13px;
+}
+.be-rowdoc.shared {
+  opacity: 0.55;
+}
+.be-cells {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.be-cellabel {
+  color: var(--dim);
+  font-size: 11px;
+  margin-right: 2px;
+}
+
+/* Én tallboks */
+.be-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+}
+.be-input {
+  width: 92px;
+  padding: 5px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font: 13px ui-monospace, Consolas, monospace;
+  text-align: right;
+}
+.be-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.be-reset {
+  width: 22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  font-size: 15px;
+  cursor: pointer;
+  visibility: hidden;
+}
+.be-cell.changed {
+  background: rgba(255, 184, 74, 0.14);
+  border-color: rgba(255, 184, 74, 0.6);
+}
+.be-cell.changed .be-input {
+  color: var(--changed);
+  font-weight: 700;
+}
+.be-cell.changed .be-reset {
+  visibility: visible;
+}
+.be-cell.dirty {
+  border-color: var(--dirty);
+  box-shadow: 0 0 0 1px var(--dirty);
+}
+.be-cell.bad .be-input {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+/* --- Tabeller ------------------------------------------------------------ */
+.be-tablewrap {
+  overflow-x: auto;
+  margin-top: 6px;
+}
+.be-table {
+  border-collapse: collapse;
+}
+.be-table th,
+.be-table td {
+  padding: 3px 4px;
+  text-align: left;
+  white-space: nowrap;
+}
+.be-table thead th {
+  color: var(--accent);
+  font: 12px ui-monospace, Consolas, monospace;
+  cursor: help;
+  padding-left: 8px;
+}
+.be-table tbody th {
+  padding-right: 12px;
+  font-weight: 600;
+}
+.be-table tbody tr:nth-child(even) {
+  background: rgba(255, 255, 255, 0.025);
+}
+.be-table .be-input {
+  width: 76px;
+}
+.be-legend {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 10px 0 0;
+  font-size: 12px;
+}
+.be-legend dt {
+  color: var(--accent);
+  font-family: ui-monospace, Consolas, monospace;
+}
+.be-legend dd {
+  margin: 0;
+  color: var(--dim);
+}
+
+/* --- Bunn og beskjeder --------------------------------------------------- */
+.be-foot {
+  margin: 14px 24px 40px;
+  color: var(--dim);
+  font-size: 12px;
+}
+.be-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  padding: 10px 18px;
+  border-radius: 10px;
+  background: #2b6e4a;
+  color: #fff;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+  transition: opacity 0.5s;
+  z-index: 10;
+}
+.be-toast.bad {
+  background: #8a2a3a;
+}
+.be-toast.out {
+  opacity: 0;
+}
+
+@media (max-width: 900px) {
+  .be-head {
+    flex-wrap: wrap;
+  }
+  .be-row {
+    grid-template-columns: 1fr auto;
+  }
+  .be-rowdoc {
+    grid-column: 1 / -1;
+  }
+}
