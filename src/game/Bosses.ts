@@ -2,7 +2,7 @@
  * Sjefene i overlevelses-modus: Slimkongen etter 7 minutter, Edderkoppen
  * etter 14 og Trollet, den siste, etter 20. Hver sjef har en egen livslinje
  * øverst på skjermen. Slår du en, slipper den en skattekiste (et gratis
- * valgkort), og noen slipper et trofé til utstyr-siden. Slår du den siste,
+ * valgkort), og noen gir deg et trofé til utstyr-siden (det flyr til deg). Slår du den siste,
  * har du vunnet runden.
  *
  * En sjef kan bestå av flere monstre: Slimkongen deler seg i to små konger
@@ -24,8 +24,10 @@ export class Bosses {
   onChest?: () => void;
   /** Den siste sjefen er slått. */
   onVictory?: () => void;
-  /** Du plukket opp et trofé. */
+  /** Du fikk et trofé (første gang sjefen er slått). Det er ditt med en gang. */
   onTrophy?: (id: ItemId) => void;
+  /** Troféet har flydd fram til deg (bare effekt). */
+  onTrophyArrive?: (id: ItemId) => void;
   /** Har du dette troféet allerede? (Da slippes det ikke igjen.) */
   hasTrophy?: (id: ItemId) => boolean;
 
@@ -69,6 +71,11 @@ export class Bosses {
       wood: new THREE.MeshStandardMaterial({ color: '#8a4b25', roughness: 0.8, flatShading: true }),
       gold: new THREE.MeshStandardMaterial({ color: '#ffcf4a', emissive: '#a86a00', emissiveIntensity: 0.6, roughness: 0.3, metalness: 0.6, flatShading: true }),
     };
+  }
+
+  /** Sjefen som er ute nå (den første, hvis han har delt seg), eller null. */
+  get bossMonster(): Monster | null {
+    return this.current?.ms[0] ?? null;
   }
 
   /** Livet til sjefen som er ute nå (0–1), eller null. */
@@ -126,25 +133,40 @@ export class Bosses {
       // Forsvant den uten å dø (verden ryddet)? Da er den borte.
       if (this.current.ms.every((m) => !this.monsters.list.includes(m))) this.current = null;
     }
-    // Troféene: svever, snurrer og glitrer til du plukker dem opp
+    // Troféene (allerede gitt deg): stiger opp, snurrer og flyr så til deg
     for (let i = this.trophies.length - 1; i >= 0; i--) {
       const c = this.trophies[i]!;
       c.t += dt;
-      c.g.position.y = c.y + 1 + Math.sin(c.t * 2) * 0.15 + Math.max(0, 3 - c.t * 4);
-      c.g.rotation.y += dt * 1.4;
-      if (Math.random() < dt * 20) {
-        const a = Math.random() * Math.PI * 2;
-        this.sparks.spawn({ x: c.x + Math.cos(a) * 0.6, y: c.y + 0.8, z: c.z + Math.sin(a) * 0.6, vx: 0, vy: 1.6 + Math.random(), vz: 0, color: this.glowColor, life: 0.9, size: 0.13 });
+      c.g.rotation.y += dt * (2 + c.t * 4);
+      const p = c.g.position;
+      if (c.t < 1.2) {
+        // Stiger opp der sjefen døde
+        p.set(c.x, c.y + 1 + Math.min(1, c.t / 0.8) * 2.2 + Math.sin(c.t * 4) * 0.08, c.z);
+      } else {
+        // Suser bort til magikeren
+        const tx = w.player.x;
+        const ty = w.player.y + 1.6;
+        const tz = w.player.z;
+        const k = Math.min(1, dt * (3 + (c.t - 1.2) * 10));
+        p.x += (tx - p.x) * k;
+        p.y += (ty - p.y) * k;
+        p.z += (tz - p.z) * k;
+        c.g.scale.setScalar(Math.max(0.3, 1 - (c.t - 1.2) * 0.5));
       }
-      if (c.t > 1 && Math.hypot(w.player.x - c.x, w.player.z - c.z) < 1.8 && w.playerAlive) {
+      if (Math.random() < dt * 30) {
+        const a = Math.random() * Math.PI * 2;
+        this.sparks.spawn({ x: p.x + Math.cos(a) * 0.4, y: p.y, z: p.z + Math.sin(a) * 0.4, vx: 0, vy: 1.2 + Math.random(), vz: 0, color: this.glowColor, life: 0.7, size: 0.13 });
+      }
+      const near = Math.hypot(w.player.x - p.x, w.player.y + 1.6 - p.y, w.player.z - p.z) < 0.6;
+      if ((c.t > 1.2 && near) || c.t > 4) {
         this.trophies.splice(i, 1);
         this.group.remove(c.g);
         for (let k = 0; k < 70; k++) {
           const a = Math.random() * Math.PI * 2;
           const s = 2 + Math.random() * 5;
-          this.sparks.spawn({ x: c.x, y: c.y + 1, z: c.z, vx: Math.cos(a) * s, vy: 3 + Math.random() * 6, vz: Math.sin(a) * s, color: this.glowColor, life: 0.9 + Math.random() * 0.5, size: 0.17, gravity: 6, drag: 1 });
+          this.sparks.spawn({ x: p.x, y: p.y, z: p.z, vx: Math.cos(a) * s, vy: 3 + Math.random() * 6, vz: Math.sin(a) * s, color: this.glowColor, life: 0.9 + Math.random() * 0.5, size: 0.17, gravity: 6, drag: 1 });
         }
-        this.onTrophy?.(c.id);
+        this.onTrophyArrive?.(c.id);
       }
     }
     // Kistene: gløder, og åpnes når du kommer bort til dem
@@ -214,7 +236,11 @@ export class Bosses {
     const spec = cur.spec;
     this.current = null;
     this.bar.classList.add('hidden');
-    if (spec.trophy && !this.hasTrophy?.(spec.trophy)) this.dropTrophy(spec.trophy, x, y, z);
+    // Troféet blir ditt med en gang (lagres), selv om du går til menyen før det har flydd til deg
+    if (spec.trophy && !this.hasTrophy?.(spec.trophy)) {
+      this.onTrophy?.(spec.trophy);
+      this.dropTrophy(spec.trophy, x, y, z);
+    }
     this.killed.push(BOSSES.indexOf(spec));
     if (spec.final) {
       this.onVictory?.();
@@ -223,7 +249,7 @@ export class Bosses {
     for (let i = 0; i < this.chestsPerBoss; i++) this.dropChest(x + (i ? 1.4 : 0), y, z + (i ? 0.6 : 0));
   }
 
-  /** Troféet (nå bare Slimkongens krone) faller ned der sjefen døde. */
+  /** Troféet (nå bare Slimkongens krone) stiger opp der sjefen døde og flyr til deg. */
   private dropTrophy(id: ItemId, x: number, y: number, z: number): void {
     const g = new THREE.Group();
     const crown = buildCrown();

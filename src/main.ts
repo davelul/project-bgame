@@ -76,6 +76,8 @@ import { brookBed } from './world/terrainHeight';
 import { FallingLeaves } from './world/FallingLeaves';
 import { Monsters } from './enemies/Monsters';
 import { TestPanel } from './ui/TestPanel';
+import { BossIntro } from './ui/BossIntro';
+import type { BossSpec } from './game/bossMath';
 import { BOSSES } from './game/bossMath';
 import type { MonsterWorld } from './enemies/Monster';
 import { SlimeSounds } from './audio/SlimeSounds';
@@ -290,26 +292,26 @@ async function main(): Promise<void> {
   });
 
   state.onChange((to, from) => {
-    if (to === 'playing' && from !== 'choosing') ui.play(from === 'menu' ? 'start' : 'resume');
+    if (to === 'playing' && from !== 'choosing' && from !== 'intro') ui.play(from === 'menu' ? 'start' : 'resume');
     if (to === 'paused') ui.play('pause');
     menus.showMain(to === 'menu');
     menus.showPause(to === 'paused');
     fps.setVisible(settings.showFps && to !== 'menu');
-    hud.setVisible(to !== 'menu');
+    hud.setVisible(to !== 'menu' && to !== 'intro');
     survival.setVisible(to !== 'menu');
     leveling.setVisible(to !== 'menu' && survival.active);
-    bosses.setVisible(to !== 'menu');
-    wheel.setVisible(to !== 'menu');
-    input.clickToLock = to === 'playing';
+    bosses.setVisible(to !== 'menu' && to !== 'intro');
+    wheel.setVisible(to !== 'menu' && to !== 'intro');
+    input.clickToLock = to === 'playing' || to === 'intro';
     input.releaseAll();
-    if (to !== 'playing') input.unlock();
+    if (to !== 'playing' && to !== 'intro') input.unlock();
   });
 
   document.addEventListener('pointerlockchange', () => {
     const locked = document.pointerLockElement === canvas;
     crosshair.classList.toggle('hidden', !locked);
     // Esc slipper musa i nettleseren: da pauser vi spillet
-    if (!locked && state.state === 'playing') state.go('paused');
+    if (!locked && (state.state === 'playing' || state.state === 'intro')) state.go('paused');
   });
 
   // --- Liv: HUD, skade og besvimelse -------------------------------------
@@ -932,10 +934,103 @@ async function main(): Promise<void> {
   const bosses = new Bosses(monsters, sparks);
   gfx.scene.add(bosses.group);
   const bossSpot = (rng: () => number) => ringSpot(rng, player.feet, survivalSpot);
-  bosses.onAppear = (spec) => {
-    leveling.announce(spec.final ? `${spec.name} kommer!` : `${spec.name}!`);
-    rig.shake(0.5);
+  bosses.onAppear = (spec) => startIntro(spec);
+
+  // Introen når en sjef kommer: alt står stille, kameraet svinger bort til
+  // sjefen mens navnet glir inn, og så tilbake. Fra andre gang kan du klikke
+  // deg forbi den.
+  const bossIntro = new BossIntro();
+  const INTRO = { in: 0.8, text: 0.45, out: 2.9, end: 3.6 };
+  const introsSeen = load('intros', { seen: [] as string[] });
+  let intro: { spec: BossSpec; t: number; skippable: boolean; outShown: boolean } | null = null;
+  const introPos = new THREE.Vector3();
+  const introLook = new THREE.Vector3();
+  const introQuat = new THREE.Quaternion();
+  function startIntro(spec: BossSpec): void {
+    if (!state.go('intro')) {
+      // Kunne ikke stoppe spillet (f.eks. i pausen): bare et kort varsel
+      leveling.announce(`${spec.name}!`);
+      return;
+    }
+    area.cancel();
+    cutMagic.cancel();
+    wheel.show(false);
+    const skippable = introsSeen.seen.includes(spec.name);
+    if (!skippable) {
+      introsSeen.seen.push(spec.name);
+      save('intros', introsSeen);
+    }
+    intro = { spec, t: 0, skippable, outShown: false };
+    bossIntro.show(spec, skippable);
+  }
+  function endIntro(): void {
+    if (!intro) return;
+    intro = null;
+    bossIntro.hide();
+    if (state.state === 'intro') state.go('playing');
+  }
+  /** Kameraet under introen. Kalles etter det vanlige kameraet hver frame. */
+  function updateIntro(dt: number): void {
+    if (!intro) return;
+    if (state.state !== 'intro') {
+      // Pause eller meny midt i introen: dropp resten
+      intro = null;
+      bossIntro.hide();
+      return;
+    }
+    const it = intro;
+    const before = it.t;
+    it.t += dt;
+    if (before < INTRO.text && it.t >= INTRO.text) {
+      bossIntro.showText();
+      rig.shake(0.35);
+    }
+    if (!it.outShown && it.t >= INTRO.out) {
+      it.outShown = true;
+      bossIntro.out();
+    }
+    if (it.t >= INTRO.end) {
+      endIntro();
+      return;
+    }
+    const m = bosses.bossMonster;
+    if (!m) {
+      endIntro();
+      return;
+    }
+    // Stå mellom magikeren og sjefen, litt over og til siden, og se på sjefen
+    const c = m.centre();
+    let dx = player.feet.x - c.x;
+    let dz = player.feet.z - c.z;
+    const d = Math.hypot(dx, dz) || 1;
+    dx /= d;
+    dz /= d;
+    const hold = it.t - INTRO.in;
+    const dist = m.radius * 2.6 + 5 - Math.max(0, hold) * 0.5; // glir sakte innover
+    introPos.set(c.x + dx * dist - dz * dist * 0.35, c.y + m.radius * 0.9 + 1.6, c.z + dz * dist + dx * dist * 0.35);
+    // Se litt til venstre for sjefen, så han står til høyre i bildet og navnet får plass
+    const side = m.radius * 1.1 + 1.2;
+    introLook.set(c.x - dz * side, c.y + m.radius * 0.35, c.z + dx * side);
+    lookHelper.position.copy(introPos);
+    lookHelper.lookAt(introLook);
+    introQuat.copy(lookHelper.quaternion);
+    const k = it.t < INTRO.in ? it.t / INTRO.in : it.t > INTRO.out ? 1 - (it.t - INTRO.out) / (INTRO.end - INTRO.out) : 1;
+    const e = k * k * (3 - 2 * k);
+    gfx.camera.position.lerp(introPos, e);
+    gfx.camera.quaternion.slerp(introQuat, e);
+  }
+  // Klikk eller mellomrom hopper over introen (fra andre gang)
+  const skipIntro = () => {
+    if (intro && intro.skippable && intro.t > 0.3 && intro.t < INTRO.out) {
+      intro.t = INTRO.out;
+      intro.outShown = true;
+      bossIntro.out();
+    }
   };
+  window.addEventListener('mousedown', skipIntro);
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' || e.code === 'Enter') skipIntro();
+  });
   bosses.onChest = () => {
     chestPending++;
     expSounds.levelUp();
@@ -944,8 +1039,11 @@ async function main(): Promise<void> {
   let victoryT = -1;
   bosses.hasTrophy = (id) => meta.items.includes(id);
   bosses.onTrophy = (id) => {
+    // Lagres med en gang sjefen er slått, så det ikke kan gå tapt
     if (!meta.items.includes(id)) meta.items.push(id);
     saveMeta();
+  };
+  bosses.onTrophyArrive = (id) => {
     leveling.announce(`${ITEMS.find((i) => i.id === id)?.name ?? 'Trofé'}!`);
     expSounds.levelUp();
   };
@@ -1403,6 +1501,7 @@ async function main(): Promise<void> {
       if (!inMenu && menuBlend < 0.002) menuBlend = 0;
       const visibility = Math.max(rig.bodyVisibility, menuBlend);
       if (menuBlend > 0) showcase(feet, wizard.group.rotation.y, time, menuBlend);
+      updateIntro(frameDt);
 
       wizard.update(feet, playing ? player.velocity : still, player.grounded || inMenu, visibility, frameDt);
       viewmodel.update(frameDt, player.speed, player.grounded, m.dx, m.dy, visibility < 0.35);

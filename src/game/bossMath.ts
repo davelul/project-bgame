@@ -12,6 +12,8 @@ export interface BossSpec {
   /** Sekunder ut i runden. */
   at: number;
   name: string;
+  /** Den lille undertittelen i introen når sjefen kommer. */
+  epithet: string;
   kind: 'slime' | 'troll' | 'spider';
   hp: number;
   /** Hvor mye større enn et vanlig monster (troll og edderkopp). */
@@ -25,9 +27,9 @@ export interface BossSpec {
 }
 
 export const BOSSES: readonly BossSpec[] = [
-  { at: 420, name: 'Slimkongen', kind: 'slime', hp: 3600, scale: 1, trophy: 'slimeCrown' },
-  { at: 840, name: 'Edderkoppen', kind: 'spider', hp: 7000, scale: 1.7, look: ['#2e2440', '#ff4f6d'] },
-  { at: 1200, name: 'Trollet', kind: 'troll', hp: 14000, scale: 1.95, look: '#4f6b3a', final: true },
+  { at: 420, name: 'Slimkongen', epithet: 'Spiste sine egne undersåtter. Fortsatt sulten.', kind: 'slime', hp: 3600, scale: 1, trophy: 'slimeCrown' },
+  { at: 840, name: 'Edderkoppen', epithet: 'Åtte bein. Null venner.', kind: 'spider', hp: 7000, scale: 1.7, look: ['#2e2440', '#ff4f6d'] },
+  { at: 1200, name: 'Trollet', epithet: 'Har ikke sett sola på tusen år. Liker deg ikke heller.', kind: 'troll', hp: 14000, scale: 1.95, look: '#4f6b3a', final: true },
 ];
 
 /** Hvor lenge en runde varer før den siste sjefen kommer (s). */

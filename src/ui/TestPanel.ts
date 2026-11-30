@@ -49,8 +49,9 @@ export class TestPanel {
       b.className = 'menu-button test-button';
       b.textContent = label;
       b.addEventListener('click', () => {
-        fn();
+        // Spill videre først, så en ny sjef får vist introen sin
         if (!stay) this.act.resume();
+        fn();
       });
       this.el.append(b);
       return b;
