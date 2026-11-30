@@ -431,7 +431,6 @@ export class Troll extends Monster {
         m.color.copy(this.colors[i]).lerp(STONE, this.stoneK);
         m.emissive.copy(m.color);
         m.emissiveIntensity = (m.userData.glow ?? 0) * (1 - this.stoneK);
-        m.roughness = 0.9 + 0.1 * this.stoneK;
       });
       // Synker litt sammen før det stivner
       this.torso.rotation.x += (-0.2 - this.torso.rotation.x) * k * (1 - this.stoneK);

@@ -79,7 +79,7 @@ export abstract class Monster {
   protected attackT = 0;
   protected flashT = 0;
   protected barT = 0;
-  protected readonly materials: THREE.MeshStandardMaterial[] = [];
+  protected readonly materials: (THREE.MeshStandardMaterial | THREE.MeshLambertMaterial)[] = [];
   private readonly bar = new THREE.Group();
   private readonly barFill: THREE.Mesh;
 

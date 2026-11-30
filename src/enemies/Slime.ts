@@ -11,17 +11,23 @@ import * as THREE from 'three';
 import type { SlimeSounds } from '../audio/SlimeSounds';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { GROUP, groups } from '../physics/groups';
+import { addOutline } from '../world/painted/outline';
+import { solidPaint } from '../world/painted/paint';
 import { Monster, type MonsterWorld } from './Monster';
+import { gumdrop } from './Swarm';
 import { MONSTERS, SLIME, SLIME_SENSES, type SlimeSize } from './monsterMath';
 
 export const SLIME_COLORS = ['#6fd36a', '#5fb8f0', '#f08bd0', '#f5c84a'];
 
-const bodyGeo = new THREE.IcosahedronGeometry(1, 1);
-const eyeGeo = new THREE.SphereGeometry(1, 8, 6);
-const eyeMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.3 });
-const pupilMat = new THREE.MeshStandardMaterial({ color: '#1d1726', roughness: 0.2 });
-const mouthGeo = new THREE.CircleGeometry(1, 10);
-const mouthMat = new THREE.MeshBasicMaterial({ color: '#2a1d2c' });
+/** Kroppen: en dråpe som står på bakken (bunnen i y = 0), én meter i radius. */
+const bodyGeo = gumdrop(1).scale(1, 1.25, 1);
+const dripGeo = new THREE.SphereGeometry(1, 8, 6);
+const eyeGeo = new THREE.SphereGeometry(1, 10, 8);
+const eyeMat = solidPaint('#221a2c', { gloss: 0.6 });
+const glintMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+const cheekMat = solidPaint('#ff9aa8');
+const smileGeo = new THREE.TorusGeometry(1, 0.2, 5, 12, Math.PI);
+const mouthMat = new THREE.MeshBasicMaterial({ color: '#3a1d2a' });
 
 export class Slime extends Monster {
   readonly kind = 'slime' as const;
@@ -30,6 +36,10 @@ export class Slime extends Monster {
   private readonly spec: (typeof SLIME)[SlimeSize];
   private readonly pivot = new THREE.Group();
   private readonly blob: THREE.Mesh;
+  /** Fjeset følger med når kroppen klemmes og strekkes. */
+  private readonly face = new THREE.Group();
+  /** Blir liggende som en dam et øyeblikk etter at det sprekker. */
+  readonly linger = 0.55;
   private hopT: number;
   private squash = 0;
   private squashV = 0;
@@ -68,41 +78,47 @@ export class Slime extends Monster {
     this.yaw = rng() * Math.PI * 2;
     this.wanderTo.copy(at);
 
-    // Kroppen: blank og litt gjennomsiktig, med et svakt indre lys
-    const mat = new THREE.MeshStandardMaterial({
-      color,
-      roughness: 0.25,
-      metalness: 0.05,
-      transparent: true,
-      opacity: 0.86,
-      flatShading: true,
-      emissive: color,
-      emissiveIntensity: 0.18,
-    });
-    mat.userData.glow = 0.18;
+    // Kroppen: en blank, malt dråpe med mørk kontur og et svakt indre lys
+    const mat = solidPaint(color, { gloss: 1, rim: 0.55, wrap: 0.75, translucency: 0.5, shade: 0.6 }, { emissive: color, emissiveIntensity: 0.1 });
+    mat.userData.glow = 0.1;
     this.materials.push(mat);
     const r = spec.radius;
-    this.blob = new THREE.Mesh(bodyGeo, mat);
+    this.blob = addOutline(new THREE.Mesh(bodyGeo, mat), 0.03);
     this.blob.scale.set(r, r * 0.85, r);
-    this.blob.position.y = -r * 0.12;
+    this.blob.position.y = -r;
     this.blob.castShadow = true;
+    // Små drypp langs kanten og et lyst gjenskinn øverst
+    for (const [a, k] of [[2.2, 1], [3.6, 0.8], [4.7, 1.1], [0.8, 0.75]] as const) {
+      const drip = new THREE.Mesh(dripGeo, mat);
+      drip.scale.set(0.2 * k, 0.16 * k, 0.2 * k);
+      drip.position.set(Math.sin(a) * 1.03, 0.12, -Math.cos(a) * 1.03);
+      this.blob.add(drip);
+    }
+    const shine = new THREE.Mesh(eyeGeo, solidPaint(new THREE.Color(color).lerp(new THREE.Color('#ffffff'), 0.75)));
+    shine.scale.set(0.24, 0.13, 0.11);
+    shine.position.set(-0.36, 1.32, -0.42);
+    shine.rotation.set(0.5, 0.5, 0.4);
+    this.blob.add(shine);
     this.pivot.add(this.blob);
-    // Store, søte øyne og en liten munn
+    // Et enkelt, blidt fjes: mørke øyne med glimt, røde kinn og et smil
     for (const side of [-1, 1]) {
       const eye = new THREE.Mesh(eyeGeo, eyeMat);
-      eye.scale.setScalar(r * 0.22);
-      eye.position.set(side * r * 0.33, r * 0.2, -r * 0.78);
-      const pupil = new THREE.Mesh(eyeGeo, pupilMat);
-      pupil.scale.setScalar(r * 0.12);
-      pupil.position.set(side * r * 0.33, r * 0.19, -r * 0.92);
-      this.pivot.add(eye, pupil);
+      eye.scale.set(r * 0.13, r * 0.19, r * 0.07);
+      eye.position.set(side * r * 0.3, r * 0.05, -r * 0.68);
+      const glint = new THREE.Mesh(eyeGeo, glintMat);
+      glint.scale.setScalar(r * 0.04);
+      glint.position.set(side * r * 0.3 - r * 0.04, r * 0.13, -r * 0.74);
+      const cheek = new THREE.Mesh(eyeGeo, cheekMat);
+      cheek.scale.set(r * 0.11, r * 0.07, r * 0.04);
+      cheek.position.set(side * r * 0.5, r * -0.15, -r * 0.71);
+      this.face.add(eye, glint, cheek);
     }
-    const mouth = new THREE.Mesh(mouthGeo, mouthMat);
-    mouth.scale.set(r * 0.16, r * 0.09, 1);
-    mouth.position.set(0, -r * 0.12, -r * 0.86);
-    mouth.rotation.x = 0.2;
-    mouth.rotation.y = Math.PI;
-    this.pivot.add(mouth);
+    const mouth = new THREE.Mesh(smileGeo, mouthMat);
+    mouth.scale.setScalar(r * 0.14);
+    mouth.position.set(0, -r * 0.15, -r * 0.87);
+    mouth.rotation.set(0.2, 0, Math.PI);
+    this.face.add(mouth);
+    this.pivot.add(this.face);
     this.root.add(this.pivot);
     this.root.name = 'slime';
     physics.link(body, this.root);
@@ -192,8 +208,27 @@ export class Slime extends Monster {
     this.sounds.hurt(c.x, c.y, c.z, this.size);
   }
 
+  protected dying(): void {
+    // Dammen står stille og er ikke i veien for noe
+    if (this.collider.isEnabled()) {
+      this.collider.setEnabled(false);
+      this.body.setGravityScale(0, false);
+      this.body.setLinvel({ x: 0, y: 0, z: 0 }, false);
+    }
+  }
+
   update(dt: number, camera: THREE.Camera): void {
     super.update(dt, camera);
+    if (this.dead) {
+      // Klask: flat som en pannekake, så synker dammen bort
+      const t = this.deadT / this.linger;
+      const splat = Math.min(1, t * 4);
+      const fade = 1 - Math.max(0, (t - 0.55) / 0.45);
+      const r = this.radius;
+      this.blob.scale.set(r * (1 + splat * 0.9) * (0.5 + fade * 0.5), r * 0.85 * (1 - splat * 0.88) * fade, r * (1 + splat * 0.9) * (0.5 + fade * 0.5));
+      this.face.visible = false;
+      return;
+    }
     // Fjær som gir mos og strekk: klemmes ved landing, strekkes i hopp
     const v = this.body.linvel();
     const target = Math.max(-0.25, Math.min(0.3, v.y * 0.035));
@@ -208,6 +243,9 @@ export class Slime extends Monster {
     const sy = 0.85 * (1 + this.squash + wob);
     const sxz = 1 / Math.sqrt(Math.max(0.3, 1 + this.squash + wob));
     this.blob.scale.set(r * sxz, r * sy, r * sxz);
+    // Fjeset sitter på kroppen: det flytter seg opp og ned med den
+    this.face.position.y = (sy / 0.85 - 1) * r * 1.1;
+    this.face.scale.set(sxz, sy / 0.85, sxz);
     // Snur seg mot dit det hopper
     let dy = this.yaw - this.pivot.rotation.y;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));

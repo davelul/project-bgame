@@ -78,6 +78,8 @@ export interface PaintOptions {
    * følger med når tingen flytter seg (kasser, biter, figurer).
    */
   local?: boolean;
+  /** Blankt: et hvitt glimt der sola speiler seg (slim, skall, øyne), 0 = av. */
+  gloss?: number;
   /** Tynn lys kant mot lyset bak (figurer og monstre), 0 = av. */
   rim?: number;
 }
@@ -450,6 +452,14 @@ const FRAG_OUT = /* glsl */ `
   // Brent: svart og sotete
   col = mix(col, vec3(0.085, 0.075, 0.07) * (0.55 + tone * 0.9), uPaintChar);
   vec3 outgoingLight = col * tint + palMid * paintExtra * 0.6 + totalEmissiveRadiance;
+  #ifdef PAINT_GLOSS
+  {
+    // Et tydelig, malt glimt med skarp kant, og litt mykt lys rundt
+    vec3 halfDir = normalize(paintSunDir + paintView);
+    float spec = pow(max(dot(paintNormal, halfDir), 0.0), 48.0);
+    outgoingLight += sunTint * (smoothstep(0.3, 0.5, spec) * 0.85 + spec * 0.25) * PAINT_GLOSS * mix(0.25, 1.0, paintLit);
+  }
+  #endif
   #ifdef PAINT_CARDS
   {
     // Løv som brenner: gulner, gløder og svartner før det er borte
@@ -491,6 +501,7 @@ function defines(o: PaintOptions): Record<string, string> {
   if (o.rest) d.PAINT_REST = '';
   if (o.local) d.PAINT_LOCAL = '';
   if (o.rim) d.PAINT_RIM = o.rim.toFixed(3);
+  if (o.gloss) d.PAINT_GLOSS = o.gloss.toFixed(3);
   return d;
 }
 
