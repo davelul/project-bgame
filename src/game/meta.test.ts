@@ -11,6 +11,7 @@ import {
   resetTalents,
   sanitizeMeta,
   SOULS_FOR_BOSS,
+  BOSS_SET,
   TALENTS,
   TIER_COST,
 } from './meta';
@@ -90,5 +91,18 @@ describe('lagring', () => {
     expect(m.soulStats.hp).toBe(2);
     // Brukt mer enn du har? Treet nullstilles.
     expect(sanitizeMeta({ level: 1, talents: { fire: 1 } }).talents).toEqual({});
+  });
+});
+
+describe('gjenstander og nye sjefer', () => {
+  it('beholder kjente gjenstander og glemmer ukjente', () => {
+    const m = sanitizeMeta({ items: ['slimeCrown', 'tull'], bossSet: BOSS_SET, bossesBeaten: [0] });
+    expect(m.items).toEqual(['slimeCrown']);
+    expect(m.bossesBeaten).toEqual([0]);
+  });
+  it('glemmer «slått før» fra de gamle sjefene, men beholder sjelene', () => {
+    const m = sanitizeMeta({ souls: 7, bossesBeaten: [0, 1] });
+    expect(m.bossesBeaten).toEqual([]);
+    expect(m.souls).toBe(7);
   });
 });

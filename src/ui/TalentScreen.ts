@@ -1,9 +1,11 @@
 /**
  * Talentskjermen fra hovedmenyen: det permanente nivået, talenttreet med
- * tre greiner, og sjelealteret der boss souls blir til generelle styrker.
+ * tre greiner, sjelealteret der boss souls blir til generelle styrker, og
+ * utstyr-siden med troféene fra sjefene.
  */
 import {
   BRANCHES,
+  ITEMS,
   buySoulStat,
   learnTalent,
   metaExpFor,
@@ -29,9 +31,17 @@ const BRANCH_ICONS: Record<Branch, string> = {
   kunnskap: `<svg viewBox="0 0 48 48"><polygon points="6,10 24,14 24,42 6,38" fill="#7aa8ff"/><polygon points="42,10 24,14 24,42 42,38" fill="#4f7fe0"/><polygon points="24,4 27,9 32,10 28,13 29,18 24,15 19,18 20,13 16,10 21,9" fill="#ffd166"/></svg>`,
 };
 
+const CROWN_ICON = `<svg viewBox="0 0 64 64"><ellipse cx="32" cy="52" rx="24" ry="6" fill="#5fd35a" opacity=".35"/><path d="M10 44 L8 18 L20 30 L32 12 L44 30 L56 18 L54 44 Z" fill="#ffcf4a"/><path d="M10 44 L54 44 L54 50 L10 50 Z" fill="#e0a92a"/><path d="M32 12 L44 30 L54 44 L32 44Z" fill="#f2b93a"/><circle cx="20" cy="44" r="3" fill="#ff4f6d"/><circle cx="32" cy="44" r="3" fill="#4fc3ff"/><circle cx="44" cy="44" r="3" fill="#9af7d3"/></svg>`;
+const ITEM_ICONS: Record<string, string> = { slimeCrown: CROWN_ICON };
+/** Plassene som kommer når sjefene er designet. */
+const FUTURE_ITEMS = [
+  { name: '???', from: 'Edderkoppen' },
+  { name: '???', from: 'Trollet' },
+];
+
 const SOUL_ICON = `<svg viewBox="0 0 48 48"><path d="M24 4 C34 14 38 22 38 30 A14 14 0 0 1 10 30 C10 22 14 14 24 4Z" fill="#b48cff"/><path d="M24 16 C30 22 32 27 32 31 A8 8 0 0 1 16 31 C16 27 18 22 24 16Z" fill="#efe4ff"/></svg>`;
 
-type Tab = 'tree' | 'souls';
+type Tab = 'tree' | 'souls' | 'gear';
 
 export class TalentScreen {
   onClose?: () => void;
@@ -114,8 +124,9 @@ export class TalentScreen {
         <div class="talents-tabs">
           <button type="button" data-act="tab" data-tab="tree" class="${this.tab === 'tree' ? 'on' : ''}">Talenttre</button>
           <button type="button" data-act="tab" data-tab="souls" class="${this.tab === 'souls' ? 'on' : ''}">Sjelealter</button>
+          <button type="button" data-act="tab" data-tab="gear" class="${this.tab === 'gear' ? 'on' : ''}">Utstyr</button>
         </div>
-        ${this.tab === 'tree' ? this.treeHtml(m, free) : this.soulsHtml(m)}
+        ${this.tab === 'tree' ? this.treeHtml(m, free) : this.tab === 'souls' ? this.soulsHtml(m) : this.gearHtml(m)}
         <div class="talents-foot">
           ${this.tab === 'tree' ? '<button type="button" class="menu-button" data-act="reset">Nullstill treet (gratis)</button>' : ''}
           <button type="button" class="menu-button primary" data-act="close">Tilbake</button>
@@ -162,6 +173,20 @@ export class TalentScreen {
         </div>`;
     }).join('');
     return `<div class="talent-tree">${cols}</div>`;
+  }
+
+  private gearHtml(m: MetaState): string {
+    const owned = ITEMS.map((it) => {
+      const have = m.items.includes(it.id);
+      return `
+        <div class="gear-slot ${have ? 'have' : 'missing'}">
+          <div class="gear-icon">${ITEM_ICONS[it.id] ?? ''}</div>
+          <b>${have ? it.name : '???'}</b>
+          <span>${have ? it.text : `Slå ${it.from} for å få den`}</span>
+        </div>`;
+    }).join('');
+    const future = FUTURE_ITEMS.map((f) => `<div class="gear-slot missing"><div class="gear-icon"></div><b>${f.name}</b><span>Fra ${f.from} (kommer)</span></div>`).join('');
+    return `<div class="gear">${owned}${future}</div>`;
   }
 
   private soulsHtml(m: MetaState): string {

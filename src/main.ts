@@ -75,6 +75,10 @@ import { BROOK, nearestOnLine, WORLD } from './world/layout';
 import { brookBed } from './world/terrainHeight';
 import { FallingLeaves } from './world/FallingLeaves';
 import { Monsters } from './enemies/Monsters';
+import { TestPanel } from './ui/TestPanel';
+import { BossIntro } from './ui/BossIntro';
+import type { BossSpec } from './game/bossMath';
+import { BOSSES } from './game/bossMath';
 import type { MonsterWorld } from './enemies/Monster';
 import { SlimeSounds } from './audio/SlimeSounds';
 import { TrollSounds } from './audio/TrollSounds';
@@ -86,6 +90,9 @@ import { CutSounds } from './audio/CutSounds';
 import { ExpSounds } from './audio/ExpSounds';
 import { ExpOrbs, type OrbWorld } from './game/ExpOrbs';
 import { Slime } from './enemies/Slime';
+import { SlimeKing } from './enemies/SlimeKing';
+import { KingSounds } from './audio/KingSounds';
+import type { Monster } from './enemies/Monster';
 import { Leveling } from './game/Leveling';
 import { LevelUpCards } from './ui/LevelUpCards';
 import {
@@ -120,7 +127,7 @@ import { ringSpot, SWARM } from './enemies/swarmMath';
 import { Bosses } from './game/Bosses';
 import { NO_RECORDS, updateRecords } from './game/records';
 import { RunResults } from './ui/RunResults';
-import { awardRun, metaBonus, newMeta, pointsFree, sanitizeMeta, type MetaBonus } from './game/meta';
+import { awardRun, ITEMS, metaBonus, newMeta, pointsFree, sanitizeMeta, type MetaBonus } from './game/meta';
 import { TalentScreen } from './ui/TalentScreen';
 
 /**
@@ -285,29 +292,33 @@ async function main(): Promise<void> {
   });
 
   state.onChange((to, from) => {
-    if (to === 'playing' && from !== 'choosing') ui.play(from === 'menu' ? 'start' : 'resume');
+    if (to === 'playing' && from !== 'choosing' && from !== 'intro') ui.play(from === 'menu' ? 'start' : 'resume');
     if (to === 'paused') ui.play('pause');
     menus.showMain(to === 'menu');
     menus.showPause(to === 'paused');
     fps.setVisible(settings.showFps && to !== 'menu');
-    hud.setVisible(to !== 'menu');
+    hud.setVisible(to !== 'menu' && to !== 'intro');
     survival.setVisible(to !== 'menu');
     leveling.setVisible(to !== 'menu' && survival.active);
-    bosses.setVisible(to !== 'menu' && survival.active);
-    wheel.setVisible(to !== 'menu');
-    input.clickToLock = to === 'playing';
+    bosses.setVisible(to !== 'menu' && to !== 'intro');
+    wheel.setVisible(to !== 'menu' && to !== 'intro');
+    input.clickToLock = to === 'playing' || to === 'intro';
     input.releaseAll();
-    if (to !== 'playing') input.unlock();
+    if (to !== 'playing' && to !== 'intro') input.unlock();
   });
 
   document.addEventListener('pointerlockchange', () => {
     const locked = document.pointerLockElement === canvas;
     crosshair.classList.toggle('hidden', !locked);
     // Esc slipper musa i nettleseren: da pauser vi spillet
-    if (!locked && state.state === 'playing') state.go('paused');
+    if (!locked && (state.state === 'playing' || state.state === 'intro')) state.go('paused');
   });
 
   // --- Liv: HUD, skade og besvimelse -------------------------------------
+  /** Hvor fort magikeren kan gå akkurat nå (slimpøler), nullstilles hvert steg. */
+  let slowMul = 1;
+  /** Udødelig (testpanelet i sandkassen). */
+  let testGod = false;
   const health = new Health();
   const hud = new Hud();
   const healthSounds = new HealthSounds(audio);
@@ -322,6 +333,7 @@ async function main(): Promise<void> {
   const FAINT = { fadeOut: 3.2, dark: 4.0, respawn: 4.2, text: [3.5, 4.9], fadeIn: 4.9, done: 5.7 } as const;
   let lastHurtSound = -1;
   function hurt(amount: number, from?: THREE.Vector3, e: Explosion = FORCE_EXPLOSION): void {
+    if (testGod) return;
     // Hard hud: mindre skade fra alt (bare i overlevelse)
     const lost = health.damage(amount * bonus.damageTaken);
     if (lost <= 0) return;
@@ -474,6 +486,11 @@ async function main(): Promise<void> {
 
   /** Kaster den valgte trylleformelen mot siktet. */
   function castSpell(): void {
+    // Slukt: hver formel du kaster gir ham vondt i magen (og teleport virker ikke derfra)
+    if (grabbedBy) {
+      grabStruggle?.();
+      if (spells.current.id === 'teleport') return;
+    }
     if (!spells.ready()) return;
     // Sikte: rett frem fra midten av skjermen (der siktet er)
     gfx.camera.getWorldPosition(aimFrom);
@@ -675,7 +692,7 @@ async function main(): Promise<void> {
   let wasWading = false;
   // Monstre: slim, troll og edderkopper som dukker opp i skogen
   const spawnBall = new R.Ball(0.9);
-  const monsters = new Monsters(physics, new SlimeSounds(audio), new TrollSounds(audio), new SpiderSounds(audio), (x, z) => {
+  const monsters = new Monsters(physics, new SlimeSounds(audio), new TrollSounds(audio), new SpiderSounds(audio), new KingSounds(audio), (x, z) => {
     if (water.depthAt(x, z) > 0) return false;
     // Ingen trær, steiner eller hus der det skal stå
     const y = forest.terrain.heightAt(x, z) + 1.3;
@@ -690,6 +707,19 @@ async function main(): Promise<void> {
   blastListeners.push((point, e) => monsters.blast(point, e));
   blastResist.of = (body) => monsters.pushResist(body);
   const knock = new THREE.Vector3();
+  // Slukt av Slimkongen: magikeren holdes fast inni ham
+  let grabbedBy: Monster | null = null;
+  let grabStruggle: (() => void) | null = null;
+  const grabAt = new THREE.Vector3();
+  function releaseGrab(at?: { x: number; y: number; z: number }, kx = 0, kz = 0): void {
+    if (!grabbedBy) return;
+    grabbedBy = null;
+    grabStruggle = null;
+    if (at) player.teleport(new THREE.Vector3(at.x, at.y, at.z));
+    knock.set(kx, 0, kz);
+    rig.forceThird = faintT >= 0;
+    rig.pullBack = 0;
+  }
   const monsterRng = createRng(Date.now() % 104729);
   const monsterWorld: MonsterWorld = {
     physics,
@@ -700,12 +730,35 @@ async function main(): Promise<void> {
     burningAt: (x, z) => wildfire.isBurningAt(x, z),
     hurtPlayer: (amount, from) => {
       if (faintT >= 0) return;
+      // Inni Slimkongen når ingen andre monstre deg
+      if (grabbedBy) return;
       if (shield.absorb(from, amount)) return;
       hurt(amount, from);
+    },
+    slowPlayer: (f) => {
+      slowMul = Math.min(slowMul, f);
     },
     knockPlayer: (x, z) => {
       if (shield.active) return;
       knock.set(x, 0, z);
+    },
+    get playerMaxHp() {
+      return health.max;
+    },
+    grabPlayer: (by, at) => {
+      if (grabbedBy || shield.active || faintT >= 0 || health.dead) return false;
+      grabbedBy = by;
+      grabStruggle = () => by.struggle();
+      grabAt.set(at.x, at.y, at.z);
+      area.cancel();
+      cutMagic.cancel();
+      rig.forceThird = true;
+      rig.pullBack = 8;
+      return true;
+    },
+    releasePlayer: (at, kx, kz) => releaseGrab(at, kx, kz),
+    hurtHeld: (amount) => {
+      if (grabbedBy && faintT < 0) hurt(amount);
     },
     goo: dust,
     dust,
@@ -795,11 +848,12 @@ async function main(): Promise<void> {
     if (monsterRng() < (kind === 'beetle' ? HEART.chance.beetle : HEART.chance.swarm) * bonus.heartChanceMul) orbs.dropHeart(x, y, z, monsterRng);
   };
   monsters.onDeath = (m, x, y, z) => {
+    // Sjefene kan også hentes fram i sandkassen (testpanelet)
+    bosses.onMonsterDeath(m, x, y, z);
     if (!survival.active) return;
-    const v = m instanceof Slime ? (MONSTER_EXP.slime[m.size] ?? 2) : m.kind === 'troll' ? MONSTER_EXP.troll : MONSTER_EXP.spider;
+    const v = m instanceof SlimeKing ? (m.small ? 60 : 150) : m instanceof Slime ? (MONSTER_EXP.slime[m.size] ?? 2) : m.kind === 'troll' ? MONSTER_EXP.troll : MONSTER_EXP.spider;
     orbs.drop(x, y, z, v, player.feet, monsterRng);
     if (monsterRng() < HEART.chance[m.kind] * bonus.heartChanceMul) orbs.dropHeart(x, y, z, monsterRng);
-    bosses.onMonsterDeath(m, x, y, z);
   };
   // Valgkortene: ny formel, en oppgradering eller en styrke hver gang du går opp et nivå
   const cards = new LevelUpCards();
@@ -885,21 +939,159 @@ async function main(): Promise<void> {
   const bosses = new Bosses(monsters, sparks);
   gfx.scene.add(bosses.group);
   const bossSpot = (rng: () => number) => ringSpot(rng, player.feet, survivalSpot);
-  bosses.onAppear = (spec) => {
-    leveling.announce(spec.final ? `${spec.name} kommer!` : `${spec.name}!`);
-    rig.shake(0.5);
+  bosses.onAppear = (spec) => startIntro(spec);
+
+  // Introen når en sjef kommer: alt står stille, kameraet svinger bort til
+  // sjefen mens navnet glir inn, og så tilbake. Fra andre gang kan du klikke
+  // deg forbi den.
+  const bossIntro = new BossIntro();
+  const INTRO = { in: 0.8, text: 0.45, out: 2.9, end: 3.6 };
+  const introsSeen = load('intros', { seen: [] as string[] });
+  let intro: { spec: BossSpec; t: number; skippable: boolean; outShown: boolean } | null = null;
+  const introPos = new THREE.Vector3();
+  const introLook = new THREE.Vector3();
+  const introQuat = new THREE.Quaternion();
+  function startIntro(spec: BossSpec): void {
+    if (!state.go('intro')) {
+      // Kunne ikke stoppe spillet (f.eks. i pausen): bare et kort varsel
+      leveling.announce(`${spec.name}!`);
+      return;
+    }
+    area.cancel();
+    cutMagic.cancel();
+    wheel.show(false);
+    const skippable = introsSeen.seen.includes(spec.name);
+    if (!skippable) {
+      introsSeen.seen.push(spec.name);
+      save('intros', introsSeen);
+    }
+    intro = { spec, t: 0, skippable, outShown: false };
+    bossIntro.show(spec, skippable);
+  }
+  function endIntro(): void {
+    if (!intro) return;
+    intro = null;
+    bossIntro.hide();
+    if (state.state === 'intro') state.go('playing');
+  }
+  /** Kameraet under introen. Kalles etter det vanlige kameraet hver frame. */
+  function updateIntro(dt: number): void {
+    if (!intro) return;
+    if (state.state !== 'intro') {
+      // Pause eller meny midt i introen: dropp resten
+      intro = null;
+      bossIntro.hide();
+      return;
+    }
+    const it = intro;
+    const before = it.t;
+    it.t += dt;
+    if (before < INTRO.text && it.t >= INTRO.text) {
+      bossIntro.showText();
+      rig.shake(0.35);
+    }
+    if (!it.outShown && it.t >= INTRO.out) {
+      it.outShown = true;
+      bossIntro.out();
+    }
+    if (it.t >= INTRO.end) {
+      endIntro();
+      return;
+    }
+    const m = bosses.bossMonster;
+    if (!m) {
+      endIntro();
+      return;
+    }
+    // Stå mellom magikeren og sjefen, litt over og til siden, og se på sjefen
+    const c = m.centre();
+    let dx = player.feet.x - c.x;
+    let dz = player.feet.z - c.z;
+    const d = Math.hypot(dx, dz) || 1;
+    dx /= d;
+    dz /= d;
+    const hold = it.t - INTRO.in;
+    const dist = m.radius * 2.6 + 5 - Math.max(0, hold) * 0.5; // glir sakte innover
+    introPos.set(c.x + dx * dist - dz * dist * 0.35, c.y + m.radius * 0.9 + 1.6, c.z + dz * dist + dx * dist * 0.35);
+    // Se litt til venstre for sjefen, så han står til høyre i bildet og navnet får plass
+    const side = m.radius * 1.1 + 1.2;
+    introLook.set(c.x - dz * side, c.y + m.radius * 0.35, c.z + dx * side);
+    lookHelper.position.copy(introPos);
+    lookHelper.lookAt(introLook);
+    introQuat.copy(lookHelper.quaternion);
+    const k = it.t < INTRO.in ? it.t / INTRO.in : it.t > INTRO.out ? 1 - (it.t - INTRO.out) / (INTRO.end - INTRO.out) : 1;
+    const e = k * k * (3 - 2 * k);
+    gfx.camera.position.lerp(introPos, e);
+    gfx.camera.quaternion.slerp(introQuat, e);
+  }
+  // Klikk eller mellomrom hopper over introen (fra andre gang)
+  const skipIntro = () => {
+    if (intro && intro.skippable && intro.t > 0.3 && intro.t < INTRO.out) {
+      intro.t = INTRO.out;
+      intro.outShown = true;
+      bossIntro.out();
+    }
   };
+  window.addEventListener('mousedown', skipIntro);
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' || e.code === 'Enter') skipIntro();
+  });
   bosses.onChest = () => {
     chestPending++;
     expSounds.levelUp();
   };
   /** Sekunder til seiersskjermen (etter at siste sjef er slått), eller -1. */
   let victoryT = -1;
+  bosses.hasTrophy = (id) => meta.items.includes(id);
+  bosses.onTrophy = (id) => {
+    // Lagres med en gang sjefen er slått, så det ikke kan gå tapt
+    if (!meta.items.includes(id)) meta.items.push(id);
+    saveMeta();
+  };
+  bosses.onTrophyArrive = (id) => {
+    leveling.announce(`${ITEMS.find((i) => i.id === id)?.name ?? 'Trofé'}!`);
+    expSounds.levelUp();
+  };
   bosses.onVictory = () => {
     victoryT = 2.5;
     leveling.announce('Seier!');
     expSounds.levelUp();
   };
+  // Skjult testpanel i sandkassen (F9): hent sjefene fram med en gang
+  const testPanel = new TestPanel(
+    BOSSES,
+    {
+      spawnBoss: (i) => {
+        const f = rig.forward(new THREE.Vector3());
+        bosses.spawnNow(i, monsterWorld, { x: player.feet.x + f.x * 14, z: player.feet.z + f.z * 14 });
+      },
+      setBossHealth: (f) => bosses.setHealth(f),
+      toggleGod: () => (testGod = !testGod),
+      clearMonsters: () => {
+        monsters.clear();
+        swarm.clear();
+      },
+      forgetTrophies: () => {
+        meta.items.length = 0;
+        saveMeta();
+      },
+      resume: () => {
+        if (state.go('playing')) input.lock();
+      },
+    },
+    () => testGod,
+  );
+  state.onChange((to) => testPanel.setVisible(to === 'paused' && testPanel.enabled && !survival.active));
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'F9' || e.repeat || survival.active) return;
+    e.preventDefault();
+    if (state.state === 'playing') {
+      testPanel.enabled = true;
+      state.go('paused');
+    } else if (state.state === 'paused' && testPanel.enabled) {
+      testPanel.setVisible(true);
+    }
+  });
   const results = new RunResults();
   function endRun(won: boolean): void {
     if (!survival.active || state.state !== 'playing') return;
@@ -915,6 +1107,7 @@ async function main(): Promise<void> {
     state.go('over');
   }
   function leaveResults(): void {
+    releaseGrab();
     results.hide();
     if (faintT >= 0) wakeUp();
     health.reset();
@@ -933,6 +1126,7 @@ async function main(): Promise<void> {
     state.go('menu');
   };
   survival.onStart = () => {
+    releaseGrab();
     bosses.reset();
     victoryT = -1;
     orbs.clear();
@@ -1159,12 +1353,15 @@ async function main(): Promise<void> {
       const awake = faintT < 0;
       const f = awake ? (input.held('forward') ? 1 : 0) - (input.held('back') ? 1 : 0) : 0;
       const s = awake ? (input.held('right') ? 1 : 0) - (input.held('left') ? 1 : 0) : 0;
-      const wish = new THREE.Vector3().addScaledVector(fwd, f).addScaledVector(right, s);
+      const wish = new THREE.Vector3().addScaledVector(fwd, grabbedBy ? 0 : f).addScaledVector(right, grabbedBy ? 0 : s);
       if (wish.lengthSq() > 1) wish.normalize();
       // I vannet går du tregere jo dypere det er
       const depth = Math.min(water.depthAt(player.feet.x, player.feet.z), water.pool.level - player.feet.y);
       const wading = depth > 0.05;
       if (wading) wish.multiplyScalar(wadeFactor(depth));
+      // Slim (Slimkongens pøler) gjør deg treg
+      wish.multiplyScalar(slowMul);
+      slowMul = 1;
 
       // Været: glatt på våt bakke, og vinden skyver deg (ikke under tak)
       const roof = (weather.wet > 0.02 || weather.strength >= WIND.calm) && sheltered(player.feet.x, player.feet.y + 1.9, player.feet.z);
@@ -1192,11 +1389,16 @@ async function main(): Promise<void> {
           wishX: wish.x,
           wishZ: wish.z,
           sprint: input.held('sprint'),
-          jumpPressed: awake && input.pressed('jump'),
-          jumpHeld: awake && input.held('jump'),
+          jumpPressed: awake && !grabbedBy && input.pressed('jump'),
+          jumpHeld: awake && !grabbedBy && input.held('jump'),
         },
         dt,
       );
+      // Inni Slimkongen: du sitter fast der han holder deg (eller er fri hvis han er borte)
+      if (grabbedBy) {
+        if (grabbedBy.dead || !monsters.list.includes(grabbedBy)) releaseGrab({ x: grabAt.x, y: grabAt.y + 0.5, z: grabAt.z });
+        else player.teleport(grabAt);
+      }
       // Plask når du hopper uti, og små ringer når du vasser
       if (wading && !wasWading && player.velocity.y < -2) water.splash(player.feet.x, player.feet.z, Math.min(1, 0.3 + -player.velocity.y * 0.06));
       wasWading = wading;
@@ -1214,7 +1416,7 @@ async function main(): Promise<void> {
       }
       if (player.justJumped) steps.jump(surfaceUnderPlayer());
       if (awake && !wheel.open && input.pressed('attack')) castSpell();
-      if (awake && !wheel.open && input.pressed('altCast')) altCast();
+      if (awake && !wheel.open && !grabbedBy && input.pressed('altCast')) altCast();
       if (awake && !wheel.open && input.pressed('interact')) buildings.interact();
       SPELL_ACTIONS.forEach((a, i) => {
         if (awake && input.pressed(a)) selectSpell(i);
@@ -1307,6 +1509,7 @@ async function main(): Promise<void> {
       if (!inMenu && menuBlend < 0.002) menuBlend = 0;
       const visibility = Math.max(rig.bodyVisibility, menuBlend);
       if (menuBlend > 0) showcase(feet, wizard.group.rotation.y, time, menuBlend);
+      updateIntro(frameDt);
 
       wizard.update(feet, playing ? player.velocity : still, player.grounded || inMenu, visibility, frameDt);
       viewmodel.update(frameDt, player.speed, player.grounded, m.dx, m.dy, visibility < 0.35);
@@ -1395,7 +1598,7 @@ async function main(): Promise<void> {
         swarm.update(frameDt, swarmWorld);
         if (faintT < 0) survival.update(frameDt, monsterWorld, survivalSpot);
         orbWorld.canCollect = faintT < 0 && !health.dead;
-        if (survival.active && faintT < 0) bosses.update(frameDt, survival.time, monsterWorld, bossSpot);
+        if (faintT < 0) bosses.update(frameDt, survival.active ? survival.time : null, monsterWorld, bossSpot);
         if (victoryT > 0) {
           victoryT -= frameDt;
           if (victoryT <= 0) endRun(true);
@@ -1454,7 +1657,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, results, getBuild: () => build, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {

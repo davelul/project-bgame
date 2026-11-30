@@ -10,7 +10,7 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Particles } from '../fx/Particles';
 import { decideMode, MONSTERS, type MonsterMode, type Senses, type Vec3 } from './monsterMath';
 
-export type MonsterKind = 'slime' | 'troll' | 'spider';
+export type MonsterKind = 'slime' | 'troll' | 'spider' | 'king';
 
 /** Det et monster trenger fra resten av spillet hvert steg. */
 export interface MonsterWorld {
@@ -24,8 +24,18 @@ export interface MonsterWorld {
   burningAt(x: number, z: number): boolean;
   /** Gjør skade på magikeren fra `from`. */
   hurtPlayer(amount: number, from: THREE.Vector3): void;
+  /** Magikeren går tregere akkurat nå (andel av vanlig fart, f.eks. i slim). */
+  slowPlayer(factor: number): void;
   /** Dytter magikeren bort (m/s). */
   knockPlayer(x: number, z: number): void;
+  /** Magikerens maks liv (sjefene gjør skade som en andel av det). */
+  readonly playerMaxHp: number;
+  /** Et monster sluker magikeren og holder ham på `at`. Gir false hvis det ikke går (skjold, besvimt). */
+  grabPlayer(by: Monster & { struggle(): void }, at: Vec3): boolean;
+  /** Skade fra monsteret som holder magikeren (andre monstre når ham ikke da). */
+  hurtHeld(amount: number): void;
+  /** Spytter magikeren ut på `at`, med et dytt. */
+  releasePlayer(at: Vec3, knockX: number, knockZ: number): void;
   goo: Particles;
   /** Støv og grus (trollets slag og skritt). */
   dust: Particles;
@@ -48,6 +58,8 @@ export abstract class Monster {
   readonly linger: number = 0;
   /** Skaden kuttet gjør (et slim deles alltid). */
   readonly cutDamage: number = 1e6;
+  /** Ting i verden som hører til monsteret (skygger, ringer), legges rett i scenen. */
+  readonly fx: THREE.Object3D | null = null;
   /** Hvor mye av dyttet fra smell det tar imot (1 = alt). */
   readonly pushResist: number = 1;
   /** Er døden alt telt og tatt hånd om? */

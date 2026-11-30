@@ -1,17 +1,20 @@
 /**
- * Sjefene i overlevelses-modus: en stor sjef etter 5, 10 og 15 minutter,
- * og den siste etter 20. Hver sjef har en egen livslinje øverst på
- * skjermen. Slår du en, slipper den en skattekiste (et gratis valgkort).
- * Slår du den siste, har du vunnet runden.
+ * Sjefene i overlevelses-modus: Slimkongen etter 7 minutter, Edderkoppen
+ * etter 14 og Trollet, den siste, etter 20. Hver sjef har en egen livslinje
+ * øverst på skjermen. Slår du en, slipper den en skattekiste (et gratis
+ * valgkort), og noen gir deg et trofé til utstyr-siden (det flyr til deg). Slår du den siste,
+ * har du vunnet runden.
  *
- * Utseende og egne angrep for sjefene designes senere (sammen med Petter):
- * nå er de store, seige utgaver av trollet og edderkoppen.
+ * En sjef kan bestå av flere monstre: Slimkongen deler seg i to små konger
+ * når han dør, og sjefen er ikke slått før begge er borte.
  */
 import * as THREE from 'three';
 import type { Monster, MonsterWorld } from '../enemies/Monster';
 import type { Monsters } from '../enemies/Monsters';
+import { buildCrown, SlimeKing } from '../enemies/SlimeKing';
 import type { Particles } from '../fx/Particles';
 import { BOSSES, type BossSpec } from './bossMath';
+import type { ItemId } from './meta';
 
 export class Bosses {
   readonly group = new THREE.Group();
@@ -21,6 +24,12 @@ export class Bosses {
   onChest?: () => void;
   /** Den siste sjefen er slått. */
   onVictory?: () => void;
+  /** Du fikk et trofé (første gang sjefen er slått). Det er ditt med en gang. */
+  onTrophy?: (id: ItemId) => void;
+  /** Troféet har flydd fram til deg (bare effekt). */
+  onTrophyArrive?: (id: ItemId) => void;
+  /** Har du dette troféet allerede? (Da slippes det ikke igjen.) */
+  hasTrophy?: (id: ItemId) => boolean;
 
   /** Hvor mange skattekister hver sjef slipper (talentet Skattejeger gir to). */
   chestsPerBoss = 1;
@@ -28,7 +37,8 @@ export class Bosses {
   readonly killed: number[] = [];
 
   private next = 0;
-  private current: { spec: BossSpec; m: Monster } | null = null;
+  private current: { spec: BossSpec; ms: Monster[] } | null = null;
+  private readonly trophies: { g: THREE.Group; id: ItemId; t: number; x: number; y: number; z: number }[] = [];
   private readonly chests: { g: THREE.Group; t: number; x: number; y: number; z: number }[] = [];
   private readonly bar: HTMLDivElement;
   private readonly barName: HTMLSpanElement;
@@ -63,18 +73,36 @@ export class Bosses {
     };
   }
 
+  /** Sjefen som er ute nå (den første, hvis han har delt seg), eller null. */
+  get bossMonster(): Monster | null {
+    return this.current?.ms[0] ?? null;
+  }
+
   /** Livet til sjefen som er ute nå (0–1), eller null. */
   get bossHealth(): number | null {
-    return this.current ? Math.max(0, this.current.m.hp / this.current.m.maxHp) : null;
+    return this.current ? this.fraction(this.current.ms) : null;
+  }
+
+  private fraction(ms: Monster[]): number {
+    let hp = 0;
+    let max = 0;
+    for (const m of ms) {
+      hp += Math.max(0, m.hp);
+      max += m.maxHp;
+    }
+    return max > 0 ? hp / max : 0;
   }
 
   /** Ny runde. */
   reset(): void {
     this.next = 0;
     this.current = null;
+    this.monsters.puddles.clear();
     this.killed.length = 0;
     for (const c of this.chests) this.group.remove(c.g);
     this.chests.length = 0;
+    for (const c of this.trophies) this.group.remove(c.g);
+    this.trophies.length = 0;
     this.bar.classList.add('hidden');
   }
 
@@ -83,32 +111,64 @@ export class Bosses {
     this.bar.classList.toggle('hidden', !v || !this.current);
   }
 
-  update(dt: number, time: number, w: MonsterWorld, spot: (rng: () => number) => { x: number; z: number } | null): void {
+  /**
+   * `time` er tiden i runden, eller null i sandkassen (da kommer sjefene
+   * bare når testpanelet henter dem).
+   */
+  update(dt: number, time: number | null, w: MonsterWorld, spot: (rng: () => number) => { x: number; z: number } | null): void {
     // Tid for neste sjef?
     const spec = BOSSES[this.next];
-    if (spec && time >= spec.at && !this.current) {
+    if (spec && time !== null && time >= spec.at && !this.current) {
       const at = spot(w.rng);
       if (at) {
         this.next++;
-        const m = this.monsters.spawnBoss(spec.kind, w, at, spec.hp, spec.scale, spec.look);
-        this.current = { spec, m };
-        this.shownHp = -1;
-        this.barName.textContent = spec.name;
-        this.bar.classList.toggle('hidden', !this.visible);
-        this.bar.classList.remove('appear');
-        void this.bar.offsetWidth;
-        this.bar.classList.add('appear');
-        this.onAppear?.(spec);
+        this.spawn(spec, w, at);
       }
     }
     if (this.current) {
-      const f = Math.max(0, this.current.m.hp / this.current.m.maxHp);
+      const f = this.fraction(this.current.ms);
       if (Math.abs(f - this.shownHp) > 0.001) {
         this.shownHp = f;
         this.barFill.style.width = `${(f * 100).toFixed(1)}%`;
       }
       // Forsvant den uten å dø (verden ryddet)? Da er den borte.
-      if (!this.monsters.list.includes(this.current.m)) this.current = null;
+      if (this.current.ms.every((m) => !this.monsters.list.includes(m))) this.current = null;
+    }
+    // Troféene (allerede gitt deg): stiger opp, snurrer og flyr så til deg
+    for (let i = this.trophies.length - 1; i >= 0; i--) {
+      const c = this.trophies[i]!;
+      c.t += dt;
+      c.g.rotation.y += dt * (2 + c.t * 4);
+      const p = c.g.position;
+      if (c.t < 1.2) {
+        // Stiger opp der sjefen døde
+        p.set(c.x, c.y + 1 + Math.min(1, c.t / 0.8) * 2.2 + Math.sin(c.t * 4) * 0.08, c.z);
+      } else {
+        // Suser bort til magikeren
+        const tx = w.player.x;
+        const ty = w.player.y + 1.6;
+        const tz = w.player.z;
+        const k = Math.min(1, dt * (3 + (c.t - 1.2) * 10));
+        p.x += (tx - p.x) * k;
+        p.y += (ty - p.y) * k;
+        p.z += (tz - p.z) * k;
+        c.g.scale.setScalar(Math.max(0.3, 1 - (c.t - 1.2) * 0.5));
+      }
+      if (Math.random() < dt * 30) {
+        const a = Math.random() * Math.PI * 2;
+        this.sparks.spawn({ x: p.x + Math.cos(a) * 0.4, y: p.y, z: p.z + Math.sin(a) * 0.4, vx: 0, vy: 1.2 + Math.random(), vz: 0, color: this.glowColor, life: 0.7, size: 0.13 });
+      }
+      const near = Math.hypot(w.player.x - p.x, w.player.y + 1.6 - p.y, w.player.z - p.z) < 0.6;
+      if ((c.t > 1.2 && near) || c.t > 4) {
+        this.trophies.splice(i, 1);
+        this.group.remove(c.g);
+        for (let k = 0; k < 70; k++) {
+          const a = Math.random() * Math.PI * 2;
+          const s = 2 + Math.random() * 5;
+          this.sparks.spawn({ x: p.x, y: p.y, z: p.z, vx: Math.cos(a) * s, vy: 3 + Math.random() * 6, vz: Math.sin(a) * s, color: this.glowColor, life: 0.9 + Math.random() * 0.5, size: 0.17, gravity: 6, drag: 1 });
+        }
+        this.onTrophyArrive?.(c.id);
+      }
     }
     // Kistene: gløder, og åpnes når du kommer bort til dem
     for (let i = this.chests.length - 1; i >= 0; i--) {
@@ -127,18 +187,81 @@ export class Bosses {
     }
   }
 
+  private spawn(spec: BossSpec, w: MonsterWorld, at: { x: number; z: number }): void {
+    const m =
+      spec.kind === 'slime'
+        ? this.monsters.spawnSlimeKing(new THREE.Vector3(at.x, w.groundAt(at.x, at.z), at.z), spec.hp, w.rng)
+        : this.monsters.spawnBoss(spec.kind, w, at, spec.hp, spec.scale, spec.look);
+    this.current = { spec, ms: [m] };
+    this.shownHp = -1;
+    this.barName.textContent = spec.name;
+    this.bar.classList.toggle('hidden', !this.visible);
+    this.bar.classList.remove('appear');
+    void this.bar.offsetWidth;
+    this.bar.classList.add('appear');
+    this.onAppear?.(spec);
+  }
+
+  /** Testpanelet: hent sjef nr. `index` hit med en gang (den gamle forsvinner). */
+  spawnNow(index: number, w: MonsterWorld, at: { x: number; z: number }): void {
+    const spec = BOSSES[index];
+    if (!spec) return;
+    if (this.current) for (const m of this.current.ms) this.monsters.despawn(m);
+    this.monsters.puddles.clear();
+    this.current = null;
+    this.spawn(spec, w, at);
+  }
+
+  /** Testpanelet: sett livet til sjefen som er ute (0 = drep den). */
+  setHealth(fraction: number): void {
+    if (!this.current) return;
+    for (const m of [...this.current.ms]) {
+      if (fraction <= 0) m.damage(m.hp + 1);
+      else {
+        m.hp = m.maxHp * fraction;
+        m.damage(0.001);
+      }
+    }
+  }
+
   /** Kalles når et monster dør: var det sjefen? */
   onMonsterDeath(m: Monster, x: number, y: number, z: number): void {
-    if (!this.current || this.current.m !== m) return;
-    const spec = this.current.spec;
+    if (!this.current || !this.current.ms.includes(m)) return;
+    const cur = this.current;
+    cur.ms.splice(cur.ms.indexOf(m), 1);
+    // Delte han seg? Da er det de små som gjelder nå.
+    if (m instanceof SlimeKing && m.kids.length) {
+      cur.ms.push(...m.kids);
+      return;
+    }
+    if (cur.ms.length) return;
+    const spec = cur.spec;
     this.current = null;
+    // Slimet tørker bort når sjefen er slått
+    this.monsters.puddles.clear();
     this.bar.classList.add('hidden');
+    // Troféet blir ditt med en gang (lagres), selv om du går til menyen før det har flydd til deg
+    if (spec.trophy && !this.hasTrophy?.(spec.trophy)) {
+      this.onTrophy?.(spec.trophy);
+      this.dropTrophy(spec.trophy, x, y, z);
+    }
     this.killed.push(BOSSES.indexOf(spec));
     if (spec.final) {
       this.onVictory?.();
       return;
     }
     for (let i = 0; i < this.chestsPerBoss; i++) this.dropChest(x + (i ? 1.4 : 0), y, z + (i ? 0.6 : 0));
+  }
+
+  /** Troféet (nå bare Slimkongens krone) stiger opp der sjefen døde og flyr til deg. */
+  private dropTrophy(id: ItemId, x: number, y: number, z: number): void {
+    const g = new THREE.Group();
+    const crown = buildCrown();
+    crown.scale.setScalar(0.5);
+    g.add(crown);
+    g.position.set(x, y, z);
+    this.group.add(g);
+    this.trophies.push({ g, id, t: 0, x, y: y - 0.9, z });
   }
 
   private dropChest(x: number, y: number, z: number): void {
