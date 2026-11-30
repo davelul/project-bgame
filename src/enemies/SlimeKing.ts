@@ -19,7 +19,8 @@ import type { KingSounds } from '../audio/KingSounds';
 import { GROUP, groups } from '../physics/groups';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { Monster, type MonsterWorld } from './Monster';
-import { arc, KING, landingHits, pickAttack, ringHits, spitCount } from './kingMath';
+import { arc, KING, landingHits, pickAttack, spitCount } from './kingMath';
+import { KingRings } from './KingRings';
 import type { Vec3 } from './monsterMath';
 
 const GREEN = new THREE.Color('#5fd35a');
@@ -87,6 +88,8 @@ export class SlimeKing extends Monster {
   readonly fx = new THREE.Group();
   /** Lager en liten slim (settes av Monsters). */
   spawnMinion?: (at: Vec3, vel: Vec3) => void;
+  /** Legger en slimpøl som blir liggende til sjefen er slått (settes av Monsters). */
+  spawnPuddle?: (x: number, z: number, r: number, color: THREE.Color, w: MonsterWorld) => void;
 
   private readonly pivot = new THREE.Group();
   private readonly blob: THREE.Mesh;
@@ -100,9 +103,7 @@ export class SlimeKing extends Monster {
   private readonly crown: THREE.Group | null = null;
   private readonly shadow: THREE.Mesh;
   private readonly warn: THREE.Mesh;
-  private readonly ring: THREE.Mesh;
-  private readonly puddles: { m: THREE.Mesh; t: number }[] = [];
-  private nextPuddle = 0;
+  private readonly rings = new KingRings();
 
   // Hvor han står og hvor høyt han er over bakken
   private x: number;
@@ -126,12 +127,6 @@ export class SlimeKing extends Monster {
   private jumpsLeft = 0;
   private spitN = 0;
   private touchT = 0;
-  // Sjokkbølgen
-  private ringR = -1;
-  private ringX = 0;
-  private ringZ = 0;
-  private ringY = 0;
-  private ringHit = false;
   // Slukt magiker
   private struggles = 0;
   holding = false;
@@ -242,15 +237,8 @@ export class SlimeKing extends Monster {
       new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     this.shadow = new THREE.Mesh(flatGeo, fxMat('#10220c', 0.4));
     this.warn = new THREE.Mesh(ringGeo, fxMat('#ff5a3a', 0.8));
-    this.ring = new THREE.Mesh(ringGeo, fxMat('#e8ffd0', 0.85));
-    this.shadow.visible = this.warn.visible = this.ring.visible = false;
-    this.fx.add(this.shadow, this.warn, this.ring);
-    for (let i = 0; i < 6; i++) {
-      const m = new THREE.Mesh(flatGeo, fxMat('#3f9a3a', 0.5));
-      m.visible = false;
-      this.fx.add(m);
-      this.puddles.push({ m, t: 0 });
-    }
+    this.shadow.visible = this.warn.visible = false;
+    this.fx.add(this.shadow, this.warn, this.rings.group);
     this.fx.name = 'slime-king-fx';
 
     // De små starter rasende (de er de sinte restene av den store)
@@ -428,20 +416,13 @@ export class SlimeKing extends Monster {
       }
     }
 
-    // Sjokkbølgen ruller utover
-    if (this.ringR >= 0) {
-      this.ringR += KING.ringSpeed * dt;
-      const d = Math.hypot(px - this.ringX, pz - this.ringZ);
-      const above = w.player.y - w.groundAt(px, pz);
-      if (!this.ringHit && w.playerAlive && ringHits(d, this.ringR, above)) {
-        this.ringHit = true;
-        w.hurtPlayer(KING.ringDamage * maxHp, this.look.set(this.ringX, this.ringY + 0.5, this.ringZ));
-        const n = Math.max(0.01, d);
-        w.knockPlayer(((px - this.ringX) / n) * 7, ((pz - this.ringZ) / n) * 7);
-        this.giggle();
-      }
-      if (this.ringR > KING.ringMax) this.ringR = -1;
-    }
+    // Sjokkbølgene ruller utover langs bakken
+    this.rings.step(dt, w, (rx, rz, d) => {
+      w.hurtPlayer(KING.ringDamage * maxHp, this.look.set(rx, w.player.y + 0.5, rz));
+      const n = Math.max(0.01, d);
+      w.knockPlayer(((px - rx) / n) * 7, ((pz - rz) / n) * 7);
+      this.giggle();
+    });
 
     // Å komme borti ham gjør vondt
     if (this.act !== 'hold' && this.act !== 'mouth' && this.act !== 'air' && this.lift < 0.5 && dist < 0.2 && this.touchT <= 0 && w.playerAlive) {
@@ -519,11 +500,11 @@ export class SlimeKing extends Monster {
     if (!big) {
       if (this.act === 'launch') this.nextAttack = 1 + this.rng();
       this.toIdle();
-      if (this.rng() < 0.25) this.puddle();
+      if (this.rng() < 0.25) this.puddle(w);
       return;
     }
     this.shadow.visible = this.warn.visible = false;
-    this.puddle();
+    this.puddle(w);
     w.shake(this.small ? 0.35 : 0.7, this.x, this.z);
     // Landingen: stor skade hvis du er under ham
     const d = Math.hypot(w.player.x - this.x, w.player.z - this.z);
@@ -535,11 +516,7 @@ export class SlimeKing extends Monster {
       this.giggle();
     }
     // Sjokkbølgen starter ved kanten av ham
-    this.ringR = this.radius;
-    this.ringX = this.x;
-    this.ringZ = this.z;
-    this.ringY = this.ground;
-    this.ringHit = false;
+    this.rings.start(this.x, this.z, this.radius);
     if (this.jumpsLeft > 0) {
       this.jumpsLeft--;
       this.act = 'crouch';
@@ -609,19 +586,14 @@ export class SlimeKing extends Monster {
     }
   }
 
-  private puddle(): void {
-    const p = this.puddles[this.nextPuddle]!;
-    this.nextPuddle = (this.nextPuddle + 1) % this.puddles.length;
-    p.t = 0;
-    p.m.visible = true;
-    p.m.position.set(this.x + (this.rng() - 0.5), this.ground + 0.04, this.z + (this.rng() - 0.5));
-    p.m.scale.setScalar(this.radius * (0.8 + this.rng() * 0.5));
-    (p.m.material as THREE.MeshBasicMaterial).color.copy(this.mat.color).multiplyScalar(0.75);
+  private puddle(w: MonsterWorld): void {
+    this.spawnPuddle?.(this.x + (this.rng() - 0.5), this.z + (this.rng() - 0.5), this.radius * (0.8 + this.rng() * 0.5), this.mat.color, w);
   }
 
   protected dying(dt: number, w: MonsterWorld): void {
     if (this.holding) this.release(w);
-    this.shadow.visible = this.warn.visible = this.ring.visible = false;
+    this.shadow.visible = this.warn.visible = false;
+    this.rings.clear();
     void dt;
   }
 
@@ -725,23 +697,11 @@ export class SlimeKing extends Monster {
       this.crown.rotation.set(0, 0.3, this.crownTilt);
     }
 
-    // Sjokkbølgen og pølene
-    this.ring.visible = this.ringR >= 0;
-    if (this.ring.visible) {
-      this.ring.scale.setScalar(this.ringR);
-      this.ring.position.set(this.ringX, this.ringY + 0.1, this.ringZ);
-      (this.ring.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - this.ringR / KING.ringMax);
-    }
-    for (const p of this.puddles) {
-      if (!p.m.visible) continue;
-      p.t += dt;
-      (p.m.material as THREE.MeshBasicMaterial).opacity = 0.5 * Math.max(0, 1 - p.t / 8);
-      if (p.t > 8) p.m.visible = false;
-    }
   }
 
   dispose(): void {
     super.dispose();
+    this.rings.dispose();
     this.fx.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.isMesh) (m.material as THREE.Material).dispose();

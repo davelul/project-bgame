@@ -15,9 +15,16 @@ describe('Slimkongen', () => {
   });
 
   it('du kan hoppe over sjokkbølgen', () => {
-    expect(ringHits(5, 5.1, 0)).toBe(true);
-    expect(ringHits(5, 5.1, KING.ringClear + 0.1)).toBe(false);
-    expect(ringHits(5, 7, 0)).toBe(false);
+    expect(ringHits(5, 5, 5.1, 0)).toBe(true);
+    expect(ringHits(5, 5, 5.1, KING.ringClear + 0.1)).toBe(false);
+    expect(ringHits(5, 7, 7.2, 0)).toBe(false);
+    // Et stort steg (lav fps) hopper ikke forbi deg
+    expect(ringHits(5, 3, 8, 0)).toBe(true);
+  });
+
+  it('sjokkbølgen går fortere enn du løper, og langt', () => {
+    expect(KING.ringSpeed).toBeGreaterThan(8.2);
+    expect(KING.ringMax).toBeGreaterThanOrEqual(40);
   });
 
   it('spytter 3–5 slimer, de små bare 2', () => {

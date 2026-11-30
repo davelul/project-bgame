@@ -19,6 +19,7 @@ import { Spider, SPIDER_COLORS } from './Spider';
 import { Troll, TROLL_SKINS } from './Troll';
 import { KING } from './kingMath';
 import { SlimeKing } from './SlimeKing';
+import { KingPuddles } from './KingPuddles';
 
 export class Monsters {
   readonly group = new THREE.Group();
@@ -31,6 +32,8 @@ export class Monsters {
   defeated = 0;
   /** Kalles når et monster dør (ikke når det svarte hullet spiser det). */
   onDeath?: (m: Monster, x: number, y: number, z: number) => void;
+  /** Slimpølene fra Slimkongen (blir liggende til sjefen er slått). */
+  readonly puddles = new KingPuddles();
   private spawnT = 3;
   private readonly byCollider = new Map<number, Monster>();
 
@@ -44,6 +47,7 @@ export class Monsters {
     private readonly spawnOk: (x: number, z: number) => boolean,
   ) {
     this.group.name = 'monsters';
+    this.group.add(this.puddles.mesh);
   }
 
   /** Monsteret med denne collideren, om noen. */
@@ -81,6 +85,7 @@ export class Monsters {
     const k = new SlimeKing(this.physics, at, hp, this.kingSounds, rng, opts);
     k.boss = true;
     k.mode = 'chase';
+    k.spawnPuddle = (x, z, r, color, w) => this.puddles.add(x, z, r, color, w);
     k.spawnMinion = (p, vel) => {
       const color = ['#ff8fb1', '#7ad7ff', '#ffd166', '#c59bff'][Math.floor(rng() * 4)]!;
       const size: SlimeSize = k.small ? 0 : rng() < 0.35 ? 1 : 0;
@@ -121,6 +126,7 @@ export class Monsters {
       if (this.list.length) this.clear();
       return;
     }
+    this.puddles.step(dt, w);
     // Nye monstre dukker opp et stykke unna
     if (this.autoSpawn) this.spawnT -= dt;
     if (this.spawnT <= 0) {
@@ -324,6 +330,7 @@ export class Monsters {
   /** Fjerner alle monstrene (monstre slått av, eller ny verden). */
   clear(): void {
     for (const m of [...this.list]) this.remove(m);
+    this.puddles.clear();
     this.spawnT = 3;
   }
 

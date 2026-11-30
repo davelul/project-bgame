@@ -24,6 +24,8 @@ export interface MonsterWorld {
   burningAt(x: number, z: number): boolean;
   /** Gjør skade på magikeren fra `from`. */
   hurtPlayer(amount: number, from: THREE.Vector3): void;
+  /** Magikeren går tregere akkurat nå (andel av vanlig fart, f.eks. i slim). */
+  slowPlayer(factor: number): void;
   /** Dytter magikeren bort (m/s). */
   knockPlayer(x: number, z: number): void;
   /** Magikerens maks liv (sjefene gjør skade som en andel av det). */

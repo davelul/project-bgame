@@ -31,13 +31,20 @@ export const KING = {
   /** Hvor langt utenfor kroppen landingen treffer (m). */
   landReach: 1.2,
   landDamage: 0.35,
-  /** Sjokkbølgen: farten, hvor langt den går, hvor tykk den er og skaden. */
-  ringSpeed: 9,
-  ringMax: 11,
+  /**
+   * Sjokkbølgen: farten, hvor langt den går, hvor tykk den er og skaden.
+   * Den går fortere enn du løper (8,2 m/s) og langt utover, så du må hoppe.
+   */
+  ringSpeed: 12,
+  ringMax: 45,
   ringWidth: 0.8,
   ringDamage: 0.15,
   /** Hvor høyt over bakken du må være for å hoppe over ringen (m). */
   ringClear: 0.35,
+  /** Slimpølene: blir liggende til sjefen er slått. Fart (andel) og skade per sekund i en pøl, og maks antall. */
+  puddleSlow: 0.55,
+  puddleDps: 0.04,
+  puddleMax: 160,
   /** Antall store hopp etter hverandre når han er sint. */
   rageJumps: 3,
 
@@ -87,9 +94,10 @@ export function landingHits(dist: number, radius: number): boolean {
  * Treffer sjokkbølgen magikeren? Ringen er `ringR` fra midten; du er trygg
  * hvis du er over den (hopper) eller ikke der den er akkurat nå.
  */
-export function ringHits(dist: number, ringR: number, heightAboveGround: number): boolean {
+export function ringHits(dist: number, fromR: number, toR: number, heightAboveGround: number): boolean {
   if (heightAboveGround > KING.ringClear) return false;
-  return Math.abs(dist - ringR) <= KING.ringWidth / 2;
+  // Ringen gikk fra fromR til toR denne gangen: traff den deg på veien?
+  return dist >= fromR - KING.ringWidth / 2 && dist <= toR + KING.ringWidth / 2;
 }
 
 /** Hvor mange slimer han spytter ut. */

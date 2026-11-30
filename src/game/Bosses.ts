@@ -97,6 +97,7 @@ export class Bosses {
   reset(): void {
     this.next = 0;
     this.current = null;
+    this.monsters.puddles.clear();
     this.killed.length = 0;
     for (const c of this.chests) this.group.remove(c.g);
     this.chests.length = 0;
@@ -206,6 +207,7 @@ export class Bosses {
     const spec = BOSSES[index];
     if (!spec) return;
     if (this.current) for (const m of this.current.ms) this.monsters.despawn(m);
+    this.monsters.puddles.clear();
     this.current = null;
     this.spawn(spec, w, at);
   }
@@ -235,6 +237,8 @@ export class Bosses {
     if (cur.ms.length) return;
     const spec = cur.spec;
     this.current = null;
+    // Slimet tørker bort når sjefen er slått
+    this.monsters.puddles.clear();
     this.bar.classList.add('hidden');
     // Troféet blir ditt med en gang (lagres), selv om du går til menyen før det har flydd til deg
     if (spec.trophy && !this.hasTrophy?.(spec.trophy)) {

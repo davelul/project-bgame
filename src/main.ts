@@ -315,6 +315,8 @@ async function main(): Promise<void> {
   });
 
   // --- Liv: HUD, skade og besvimelse -------------------------------------
+  /** Hvor fort magikeren kan gå akkurat nå (slimpøler), nullstilles hvert steg. */
+  let slowMul = 1;
   /** Udødelig (testpanelet i sandkassen). */
   let testGod = false;
   const health = new Health();
@@ -732,6 +734,9 @@ async function main(): Promise<void> {
       if (grabbedBy) return;
       if (shield.absorb(from, amount)) return;
       hurt(amount, from);
+    },
+    slowPlayer: (f) => {
+      slowMul = Math.min(slowMul, f);
     },
     knockPlayer: (x, z) => {
       if (shield.active) return;
@@ -1354,6 +1359,9 @@ async function main(): Promise<void> {
       const depth = Math.min(water.depthAt(player.feet.x, player.feet.z), water.pool.level - player.feet.y);
       const wading = depth > 0.05;
       if (wading) wish.multiplyScalar(wadeFactor(depth));
+      // Slim (Slimkongens pøler) gjør deg treg
+      wish.multiplyScalar(slowMul);
+      slowMul = 1;
 
       // Været: glatt på våt bakke, og vinden skyver deg (ikke under tak)
       const roof = (weather.wet > 0.02 || weather.strength >= WIND.calm) && sheltered(player.feet.x, player.feet.y + 1.9, player.feet.z);
