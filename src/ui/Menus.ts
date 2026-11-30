@@ -346,7 +346,7 @@ export class Menus {
     const moveText = move.every((m) => m.length === 1) ? move.join('') : move.join(' ');
     this.keysHint.innerHTML =
       `<b>${moveText}</b> walk · <b>${k('sprint')}</b> run · <b>${k('jump')}</b> jump · ` +
-      `<b>${k('toggleView')}</b> switch camera · <b>${k('attack')}</b> cast · <b>${k('altCast')}</b> teleport area · <b>${k('interact')}</b> open doors · <b>${k('spellMenu')}</b> (hold) pick spell · <b>Wheel</b> zoom · <b>Esc</b> pause`;
+      `<b>${k('attack')}</b> cast · <b>${k('altCast')}</b> teleport area · <b>${k('interact')}</b> open doors · <b>${k('spellMenu')}</b> (hold) pick spell · <b>Wheel</b> zoom · <b>Esc</b> pause`;
   }
 
   private update(next: Settings): void {
