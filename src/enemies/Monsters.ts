@@ -62,6 +62,7 @@ export class Monsters {
     this.webs.onLand = (x, y, z) => this.spiderBossSounds.splat(x, y, z);
     this.webs.onBreak = (x, y, z) => this.spiderBossSounds.tear(x, y, z);
     this.webs.onStuck = (x, y, z) => this.spiderBossSounds.stuck(x, y, z);
+    this.webs.onStruggle = (x, y, z) => this.spiderBossSounds.struggle(x, y, z);
     this.group.add(this.webs.group);
   }
 

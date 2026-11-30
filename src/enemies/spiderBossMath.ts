@@ -53,10 +53,11 @@ export const SPIDER_BOSS = tune('bosses', 'SPIDER_BOSS', {
   volleyWindup: 0.8,
   volleyFlight: 1.15,
   volleySpread: 9,
-  /** Nettet på bakken: radius (m), fart du har når du står i det (andel) og hvor lenge du sitter fast om det lander rett på deg (s). */
+  /** Hvor stort nettet på bakken er (radius, m). */
   webRadius: 1.5,
-  webSlow: 0.4,
-  webStick: 1.1,
+  /** Går du inn i et nett (eller det lander på deg), sitter du fast: antall trykk på bevegelsestastene for å rive deg løs, og hvor lenge (s) du ikke setter deg fast på nytt etterpå. */
+  webBreak: 6,
+  webGrace: 1,
   /** Flest nett på bakken samtidig (de eldste forsvinner). Ild brenner dem bort. */
   webMax: 70,
 

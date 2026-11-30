@@ -68,6 +68,14 @@ export class SpiderBossSounds {
     ping(a.ctx, a.out, a.t, 'triangle', 500, 300, 0.08, 0.25);
   }
 
+  /** Du rykker i nettet: et kort, klissete rusk. */
+  struggle(x: number, y: number, z: number): void {
+    const a = this.at(x, y, z, 2, 30);
+    if (!a) return;
+    noiseBurst(this.audio, a.out, a.t, 'bandpass', 1200 + Math.random() * 900, 2600, 2, 0.004, 0.09, 0.14, 'pink');
+    ping(a.ctx, a.out, a.t, 'triangle', 700 + Math.random() * 200, 420, 0.04, 0.08);
+  }
+
   /** Legger egg: et vått plopp. */
   lay(x: number, y: number, z: number): void {
     const a = this.at(x, y, z);

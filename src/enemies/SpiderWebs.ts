@@ -3,8 +3,9 @@
  * blir til på bakken (blir liggende til hun er slått), og nettveggene hun
  * spinner rundt deg i fase to.
  *
- * - Lander en klump rett på deg, sitter du fast en liten stund.
- * - Står du i et nett, går du tregt.
+ * - Går du inn i et nett, eller en klump lander rett på deg, sitter du
+ *   fast. Du river deg løs ved å trykke på bevegelsestastene noen ganger,
+ *   og nettet du satt i rives i stykker.
  * - Ild (ildkule, meteor, lyn eller brennende gress) brenner nettene bort.
  * - Veggene stenger veien, men har åpninger. Smell river dem ned (ild best).
  *
@@ -151,6 +152,8 @@ export class SpiderWebs {
   onBreak?: (x: number, y: number, z: number) => void;
   /** Du ble sittende fast (lyd/effekt). */
   onStuck?: (x: number, y: number, z: number) => void;
+  /** Du rykket i nettet (lyd). */
+  onStruggle?: (x: number, y: number, z: number) => void;
 
   private readonly patches: Patch[] = [];
   private readonly patchMesh: THREE.InstancedMesh;
@@ -158,7 +161,13 @@ export class SpiderWebs {
   private readonly walls: Wall[] = [];
   private readonly wallMat: THREE.MeshBasicMaterial;
   private next = 0;
-  private stuckT = 0;
+  /** Trykk som gjenstår før du er løs (0 = fri). */
+  private pressesLeft = 0;
+  /** Tid igjen før du kan sette deg fast igjen (s). */
+  private graceT = 0;
+  /** Nettet du sitter i (rives når du kommer løs). */
+  private holdX = 0;
+  private holdZ = 0;
   private world: MonsterWorld | null = null;
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
@@ -205,7 +214,51 @@ export class SpiderWebs {
 
   /** Sitter du fast i et nett akkurat nå? */
   get stuck(): boolean {
-    return this.stuckT > 0;
+    return this.pressesLeft > 0;
+  }
+
+  /** Hvor langt du har kommet med å rive deg løs (0–1). */
+  get struggleProgress(): number {
+    return this.pressesLeft > 0 ? 1 - this.pressesLeft / SPIDER_BOSS.webBreak : 0;
+  }
+
+  private root(x: number, y: number, z: number, nx: number, nz: number): void {
+    this.pressesLeft = Math.max(1, Math.round(SPIDER_BOSS.webBreak));
+    this.holdX = nx;
+    this.holdZ = nz;
+    this.onStuck?.(x, y, z);
+  }
+
+  /** Et trykk på en bevegelsestast mens du sitter fast. Gir true når du kom løs. */
+  struggle(): boolean {
+    const w = this.world;
+    if (this.pressesLeft <= 0 || !w) return false;
+    this.pressesLeft--;
+    const px = w.player.x;
+    const pz = w.player.z;
+    const gy = w.groundAt(px, pz);
+    this.onStruggle?.(px, gy, pz);
+    for (let s = 0; s < 4; s++) {
+      const a = w.rng() * Math.PI * 2;
+      w.dust.spawn({ x: px, y: gy + 0.3, z: pz, vx: Math.cos(a) * 2, vy: 1 + w.rng() * 1.5, vz: Math.sin(a) * 2, color: SILK, life: 0.4, size: 0.1, gravity: 8 });
+    }
+    if (this.pressesLeft > 0) return false;
+    // Løs! Nettet du satt i rives i stykker
+    this.graceT = SPIDER_BOSS.webGrace;
+    for (let i = this.patches.length - 1; i >= 0; i--) {
+      const p = this.patches[i]!;
+      if (Math.hypot(p.x - this.holdX, p.z - this.holdZ) < 0.01) {
+        this.removePatch(i, w);
+        break;
+      }
+    }
+    this.onBreak?.(px, gy, pz);
+    for (let s = 0; s < 14; s++) {
+      const a = w.rng() * Math.PI * 2;
+      const sp = 2 + w.rng() * 3;
+      w.dust.spawn({ x: px, y: gy + 0.2, z: pz, vx: Math.cos(a) * sp, vy: 1.5 + w.rng() * 2.5, vz: Math.sin(a) * sp, color: SILK, life: 0.6, size: 0.13, gravity: 8 });
+    }
+    return true;
   }
 
   get wallCount(): number {
@@ -368,7 +421,7 @@ export class SpiderWebs {
 
   step(dt: number, w: MonsterWorld): void {
     this.world = w;
-    this.stuckT = Math.max(0, this.stuckT - dt);
+    this.graceT = Math.max(0, this.graceT - dt);
     const px = w.player.x;
     const pz = w.player.z;
     const onGround = w.player.y - w.groundAt(px, pz) < 0.35;
@@ -394,9 +447,8 @@ export class SpiderWebs {
           const a = w.rng() * Math.PI * 2;
           w.dust.spawn({ x: b.x1, y: gy + 0.2, z: b.z1, vx: Math.cos(a) * 3, vy: 1.5 + w.rng() * 2, vz: Math.sin(a) * 3, color: SILK, life: 0.5, size: 0.14, gravity: 8 });
         }
-        if (w.playerAlive && onGround && Math.hypot(px - b.x1, pz - b.z1) < SPIDER_BOSS.webRadius) {
-          this.stuckT = SPIDER_BOSS.webStick;
-          this.onStuck?.(px, w.player.y, pz);
+        if (w.playerAlive && onGround && this.pressesLeft <= 0 && Math.hypot(px - b.x1, pz - b.z1) < SPIDER_BOSS.webRadius) {
+          this.root(px, w.player.y, pz, b.x1, b.z1);
         }
       }
     }
@@ -421,12 +473,19 @@ export class SpiderWebs {
       mat.opacity = 0.95 * grow * Math.min(1, (SPIDER_BOSS.wallLife - wl.t) / 1.2);
       if (wl.t >= SPIDER_BOSS.wallLife) this.removeWall(i, false);
     }
-    if (!w.playerAlive) return;
-    if (this.stuckT > 0) w.slowPlayer(0.03);
-    else if (onGround) {
+    if (!w.playerAlive) {
+      this.pressesLeft = 0;
+      return;
+    }
+    if (this.pressesLeft > 0) {
+      // Brant nettet bort mens du satt fast? Da er du løs.
+      if (!this.patches.some((p) => Math.hypot(p.x - this.holdX, p.z - this.holdZ) < 0.01)) this.pressesLeft = 0;
+      else w.slowPlayer(0);
+    } else if (onGround && this.graceT <= 0) {
       for (const p of this.patches) {
         if (Math.hypot(px - p.x, pz - p.z) < p.r * 0.85) {
-          w.slowPlayer(SPIDER_BOSS.webSlow);
+          this.root(px, w.player.y, pz, p.x, p.z);
+          w.slowPlayer(0);
           break;
         }
       }
@@ -442,7 +501,8 @@ export class SpiderWebs {
     this.patches.length = 0;
     this.patchMesh.count = 0;
     this.next = 0;
-    this.stuckT = 0;
+    this.pressesLeft = 0;
+    this.graceT = 0;
     for (let i = this.walls.length - 1; i >= 0; i--) this.removeWall(i, false);
   }
 }

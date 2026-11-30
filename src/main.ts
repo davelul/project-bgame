@@ -1391,6 +1391,9 @@ async function main(): Promise<void> {
       rig.right(right);
       // Besvimt: ingen styring
       const awake = faintT < 0;
+      // Fast i edderkoppnett: hvert nytt trykk på en bevegelsestast river litt
+      const webbed = monsters.webs.stuck;
+      if (webbed && awake && (input.pressed('forward') || input.pressed('back') || input.pressed('left') || input.pressed('right'))) monsters.webs.struggle();
       const f = awake ? (input.held('forward') ? 1 : 0) - (input.held('back') ? 1 : 0) : 0;
       const s = awake ? (input.held('right') ? 1 : 0) - (input.held('left') ? 1 : 0) : 0;
       const wish = new THREE.Vector3().addScaledVector(fwd, grabbedBy ? 0 : f).addScaledVector(right, grabbedBy ? 0 : s);
@@ -1429,8 +1432,8 @@ async function main(): Promise<void> {
           wishX: wish.x,
           wishZ: wish.z,
           sprint: input.held('sprint'),
-          jumpPressed: awake && !grabbedBy && input.pressed('jump'),
-          jumpHeld: awake && !grabbedBy && input.held('jump'),
+          jumpPressed: awake && !grabbedBy && !webbed && input.pressed('jump'),
+          jumpHeld: awake && !grabbedBy && !webbed && input.held('jump'),
         },
         dt,
       );
@@ -1499,6 +1502,7 @@ async function main(): Promise<void> {
     render: (alpha, frameDt) => {
       time += frameDt;
       hud.update(frameDt, health);
+      hud.webbed(monsters.webs.stuck ? monsters.webs.struggleProgress : null, () => ['forward', 'left', 'back', 'right'].map((a) => keyLabel(bindings[a as 'forward'][0] || bindings[a as 'forward'][1] || '')).join(' '));
       const fa = faintAmount();
       hud.faint(fa, faintT >= FAINT.text[0] && faintT < FAINT.text[1]);
       physics.sync(alpha);

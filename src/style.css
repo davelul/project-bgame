@@ -664,6 +664,69 @@ html, body {
   opacity: 1;
 }
 
+/* Fast i edderkoppnett */
+.web-free {
+  position: fixed;
+  left: 50%;
+  top: 81%;
+  transform: translate(-50%, -50%);
+  padding: 12px 20px 14px;
+  border-radius: 14px;
+  background: rgba(30, 24, 44, 0.78);
+  border: 1px solid rgba(243, 239, 255, 0.35);
+  color: #f3efff;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.web-free.show {
+  opacity: 1;
+}
+.web-free.tug {
+  animation: web-tug 0.16s ease-out;
+}
+@keyframes web-tug {
+  0% { transform: translate(calc(-50% - 5px), -50%); }
+  50% { transform: translate(calc(-50% + 4px), -50%); }
+  100% { transform: translate(-50%, -50%); }
+}
+.web-free-title {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-shadow: 0 0 12px rgba(201, 189, 240, 0.7);
+}
+.web-free-hint {
+  margin-top: 4px;
+  font-size: 15px;
+  opacity: 0.9;
+}
+.web-free-keys kbd {
+  display: inline-block;
+  min-width: 22px;
+  margin: 0 2px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #f3efff;
+  color: #2a2233;
+  font: 700 13px system-ui, sans-serif;
+}
+.web-free-bar {
+  margin: 9px auto 0;
+  width: 200px;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+.web-free-fill {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #c9bdf0, #ffffff);
+  transition: width 0.08s;
+}
+
 /* --- Trylleformler: hjul og merke -------------------------------------- */
 .spell-wheel {
   position: fixed;

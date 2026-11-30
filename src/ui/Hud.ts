@@ -21,6 +21,11 @@ export class Hud {
   private readonly heart: HTMLDivElement;
   private readonly vignette: HTMLDivElement;
   private readonly faintEl: HTMLDivElement;
+  private readonly webEl: HTMLDivElement;
+  private readonly webFill: HTMLDivElement;
+  private readonly webKeys: HTMLSpanElement;
+  private webShown = false;
+  private webLast = 0;
   /** Det som vises (glir mot det ekte livet). */
   private shown = 1;
   /** Den lyse «hale»-delen som viser hvor mye du nettopp mistet. */
@@ -54,7 +59,12 @@ export class Hud {
     this.faintEl = document.createElement('div');
     this.faintEl.className = 'faint';
     this.faintEl.innerHTML = '<div class="faint-text">You fainted …</div>';
-    document.body.append(this.vignette, this.root, this.faintEl);
+    this.webEl = document.createElement('div');
+    this.webEl.className = 'web-free';
+    this.webEl.innerHTML = '<div class="web-free-title">Stuck in a web!</div><div class="web-free-hint">Tap <span class="web-free-keys"></span> to break free</div><div class="web-free-bar"><div class="web-free-fill"></div></div>';
+    this.webFill = this.webEl.querySelector('.web-free-fill')!;
+    this.webKeys = this.webEl.querySelector('.web-free-keys')!;
+    document.body.append(this.vignette, this.root, this.webEl, this.faintEl);
   }
 
   setVisible(v: boolean): void {
@@ -69,6 +79,28 @@ export class Hud {
     this.heart.classList.remove('hit');
     void this.heart.offsetWidth; // start animasjonen på nytt
     this.heart.classList.add('hit');
+  }
+
+  /**
+   * Fast i edderkoppnett: viser hvilke taster som river deg løs og hvor
+   * langt du har kommet (0–1). null skjuler den.
+   */
+  webbed(progress: number | null, keys: () => string): void {
+    const show = progress !== null;
+    if (show && !this.webShown) this.webKeys.innerHTML = keys().split(' ').filter(Boolean).map((k) => `<kbd>${k}</kbd>`).join('');
+    if (show !== this.webShown) {
+      this.webShown = show;
+      this.webEl.classList.toggle('show', show);
+    }
+    if (!show) return;
+    this.webFill.style.width = `${Math.round(progress * 100)}%`;
+    if (progress > this.webLast) {
+      // Rister litt for hvert rykk
+      this.webEl.classList.remove('tug');
+      void this.webEl.offsetWidth;
+      this.webEl.classList.add('tug');
+    }
+    this.webLast = progress;
   }
 
   /** Teksten som vises mens skjermen er mørk (f.eks. hvor lenge du holdt ut). */
