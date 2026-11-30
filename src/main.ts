@@ -64,6 +64,7 @@ import { CutMagic } from './magic/CutMagic';
 import { WeatherState, WIND } from './world/weather/weather';
 import { WeatherFx } from './world/weather/WeatherFx';
 import { moodAt, sunDirectionFor } from './world/mood';
+import { paintUniforms } from './world/painted/paint';
 import { pushWithWind } from './world/weather/windPush';
 import { createRng } from './core/random';
 import { Lightning } from './world/weather/Lightning';
@@ -240,6 +241,7 @@ async function main(): Promise<void> {
     const q = QUALITY_PRESETS[s.quality];
     gfx.applyQuality(q);
     forest.setQuality(q);
+    paintUniforms.uLeafLod.value.x = q.leafDensity;
     leaves.setDensity(q.moteDensity);
     fps.setVisible(s.showFps && state.state !== 'menu');
     audio.setVolume(s.volume, s.soundOn);
@@ -1217,6 +1219,19 @@ async function main(): Promise<void> {
     applyBuild();
   };
 
+  // Løv som mister greina si drysser ned
+  const LEAF_BITS = ['#3f8f3a', '#69b53a', '#2f7d33', '#b9e25c'].map((c) => new THREE.Color(c));
+  forest.trees.onLeavesLost = (centres) => {
+    for (const c of centres) {
+      for (let k = 0; k < 14; k++) {
+        dust.spawn({
+          x: c.x + (Math.random() - 0.5) * 2.4, y: c.y + (Math.random() - 0.5) * 1.8, z: c.z + (Math.random() - 0.5) * 2.4,
+          vx: (Math.random() - 0.5) * 2.5, vy: Math.random() * 1.5, vz: (Math.random() - 0.5) * 2.5,
+          color: LEAF_BITS[Math.floor(Math.random() * LEAF_BITS.length)]!, life: 1.4 + Math.random() * 1.4, size: 0.16 + Math.random() * 0.14, gravity: 3.2, drag: 1.6,
+        });
+      }
+    }
+  };
   const worldCutter = new WorldCutter(physics, props, destruction, chunks, forest.trees, forest.rocks, player.collider);
   area.cutter = (centre, radius, rotation) => worldCutter.cut(centre, radius, rotation);
   // Kuttemagi: tegn en strek, og alt den går over kuttes i to langs streken
@@ -1681,6 +1696,10 @@ async function main(): Promise<void> {
       }
       orbs.setViewportHeight(h, gfx.camera.fov);
       orbs.draw();
+      // Malte ting (trærne) svaier i samme vind, og løvet tynnes ut etter avstand fra kameraet
+      paintUniforms.uTime.value = time;
+      paintUniforms.uWind.value.set(Math.cos(weather.windAngle), Math.sin(weather.windAngle), 0.25 + weather.strength * 0.75 + ambience.gust * 0.1);
+      gfx.camera.getWorldPosition(paintUniforms.uPaintEye.value);
       forest.grass.uniforms.uWind.value = 0.7 + weather.strength * 1.5 + ambience.gust * 0.25;
       forest.grass.uniforms.uLean.value.set(weather.wind.x, weather.wind.z).multiplyScalar(0.12);
       audio.updateListener(gfx.camera);

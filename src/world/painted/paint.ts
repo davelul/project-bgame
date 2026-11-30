@@ -44,6 +44,16 @@ export interface PaintOptions {
   mapSize?: number;
   /** Lyset regnes rett opp fra bakken i stedet for fra flaten (gress). */
   upNormal?: boolean;
+  /**
+   * Løvdottene tegnes som kopier av én firkant (se TreeLeaves): mye mindre
+   * minne for en hel skog. Krever `billboard`, og gir færre og større dotter
+   * på avstand, egne farger per tre og løv som brenner opp.
+   */
+  cards?: { atlas: number; palettes: PaintPalette[]; treeState: THREE.Texture };
+  /** Penselstrøk regnet ut fra hvor flaten er i verden, i stedet for fra teksturen (stammer i spillet). */
+  strokes3d?: boolean;
+  /** Der fargen i hjørnene er lysere enn denne (kuttflater), vises hjørnefargen i stedet for barken. */
+  cutRef?: string;
 }
 
 /** Felles klokke og vind for alt som er malt, så alt svaier i takt. */
@@ -55,14 +65,33 @@ export const paintUniforms = {
   uSunRef: { value: 2.6 },
   /** Himmellysets styrke på en vanlig dag. */
   uAmbRef: { value: 1.0 },
+  /** Hvor kameraet er (også når skyggene tegnes), så løvet kan tynnes ut på avstand. */
+  uPaintEye: { value: new THREE.Vector3() },
+  /** Løv: andel dotter (grafikkvalg), andel langt unna, og avstandene der uttynningen starter og er ferdig (m). */
+  uLeafLod: { value: new THREE.Vector4(1, 0.4, 30, 110) },
 };
 
 const VERT_PARS = /* glsl */ `
   uniform float uTime;
   uniform vec3 uWind;
   #ifdef PAINT_BILLBOARD
-    attribute vec4 aCard;
-    attribute vec3 aLeaf;
+    #ifdef PAINT_CARDS
+      // Én firkant tegnes mange ganger: disse er per dott
+      attribute vec3 aPos;
+      attribute vec4 aNrm; // normal, fargepalett
+      attribute vec4 aCardI; // størrelse, vridning, rute i bladarket, tre
+      attribute vec4 aLeafI; // dybde, tilfeldig, svai, rang
+      uniform sampler2D uTreeState;
+      uniform vec3 uPaintEye;
+      uniform vec4 uLeafLod;
+      varying float vPaintPal;
+      varying float vPaintBurn;
+    #else
+      attribute vec4 aCard;
+      attribute vec3 aLeaf;
+    #endif
+    vec4 pCard;
+    vec3 pLeaf;
   #endif
   #ifdef PAINT_GRASS
     attribute vec3 aBlade;
@@ -87,6 +116,30 @@ const VERT_BEGIN = /* glsl */ `
   vPaintDepth = 1.0;
   vPaintRand = 0.5;
   paintOffset = vec3(0.0);
+  #ifdef PAINT_BILLBOARD
+    #ifdef PAINT_CARDS
+      pCard = vec4(position.xy, aCardI.x, aCardI.y);
+      pLeaf = vec3(aLeafI.x, aLeafI.y, aLeafI.z * 1.3);
+      transformed = aPos;
+      vPaintPal = aNrm.w * 127.0;
+      #ifdef USE_MAP
+        vMapUv = (vec2(mod(aCardI.z, PAINT_ATLAS), floor(aCardI.z / PAINT_ATLAS)) + uv) / PAINT_ATLAS;
+      #endif
+      {
+        // Langt unna tegnes færre, men større dotter: krona ser like full ut
+        float dist = distance(aPos, uPaintEye);
+        float keep = mix(1.0, uLeafLod.y, smoothstep(uLeafLod.z, uLeafLod.w, dist)) * uLeafLod.x;
+        pCard.z *= (1.0 - smoothstep(keep - 0.05, keep + 0.02, aLeafI.w)) / sqrt(max(keep, 0.12));
+        // Løvet på et tre som brenner krymper bort, litt i utakt
+        float burn = texelFetch(uTreeState, ivec2(int(aCardI.w + 0.5), 0), 0).r;
+        vPaintBurn = burn;
+        pCard.z *= 1.0 - smoothstep(0.25, 0.9, burn + (aLeafI.y - 0.5) * 0.3);
+      }
+    #else
+      pCard = aCard;
+      pLeaf = aLeaf;
+    #endif
+  #endif
   {
     vec4 paintWp = vec4(transformed, 1.0);
     #ifdef USE_INSTANCING
@@ -94,13 +147,13 @@ const VERT_BEGIN = /* glsl */ `
     #endif
     paintWp = modelMatrix * paintWp;
     #ifdef PAINT_BILLBOARD
-      vPaintDepth = aLeaf.x;
-      vPaintRand = aLeaf.y;
+      vPaintDepth = pLeaf.x;
+      vPaintRand = pLeaf.y;
       #ifdef PAINT_WIND_LEAF
-        float g = paintGust(paintWp.xz, aLeaf.y);
-        float sway = uWind.z * aLeaf.z;
+        float g = paintGust(paintWp.xz, pLeaf.y);
+        float sway = uWind.z * pLeaf.z;
         paintOffset.xz = uWind.xy * g * sway * 0.22;
-        paintOffset.y = sin(uTime * 3.1 + aLeaf.y * 40.0) * sway * 0.04;
+        paintOffset.y = sin(uTime * 3.1 + pLeaf.y * 40.0) * sway * 0.04;
       #endif
     #endif
     #ifdef PAINT_GRASS
@@ -129,11 +182,11 @@ const VERT_PROJECT = /* glsl */ `
   #ifdef PAINT_BILLBOARD
   {
     // Firkanten brettes ut mot kameraet, litt vridd, og «puster» svakt i vinden
-    float rot = aCard.w + sin(uTime * 1.7 + aLeaf.y * 30.0) * 0.06 * uWind.z;
+    float rot = pCard.w + sin(uTime * 1.7 + pLeaf.y * 30.0) * 0.06 * uWind.z;
     float cs = cos(rot);
     float sn = sin(rot);
-    vec2 corner = vec2(aCard.x * cs - aCard.y * sn, aCard.x * sn + aCard.y * cs);
-    mvPosition.xy += corner * aCard.z;
+    vec2 corner = vec2(pCard.x * cs - pCard.y * sn, pCard.x * sn + pCard.y * cs);
+    mvPosition.xy += corner * pCard.z;
   }
   #endif
   gl_Position = projectionMatrix * mvPosition;
@@ -150,6 +203,13 @@ const FRAG_PARS = /* glsl */ `
   uniform float uPaintMapSize;
   uniform float uSunRef;
   uniform float uAmbRef;
+  uniform float uPaintChar;
+  uniform vec3 uPaintRef;
+  #ifdef PAINT_CARDS
+    uniform vec3 uPalettes[PAINT_PALETTES * 4];
+    varying float vPaintPal;
+    varying float vPaintBurn;
+  #endif
   varying float vPaintDepth;
   varying float vPaintRand;
   varying vec3 vPaintWorld;
@@ -221,7 +281,14 @@ const FRAG_OUT = /* glsl */ `
 
   // Ujevne penselstrøk: litt tilfeldig lyshet per dott og fra teksturen
   tone += (vPaintRand - 0.5) * 0.16;
-  tone += (paintTex.r - 0.5) * uPaintParams.w;
+  #ifdef PAINT_STROKES3D
+    // Lange strøk oppover stammen, regnet ut fra hvor flaten er
+    float strokeN = paintNoise(vec2((vPaintWorld.x + vPaintWorld.z) * 7.0, vPaintWorld.y * 1.1)) * 0.6
+                  + paintNoise(vec2((vPaintWorld.x - vPaintWorld.z) * 13.0, vPaintWorld.y * 2.3)) * 0.4;
+    tone += (strokeN - 0.5) * uPaintParams.w;
+  #else
+    tone += (paintTex.r - 0.5) * uPaintParams.w;
+  #endif
 
   #ifdef PAINT_GRASS
     // Mørkt nede ved rota, lyst i tuppen, og store flekker i enga
@@ -236,10 +303,28 @@ const FRAG_OUT = /* glsl */ `
   tone *= uPaintExtra.y;
 
   float s = uPaintParams.y;
-  vec3 col = mix(uPaintShadow * 0.84, uPaintShadow, smoothstep(0.07, 0.15, tone));
-  col = mix(col, uPaintMid, smoothstep(0.26 - s, 0.26 + s, tone));
-  col = mix(col, uPaintLight, smoothstep(0.6 - s, 0.6 + s, tone));
-  col = mix(col, uPaintHigh, smoothstep(0.92 - s, 0.92 + s, tone));
+  #ifdef PAINT_CARDS
+    int paintPi = int(vPaintPal + 0.5) * 4;
+    vec3 palShadow = uPalettes[paintPi];
+    vec3 palMid = uPalettes[paintPi + 1];
+    vec3 palLight = uPalettes[paintPi + 2];
+    vec3 palHigh = uPalettes[paintPi + 3];
+  #else
+    vec3 palShadow = uPaintShadow;
+    vec3 palMid = uPaintMid;
+    vec3 palLight = uPaintLight;
+    vec3 palHigh = uPaintHigh;
+  #endif
+  vec3 col = mix(palShadow * 0.84, palShadow, smoothstep(0.07, 0.15, tone));
+  col = mix(col, palMid, smoothstep(0.26 - s, 0.26 + s, tone));
+  col = mix(col, palLight, smoothstep(0.6 - s, 0.6 + s, tone));
+  col = mix(col, palHigh, smoothstep(0.92 - s, 0.92 + s, tone));
+
+  #ifdef PAINT_CUTREF
+    // Kuttflater (lysere hjørnefarge enn barken) viser treverket inni
+    float cutK = smoothstep(0.03, 0.1, dot(paintTex.rgb - uPaintRef, vec3(0.3333)));
+    col = mix(col, paintTex.rgb * (0.55 + tone * 0.7), cutK);
+  #endif
 
   #ifdef PAINT_MOSS
     // Mose legger seg der flaten vender opp, i ujevne flekker
@@ -253,11 +338,23 @@ const FRAG_OUT = /* glsl */ `
   vec3 sunTint = paintSunCol / uSunRef;
   vec3 ambTint = reflectedLight.indirectDiffuse * PI / uAmbRef;
   vec3 tint = mix(ambTint, sunTint, clamp(tone * 1.2, 0.0, 1.0) * paintLit);
-  vec3 outgoingLight = col * tint + uPaintMid * paintExtra * 0.6 + totalEmissiveRadiance;
+  // Brent: svart og sotete
+  col = mix(col, vec3(0.085, 0.075, 0.07) * (0.55 + tone * 0.9), uPaintChar);
+  vec3 outgoingLight = col * tint + palMid * paintExtra * 0.6 + totalEmissiveRadiance;
+  #ifdef PAINT_CARDS
+  {
+    // Løv som brenner: gulner, gløder og svartner før det er borte
+    float b = vPaintBurn;
+    vec3 scorched = mix(vec3(0.62, 0.36, 0.1), vec3(0.1, 0.07, 0.05), smoothstep(0.25, 0.7, b));
+    outgoingLight = mix(outgoingLight, scorched * tint, smoothstep(0.02, 0.3, b));
+    outgoingLight += vec3(1.0, 0.36, 0.06) * smoothstep(0.1, 0.4, b) * (1.0 - smoothstep(0.5, 0.9, b)) * (0.35 + vPaintRand * 0.9);
+  }
+  #endif
 `;
 
 function patchVertex(shader: { vertexShader: string }): void {
   shader.vertexShader = shader.vertexShader
+    .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n#ifdef PAINT_CARDS\n  objectNormal = aNrm.xyz;\n#endif`)
     .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT_BEGIN}`)
     .replace('#include <project_vertex>', VERT_PROJECT);
@@ -270,7 +367,21 @@ function defines(o: PaintOptions): Record<string, string> {
   if (o.wind === 'grass') d.PAINT_GRASS = '';
   if (o.moss) d.PAINT_MOSS = '';
   if (o.upNormal) d.PAINT_UP_NORMAL = '';
+  if (o.cards) {
+    d.PAINT_CARDS = '';
+    d.PAINT_ATLAS = `${o.cards.atlas}.0`;
+    d.PAINT_PALETTES = String(o.cards.palettes.length);
+  }
+  if (o.strokes3d) d.PAINT_STROKES3D = '';
+  if (o.cutRef) d.PAINT_CUTREF = '';
   return d;
+}
+
+function cardUniforms(o: PaintOptions): Record<string, THREE.IUniform> {
+  if (!o.cards) return {};
+  const flat: THREE.Color[] = [];
+  for (const p of o.cards.palettes) flat.push(new THREE.Color(p.shadow), new THREE.Color(p.mid), new THREE.Color(p.light), new THREE.Color(p.highlight));
+  return { uPalettes: { value: flat }, uTreeState: { value: o.cards.treeState } };
 }
 
 /** Lager et malt materiale. `map` brukes til form (gjennomsiktighet) og penselstrøk. */
@@ -287,6 +398,10 @@ export function paintedMaterial(o: PaintOptions, params: THREE.MeshLambertMateri
     uPaintParams: { value: new THREE.Vector4(o.wrap ?? 0.5, o.soft ?? 0.05, o.translucency ?? 0, o.strokes ?? 0) },
     uPaintMapSize: { value: o.mapSize ?? 1024 },
     uPaintExtra: { value: new THREE.Vector3(o.moss?.amount ?? 0, o.toneScale ?? 1, o.shade ?? 0.36) },
+    /** 0 = frisk, 1 = svidd svart (trær som har brent). */
+    uPaintChar: { value: 0 },
+    uPaintRef: { value: new THREE.Color(o.cutRef ?? '#000000') },
+    ...cardUniforms(o),
   };
   mat.userData.paint = u;
   mat.onBeforeCompile = (shader) => {
@@ -298,7 +413,7 @@ export function paintedMaterial(o: PaintOptions, params: THREE.MeshLambertMateri
       .replace('#include <lights_lambert_fragment>', `${FRAG_BEFORE_LIGHTS}\n#include <lights_lambert_fragment>`)
       .replace('vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;', FRAG_OUT);
   };
-  mat.customProgramCacheKey = () => `paint-${Object.keys(d).join('-')}`;
+  mat.customProgramCacheKey = () => `paint-${Object.entries(d).join('-')}`;
   return mat;
 }
 
@@ -308,9 +423,9 @@ export function paintedDepthMaterial(o: PaintOptions, params: THREE.MeshDepthMat
   const d = defines(o);
   mat.defines = { ...(mat.defines ?? {}), ...d };
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, paintUniforms);
+    Object.assign(shader.uniforms, paintUniforms, cardUniforms(o));
     patchVertex(shader);
   };
-  mat.customProgramCacheKey = () => `paint-depth-${Object.keys(d).join('-')}`;
+  mat.customProgramCacheKey = () => `paint-depth-${Object.entries(d).join('-')}`;
   return mat;
 }

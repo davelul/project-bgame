@@ -37,7 +37,7 @@ export class Forest {
     this.ruin = new Ruin(this.terrain);
     this.undergrowth = new Undergrowth(this.terrain, this.grass.uniforms);
     this.motes = new MagicMotes();
-    scene.add(this.terrain.mesh, this.trees.group, this.trees.batch.group, this.rocks.group, this.rocks.batch.group, this.grass.group, this.pond.mesh, this.brook.mesh, this.ruin.group, this.undergrowth.group, this.motes.points);
+    scene.add(this.terrain.mesh, this.trees.group, this.trees.batch.group, this.trees.leaves.group, this.rocks.group, this.rocks.batch.group, this.grass.group, this.pond.mesh, this.brook.mesh, this.ruin.group, this.undergrowth.group, this.motes.points);
   }
 
   createColliders(world: RAPIER.World, R: typeof RAPIER): void {
@@ -58,6 +58,7 @@ export class Forest {
   update(time: number): void {
     // Har et tre tatt fyr, eller er noe kuttet? Da tegnes det for seg selv.
     this.trees.batch.sync();
+    this.trees.leaves.sync();
     this.rocks.batch.sync();
     this.grass.update(time);
     this.pond.update(time);
