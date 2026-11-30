@@ -109,6 +109,9 @@ import {
   type Build,
   type Card,
   HEAL_AMOUNT,
+  HEAL_CHANCE,
+  banKey,
+  openKinds,
 } from './game/upgrades';
 import { HEALTH } from './player/health';
 import { VOID } from './magic/voidMath';
@@ -117,6 +120,8 @@ import { ringSpot, SWARM } from './enemies/swarmMath';
 import { Bosses } from './game/Bosses';
 import { NO_RECORDS, updateRecords } from './game/records';
 import { RunResults } from './ui/RunResults';
+import { awardRun, metaBonus, newMeta, pointsFree, sanitizeMeta, type MetaBonus } from './game/meta';
+import { TalentScreen } from './ui/TalentScreen';
 
 /**
  * Skoglysning og magiker, med startmeny (velg magiker og våpen) og
@@ -249,6 +254,7 @@ async function main(): Promise<void> {
       wizard.turnTo(rig.yaw); // snu seg samme vei som kameraet ser
       if (state.go('playing')) input.lock();
     },
+    onTalents: () => talents.show(),
     onResume: () => {
       if (state.go('playing')) input.lock();
     },
@@ -316,7 +322,8 @@ async function main(): Promise<void> {
   const FAINT = { fadeOut: 3.2, dark: 4.0, respawn: 4.2, text: [3.5, 4.9], fadeIn: 4.9, done: 5.7 } as const;
   let lastHurtSound = -1;
   function hurt(amount: number, from?: THREE.Vector3, e: Explosion = FORCE_EXPLOSION): void {
-    const lost = health.damage(amount);
+    // Hard hud: mindre skade fra alt (bare i overlevelse)
+    const lost = health.damage(amount * bonus.damageTaken);
     if (lost <= 0) return;
     hud.hurt(lost);
     // Små, jevne skader (som flammer) gir ikke lyd og kamerastøt hver gang
@@ -324,6 +331,16 @@ async function main(): Promise<void> {
       lastHurtSound = time;
       healthSounds.hurt(lost);
       rig.land(6 + lost * 0.3); // kameraet får et lite støt
+    }
+    if (health.dead && revivesLeft > 0) {
+      // Andre sjanse: du reiser deg igjen med halve livet
+      revivesLeft--;
+      health.hp = health.max * 0.5;
+      health.protection = HEALTH.spawnProtection;
+      leveling.announce('Andre sjanse!');
+      expSounds.levelUp();
+      swarm.blast(levelPushAt.set(player.feet.x, player.feet.y + 0.5, player.feet.z), REVIVE_PUSH);
+      return;
     }
     if (health.dead) faint(from, e);
   }
@@ -405,6 +422,23 @@ async function main(): Promise<void> {
   const ALL_SPELLS = SPELLS.map((s) => s.id);
   /** Hva du har lært og oppgradert i denne runden (i fri lek: alt, uten oppgraderinger). */
   let build: Build = newBuild(ALL_SPELLS);
+  // --- Det permanente: nivå, talenter og boss souls (lagres i nettleseren) ---
+  const meta = sanitizeMeta(load('meta', newMeta()));
+  /** Ingen talenter i fri lek. */
+  const NO_BONUS: MetaBonus = metaBonus(newMeta());
+  /** Det talentene og sjelene gir i runden som pågår. */
+  let bonus: MetaBonus = NO_BONUS;
+  let rerollsLeft = 0;
+  let banishesLeft = 0;
+  let revivesLeft = 0;
+  const saveMeta = () => {
+    save('meta', meta);
+    menus.setTalentBadge(pointsFree(meta));
+  };
+  const talents = new TalentScreen(() => meta);
+  talents.onChange = saveMeta;
+  talents.onSound = (kind) => ui.play(kind === 'learn' ? 'select' : kind === 'deny' ? 'pause' : 'click');
+  menus.setTalentBadge(pointsFree(meta));
   const picker = new RadialPicker(SPELLS.length);
   const wheel = new SpellWheel();
   let wheelHover: number | null = null;
@@ -427,7 +461,7 @@ async function main(): Promise<void> {
   area.solids = forest.trees.group.children;
   area.altKey = () => keyLabel(bindings.altCast[0] || bindings.altCast[1] || 'KeyE');
   const shieldIndex = SPELLS.findIndex((s) => s.id === 'shield');
-  shield.onLower = () => spells.setCooldown(shieldIndex, SHIELD.recharge * rechargeMul(build, 'shield'));
+  shield.onLower = () => spells.setCooldown(shieldIndex, SHIELD.recharge * rechargeMul(build, 'shield') * bonus.cooldownMul);
 
   function selectSpell(i: number): void {
     if (i === spells.selected) return;
@@ -455,10 +489,10 @@ async function main(): Promise<void> {
     switch (spells.current.id) {
       case 'force':
         // Flere støt i en vifte når formelen er oppgradert
-        cast = fan(projectiles(build, 'force'), (to) => blast.fire(tip, to, true));
+        cast = fan(projectiles(build, 'force') + bonus.extraCast, (to) => blast.fire(tip, to, true));
         break;
       case 'fire':
-        cast = fan(projectiles(build, 'fire'), (to) => {
+        cast = fan(projectiles(build, 'fire') + bonus.extraCast, (to) => {
           fireball.fire(tip, to);
           return true;
         });
@@ -723,8 +757,8 @@ async function main(): Promise<void> {
   orbs.onCollect = (value, tier) => {
     if (value < 0) {
       // Livskule
-      health.heal(-value);
-    } else leveling.add(value);
+      health.heal(-value + bonus.heartBonus);
+    } else leveling.add(value * bonus.expMul);
     expSounds.pickup(tier);
   };
   const levelColor = new THREE.Color();
@@ -754,16 +788,17 @@ async function main(): Promise<void> {
   };
   const levelPushAt = new THREE.Vector3();
   const LEVEL_PUSH: Explosion = { radius: 4.5, strength: 9, lift: 0.6, damage: 0, damageReach: 0, selfDamage: 0, selfReach: 0 };
+  const REVIVE_PUSH: Explosion = { ...LEVEL_PUSH, radius: 7, strength: 16 };
   swarm.onDeath = (kind, x, y, z) => {
     if (!survival.active) return;
     orbs.drop(x, y, z, SWARM[kind].exp, player.feet, monsterRng);
-    if (monsterRng() < (kind === 'beetle' ? HEART.chance.beetle : HEART.chance.swarm)) orbs.dropHeart(x, y, z, monsterRng);
+    if (monsterRng() < (kind === 'beetle' ? HEART.chance.beetle : HEART.chance.swarm) * bonus.heartChanceMul) orbs.dropHeart(x, y, z, monsterRng);
   };
   monsters.onDeath = (m, x, y, z) => {
     if (!survival.active) return;
     const v = m instanceof Slime ? (MONSTER_EXP.slime[m.size] ?? 2) : m.kind === 'troll' ? MONSTER_EXP.troll : MONSTER_EXP.spider;
     orbs.drop(x, y, z, v, player.feet, monsterRng);
-    if (monsterRng() < HEART.chance[m.kind]) orbs.dropHeart(x, y, z, monsterRng);
+    if (monsterRng() < HEART.chance[m.kind] * bonus.heartChanceMul) orbs.dropHeart(x, y, z, monsterRng);
     bosses.onMonsterDeath(m, x, y, z);
   };
   // Valgkortene: ny formel, en oppgradering eller en styrke hver gang du går opp et nivå
@@ -775,23 +810,23 @@ async function main(): Promise<void> {
   function applyBuild(): void {
     SPELLS.forEach((s, i) => {
       spells.known[i] = !!build.spells[s.id];
-      spells.cooldownMul[i] = cooldownMul(build, s.id);
+      spells.cooldownMul[i] = cooldownMul(build, s.id) * bonus.cooldownMul;
     });
     if (!spells.known[spells.selected]) spells.selected = spells.known.findIndex((k) => k);
     wheel.setKnown(spells.known);
-    blast.explosion = { ...FORCE_EXPLOSION, damage: FORCE_EXPLOSION.damage * damageMul(build, 'force'), radius: FORCE_EXPLOSION.radius * areaMul(build, 'force'), damageReach: FORCE_EXPLOSION.damageReach * areaMul(build, 'force') };
-    fireball.explosion = { ...FIRE_EXPLOSION, damage: FIRE_EXPLOSION.damage * damageMul(build, 'fire'), radius: FIRE_EXPLOSION.radius * areaMul(build, 'fire'), damageReach: FIRE_EXPLOSION.damageReach * areaMul(build, 'fire') };
-    meteor.explosion = { ...METEOR_EXPLOSION, damage: METEOR_EXPLOSION.damage * damageMul(build, 'meteor'), radius: METEOR_EXPLOSION.radius * areaMul(build, 'meteor'), damageReach: METEOR_EXPLOSION.damageReach * areaMul(build, 'meteor') };
+    blast.explosion = { ...FORCE_EXPLOSION, damage: FORCE_EXPLOSION.damage * damageMul(build, 'force') * bonus.damageMul, radius: FORCE_EXPLOSION.radius * areaMul(build, 'force') * bonus.areaMul, damageReach: FORCE_EXPLOSION.damageReach * areaMul(build, 'force') * bonus.areaMul };
+    fireball.explosion = { ...FIRE_EXPLOSION, damage: FIRE_EXPLOSION.damage * damageMul(build, 'fire') * bonus.damageMul, radius: FIRE_EXPLOSION.radius * areaMul(build, 'fire') * bonus.areaMul, damageReach: FIRE_EXPLOSION.damageReach * areaMul(build, 'fire') * bonus.areaMul };
+    meteor.explosion = { ...METEOR_EXPLOSION, damage: METEOR_EXPLOSION.damage * damageMul(build, 'meteor') * bonus.damageMul, radius: METEOR_EXPLOSION.radius * areaMul(build, 'meteor') * bonus.areaMul, damageReach: METEOR_EXPLOSION.damageReach * areaMul(build, 'meteor') * bonus.areaMul };
     shield.durationMul = durationMul(build, 'shield');
     shield.pulseMul = pulseMul(build, 'shield');
     teleport.rangeMul = rangeMul(build, 'teleport');
-    const max = maxHp(build, HEALTH.max);
+    const max = maxHp(build, HEALTH.max) + bonus.maxHpBonus;
     if (max > health.max) health.heal(max - health.max);
     health.max = max;
     health.hp = Math.min(health.hp, max);
     health.naturalRegen = !survival.active;
-    player.speedMul = speedMul(build);
-    orbs.pickupRadius = EXP.pickupRadius * magnetMul(build);
+    player.speedMul = speedMul(build) * bonus.speedMul;
+    orbs.pickupRadius = EXP.pickupRadius * magnetMul(build) * bonus.magnetMul;
   }
   function openCards(): void {
     if (!state.go('choosing')) return;
@@ -802,20 +837,45 @@ async function main(): Promise<void> {
   }
   /** Skattekister fra sjefene som ikke er åpnet ennå (gir et gratis kort hver). */
   let chestPending = 0;
+  /** Gratis kort fra talentet Forberedt, i starten av runden. */
+  let preparedPending = 0;
+  const cardsWaiting = () => leveling.pending > 0 || chestPending > 0 || preparedPending > 0;
   function showNextCards(): void {
-    const title = chestPending > 0 ? 'Skattekiste!' : `Nivå ${leveling.level - leveling.pending + 1}!`;
-    cards.show(title, rollCards(build, ALL_SPELLS, cardRng, 3, health.hp < health.max - 0.5));
+    const title = preparedPending > 0 ? 'Forberedt' : chestPending > 0 ? 'Skattekiste!' : `Nivå ${leveling.level - leveling.pending + 1}!`;
+    const hand = rollCards(build, bonus.spells, cardRng, bonus.cardCount, health.hp < health.max - 0.5, HEAL_CHANCE * bonus.healChanceMul);
+    cards.show(title, hand, rerollsLeft, banishesLeft);
   }
+  cards.onReroll = () => {
+    if (rerollsLeft <= 0) return;
+    rerollsLeft--;
+    ui.play('click');
+    showNextCards();
+  };
+  cards.onBanish = (card) => {
+    const key = banKey(card);
+    if (banishesLeft <= 0 || !key) return;
+    banishesLeft--;
+    build.banned.push(key);
+    ui.play('pause');
+    showNextCards();
+  };
   cards.onPick = (card: Card) => {
     ui.play('select');
-    if (card.type === 'heal') health.heal(health.max * HEAL_AMOUNT);
+    if (card.type === 'heal') health.heal(health.max * (HEAL_AMOUNT + bonus.healBonus));
     applyCard(build, card);
+    // Erkemagiker: en ny formel kommer med en tilfeldig oppgradering
+    if (card.type === 'learn' && bonus.freeUpgradeOnLearn) {
+      const kinds = openKinds(build, card.spell);
+      const kind = kinds[Math.floor(cardRng() * kinds.length)];
+      if (kind) applyCard(build, { type: 'upgrade', spell: card.spell, kind, level: 2 });
+    }
     applyBuild();
     // En ny formel blir valgt med en gang, så du kan prøve den
     if (card.type === 'learn') spells.select(SPELLS.findIndex((s) => s.id === card.spell));
-    if (chestPending > 0) chestPending--;
+    if (preparedPending > 0) preparedPending--;
+    else if (chestPending > 0) chestPending--;
     else leveling.pending = Math.max(0, leveling.pending - 1);
-    if (leveling.pending > 0 || chestPending > 0) {
+    if (cardsWaiting()) {
       showNextCards();
       return;
     }
@@ -849,7 +909,9 @@ async function main(): Promise<void> {
     const { records, news } = updateRecords(old, run);
     save('records', records);
     const learned = SPELLS.filter((s) => build.spells[s.id]).map((s) => ({ id: s.id, name: s.name, level: build.spells[s.id]!.level }));
-    results.show({ ...run, spells: learned }, records, news);
+    const gain = awardRun(meta, leveling.state.total, bosses.killed);
+    saveMeta();
+    results.show({ ...run, spells: learned }, records, news, { ...gain, level: meta.level, pointsFree: pointsFree(meta) });
     state.go('over');
   }
   function leaveResults(): void {
@@ -877,11 +939,18 @@ async function main(): Promise<void> {
     leveling.reset();
     leveling.setVisible(state.state !== 'menu');
     build = newBuild(['force']);
+    bonus = metaBonus(meta);
+    rerollsLeft = bonus.rerolls;
+    banishesLeft = bonus.banishes;
+    revivesLeft = bonus.revives;
+    bosses.chestsPerBoss = bonus.chestsPerBoss;
     health.max = HEALTH.max;
     applyBuild();
+    health.hp = health.max;
     spells.select(0);
     cardDelay = 0;
     chestPending = 0;
+    preparedPending = bonus.startCards;
   };
   survival.onStop = () => {
     bosses.reset();
@@ -890,6 +959,9 @@ async function main(): Promise<void> {
     leveling.reset();
     leveling.setVisible(false);
     build = newBuild(ALL_SPELLS);
+    bonus = NO_BONUS;
+    rerollsLeft = banishesLeft = revivesLeft = 0;
+    preparedPending = 0;
     health.max = HEALTH.max;
     applyBuild();
   };
@@ -1332,7 +1404,7 @@ async function main(): Promise<void> {
         expSounds.update(frameDt);
         leveling.update(frameDt);
         // Nytt nivå: valgkortene kommer et lite øyeblikk etter «Nivå N!»
-        if (survival.active && (leveling.pending > 0 || chestPending > 0) && faintT < 0 && !health.dead && !wheel.open && !cutMagic.isDrawing) {
+        if (survival.active && cardsWaiting() && faintT < 0 && !health.dead && !wheel.open && !cutMagic.isDrawing) {
           cardDelay += frameDt;
           if (cardDelay > 0.45) {
             cardDelay = 0;

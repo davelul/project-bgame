@@ -18,6 +18,8 @@ export interface Profile {
 export interface MenuCallbacks {
   onProfileChange: (p: Profile) => void;
   onStart: () => void;
+  /** Åpne talentskjermen. */
+  onTalents: () => void;
   onResume: () => void;
   onRespawn: () => void;
   onMainMenu: () => void;
@@ -62,6 +64,7 @@ export class Menus {
   private capturing: { action: Action; slot: 0 | 1 } | null = null;
   private ignoreClicksUntil = 0;
   private readonly choiceButtons: HTMLButtonElement[] = [];
+  private talentBadge!: HTMLSpanElement;
 
   constructor(initial: Profile, settings: Settings, bindings: Bindings, private readonly cb: MenuCallbacks) {
     this.profile = { ...initial };
@@ -102,6 +105,12 @@ export class Menus {
     const start = el('button', 'menu-button primary', 'Start eventyret');
     start.addEventListener('click', () => this.cb.onStart());
     panel.append(start);
+    const talents = el('button', 'menu-button subtle', 'Talenter');
+    this.talentBadge = el('span', 'menu-badge');
+    this.talentBadge.hidden = true;
+    talents.append(this.talentBadge);
+    talents.addEventListener('click', () => this.cb.onTalents());
+    panel.append(talents);
     const mainSettings = el('button', 'menu-button subtle', 'Innstillinger');
     mainSettings.addEventListener('click', () => this.openSettings(this.main));
     panel.append(mainSettings);
@@ -449,6 +458,12 @@ export class Menus {
       b.classList.toggle('selected', selected);
       b.setAttribute('aria-pressed', String(selected));
     }
+  }
+
+  /** Antall ubrukte talentpoeng på knappen i hovedmenyen (0 skjuler). */
+  setTalentBadge(n: number): void {
+    this.talentBadge.hidden = n <= 0;
+    this.talentBadge.textContent = String(n);
   }
 
   showMain(visible: boolean): void {
