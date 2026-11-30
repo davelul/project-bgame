@@ -63,6 +63,7 @@ import { WorldCutter } from './world/cut/WorldCutter';
 import { CutMagic } from './magic/CutMagic';
 import { WeatherState, WIND } from './world/weather/weather';
 import { WeatherFx } from './world/weather/WeatherFx';
+import { moodAt, sunDirectionFor } from './world/mood';
 import { pushWithWind } from './world/weather/windPush';
 import { createRng } from './core/random';
 import { Lightning } from './world/weather/Lightning';
@@ -190,6 +191,10 @@ async function main(): Promise<void> {
   const ambience = new Ambience(audio);
   // Været: skifter av seg selv, eller fast fra innstillingene
   const weather = new WeatherState(createRng(Date.now() % 100000));
+  // Solretningen i himmelen følger stemningen
+  const skySun = (forest.sky.material as THREE.ShaderMaterial).uniforms.sunDir.value as THREE.Vector3;
+  /** Bare for testing: lås stemningen til et tidspunkt i runden (s). */
+  let moodPreview: number | null = null;
   const weatherFx = new WeatherFx(
     gfx.scene,
     forest.sky,
@@ -1629,6 +1634,12 @@ async function main(): Promise<void> {
       rainShelter += ((under ? 1 : 0) - rainShelter) * Math.min(1, frameDt * 5);
       // Lyn bare mens du spiller (ikke i menyen eller pausen)
       if (playing) lightning.update(frameDt, wp.storm, player.feet, strikeCandidates, (x, z) => forest.terrain.heightAt(x, z));
+      // Stemningen følger rundetiden: dag, gyllen kveld og skumring. Sandkassa har alltid dag.
+      const mood = moodAt(moodPreview ?? (survival.active ? survival.time : null), weatherFx.mood);
+      sunDirectionFor(mood.elevation, gfx.sunDirection);
+      skySun.copy(gfx.sunDirection);
+      gfx.post.setLook({ tint: mood.tint, shadowTint: mood.shadowTint, saturation: mood.saturation, contrast: mood.contrast, bloom: mood.bloom, rays: mood.rays * (1 - wp.cloud * 0.8) * (1 - wp.fog), rayColor: mood.sunColor });
+      forest.motes.setGlow(mood.glow);
       weatherFx.update(frameDt, weather, gfx.camera, feet, playing, rainShelter, lightning.flash);
       // Regndråper lager små ringer på dammen
       if (Math.random() < frameDt * wp.rain * 14) {
@@ -1710,7 +1721,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, setMood: (seconds: number | null) => (moodPreview = seconds), ready: true };
 }
 
 main().catch((err) => {

@@ -7,6 +7,7 @@
  * nytt); vi endrer bare styrken og fargen på de som finnes.
  */
 import * as THREE from 'three';
+import { createMood, type Mood } from '../mood';
 import type { Quality } from '../../core/settings';
 import type { Particles } from '../../fx/Particles';
 import type { WeatherState } from './weather';
@@ -197,6 +198,31 @@ export class WeatherFx {
   }
 
   /** `shelter` 0–1: hvor mye kameraet står under tak (da skjules regnet). */
+  /** Stemningen (dag, gyllen kveld, skumring) som legges oppå været. Settes av spillet. */
+  readonly mood: Mood = createMood();
+
+  /**
+   * Legger stemningen oppå det været nettopp har satt: fargetoner på himmel,
+   * tåke og skyer, og farge og styrke på lysene.
+   */
+  private applyMood(): void {
+    const m = this.mood;
+    const mul = (c: THREE.Color, t: readonly [number, number, number]) => c.setRGB(c.r * t[0], c.g * t[1], c.b * t[2]);
+    mul(this.skyU.topColor.value as THREE.Color, m.skyTop);
+    mul(this.skyU.horizonColor.value as THREE.Color, m.skyHorizon);
+    mul(this.skyU.bottomColor.value as THREE.Color, m.skyBottom);
+    mul(this.skyU.sunColor.value as THREE.Color, m.sunDisc);
+    mul(this.fog.color, m.fog);
+    mul(this.cloudMat.color, m.cloud);
+    mul(this.cloudMat.emissive, m.cloud);
+    this.sun.color.setRGB(m.sunColor[0], m.sunColor[1], m.sunColor[2]);
+    this.sun.intensity *= m.sun;
+    this.hemi.color.setRGB(m.hemiSky[0], m.hemiSky[1], m.hemiSky[2]);
+    this.hemi.groundColor.setRGB(m.hemiGround[0], m.hemiGround[1], m.hemiGround[2]);
+    this.hemi.intensity *= m.hemi;
+    this.gl.toneMappingExposure *= m.exposure;
+  }
+
   update(dt: number, w: WeatherState, camera: THREE.Camera, player: THREE.Vector3, active: boolean, shelter = 0, flash = 0): void {
     this.time += dt;
     const p = w.params;
@@ -218,8 +244,9 @@ export class WeatherFx {
 
     // --- Tåke: tettere i regn, veldig tett i tåka
     this.fog.color.copy(FOG.clear).lerp(FOG.rain, p.rain).lerp(FOG.fog, p.fog).lerp(FOG.storm, st).lerp(SKY.flash, fl * 0.6);
-    this.fog.near = THREE.MathUtils.lerp(THREE.MathUtils.lerp(55, 22, p.rain), 3, p.fog);
-    this.fog.far = THREE.MathUtils.lerp(THREE.MathUtils.lerp(160, 95, p.rain), 42, p.fog);
+    // Dempet, så monstrene aldri forsvinner i været: du ser alltid et godt stykke
+    this.fog.near = THREE.MathUtils.lerp(THREE.MathUtils.lerp(55, 32, p.rain), 14, p.fog);
+    this.fog.far = THREE.MathUtils.lerp(THREE.MathUtils.lerp(160, 120, p.rain), 78, p.fog);
 
     // --- Våt bakke: mørkere og blankere
     this.terrainMat.color.setRGB(1, 1, 1).lerp(WET_GROUND, w.wet * 0.85);
@@ -233,6 +260,7 @@ export class WeatherFx {
     // I tåka forsvinner skyene i det grå
     this.cloudMat.opacity = 1 - p.fog * 0.92;
     this.clouds.visible = this.cloudMat.opacity > 0.02;
+    this.applyMood();
     const drift = 2 + w.strength * 9;
     const cam = camera.getWorldPosition(this.v.set(0, 0, 0));
     const cx = cam.x;

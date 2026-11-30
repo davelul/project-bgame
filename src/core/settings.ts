@@ -85,12 +85,18 @@ export interface QualityPreset {
   moteDensity: number;
   /** Flest små monstre i svermen samtidig (overlevelses-modus). */
   swarmCap: number;
+  /** Etterbehandling: myk glød og fargegradering. */
+  post: boolean;
+  /** Solstråler mellom trærne (krever etterbehandling). */
+  sunRays: boolean;
+  /** Kantutjevning når etterbehandlingen er på: prøver per piksel. */
+  msaa: number;
 }
 
 export const QUALITY_PRESETS: Record<Quality, QualityPreset> = {
-  low: { maxPixelRatio: 1, renderScale: 0.75, shadows: false, shadowMapSize: 512, softShadows: false, grassDensity: 0.35, moteDensity: 0.4, swarmCap: 240 },
-  medium: { maxPixelRatio: 1.25, renderScale: 1, shadows: true, shadowMapSize: 1024, softShadows: false, grassDensity: 0.7, moteDensity: 0.7, swarmCap: 450 },
-  high: { maxPixelRatio: 2, renderScale: 1, shadows: true, shadowMapSize: 2048, softShadows: true, grassDensity: 1, moteDensity: 1, swarmCap: 700 },
+  low: { maxPixelRatio: 1, renderScale: 0.75, shadows: false, shadowMapSize: 512, softShadows: false, grassDensity: 0.35, moteDensity: 0.4, swarmCap: 240, post: false, sunRays: false, msaa: 0 },
+  medium: { maxPixelRatio: 1.25, renderScale: 1, shadows: true, shadowMapSize: 1024, softShadows: false, grassDensity: 0.7, moteDensity: 0.7, swarmCap: 450, post: true, sunRays: false, msaa: 2 },
+  high: { maxPixelRatio: 2, renderScale: 1, shadows: true, shadowMapSize: 2048, softShadows: true, grassDensity: 1, moteDensity: 1, swarmCap: 700, post: true, sunRays: true, msaa: 4 },
 };
 
 /** Pikseltettheten som faktisk brukes for en skjerm. */

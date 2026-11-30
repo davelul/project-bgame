@@ -6,7 +6,7 @@ import { baseHeight } from './terrainHeight';
 /** Små glødende magiske lyspartikler som svever rolig rundt i lysningen. */
 export class MagicMotes {
   readonly points: THREE.Points;
-  private readonly uniforms = { uTime: { value: 0 } };
+  private readonly uniforms = { uTime: { value: 0 }, uGlow: { value: 0 } };
   private readonly full: number;
 
   constructor(count = 280) {
@@ -44,6 +44,7 @@ export class MagicMotes {
       vertexShader: /* glsl */ `
         uniform float uTime;
         uniform float uPixelRatio;
+        uniform float uGlow;
         attribute float seed;
         varying vec3 vColor;
         varying float vTwinkle;
@@ -54,8 +55,8 @@ export class MagicMotes {
           p.z += cos(uTime * 0.25 + seed * 0.7) * 1.5;
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
           gl_Position = projectionMatrix * mv;
-          vTwinkle = 0.55 + 0.45 * sin(uTime * 2.0 + seed * 3.0);
-          gl_PointSize = 150.0 * uPixelRatio / -mv.z;
+          vTwinkle = (0.55 + 0.45 * sin(uTime * 2.0 + seed * 3.0)) * (1.0 + uGlow * 0.9);
+          gl_PointSize = 150.0 * (1.0 + uGlow * 0.35) * uPixelRatio / -mv.z;
           vColor = color;
         }
       `,
@@ -66,7 +67,7 @@ export class MagicMotes {
           float d = length(gl_PointCoord - 0.5);
           float glow = smoothstep(0.5, 0.0, d);
           glow = glow * glow;
-          gl_FragColor = vec4(vColor * glow * vTwinkle * 1.6, glow * vTwinkle);
+          gl_FragColor = vec4(vColor * glow * vTwinkle * 1.6, min(1.0, glow * vTwinkle));
         }
       `,
     });
@@ -78,6 +79,11 @@ export class MagicMotes {
   /** Viser bare en andel (0–1) av lysprikkene. */
   setDensity(fraction: number): void {
     this.points.geometry.setDrawRange(0, Math.floor(this.full * Math.min(1, Math.max(0, fraction))));
+  }
+
+  /** Lysprikkene gløder sterkere i skumringen (0 = dag, 1 = skumring). */
+  setGlow(glow: number): void {
+    this.uniforms.uGlow.value = glow;
   }
 
   update(time: number): void {
