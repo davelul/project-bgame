@@ -13,6 +13,8 @@ import * as THREE from 'three';
 import type { SpiderSounds } from '../audio/SpiderSounds';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { GROUP, groups } from '../physics/groups';
+import { addOutline } from '../world/painted/outline';
+import { solidPaint } from '../world/painted/paint';
 import { Monster, type MonsterWorld } from './Monster';
 import { MONSTERS, pounceVelocity, SPIDER, SPIDER_SENSES, turnToward } from './monsterMath';
 
@@ -21,6 +23,9 @@ export const SPIDER_COLORS: [string, string][] = [
   ['#4d3f66', '#ff9f43'],
   ['#5c4836', '#7be0c3'],
   ['#3a4a62', '#f7d046'],
+  ['#6a3f4f', '#ffd1e0'],
+  ['#2f5a4a', '#ffe066'],
+  ['#3b3b44', '#ff5a5a'],
 ];
 
 type State = 'ground' | 'crouch' | 'air' | 'wall' | 'perch';
@@ -30,12 +35,14 @@ const UP = new THREE.Vector3(0, 1, 0);
 // Kun faste ting (trær, steiner, hus, bakken) kan klatres på
 const STATIC_ONLY = groups(GROUP.MONSTER, 0xffff & ~(GROUP.PLAYER | GROUP.DEBRIS | GROUP.MONSTER | GROUP.RAGDOLL));
 
-const ball = new THREE.IcosahedronGeometry(1, 1);
-const eyeGeo = new THREE.SphereGeometry(1, 8, 6);
-const fangGeo = new THREE.ConeGeometry(0.035, 0.12, 5);
-const thighGeo = new THREE.CylinderGeometry(0.035, 0.05, 1, 5);
-const shinGeo = new THREE.CylinderGeometry(0.018, 0.035, 1, 5);
-const shine = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.6, roughness: 0.2 });
+const ball = new THREE.SphereGeometry(1, 18, 12);
+const eyeGeo = new THREE.SphereGeometry(1, 10, 8);
+const fangGeo = new THREE.ConeGeometry(0.035, 0.14, 7);
+const tuftGeo = new THREE.ConeGeometry(0.05, 0.16, 5);
+const jointGeo = new THREE.SphereGeometry(1, 8, 6);
+const thighGeo = new THREE.CylinderGeometry(0.036, 0.055, 1, 8, 1, true);
+const shinGeo = new THREE.CylinderGeometry(0.008, 0.036, 1, 8, 1, true);
+const shine = new THREE.MeshBasicMaterial({ color: '#ffffff' });
 const THIGH = 0.5;
 const SHIN = 0.8;
 const THIGH_UP = 0.7;
@@ -78,6 +85,7 @@ export class Spider extends Monster {
   private speed = 0;
   private skitterT = 0;
   private shrink = 1;
+  private readonly size: number;
   private diedSound = false;
   private readonly targetQ = new THREE.Quaternion();
   private readonly basis = new THREE.Matrix4();
@@ -106,20 +114,25 @@ export class Spider extends Monster {
     this.ray = new Ra.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
     this.yaw = rng() * Math.PI * 2;
     this.wanderTo.copy(at);
+    // Noen er små og kvikke å se på, noen store og tunge
+    this.size = 0.82 + rng() * 0.5;
     this.build(colors);
+    this.model.scale.setScalar(this.size);
     this.root.name = 'spider';
     physics.link(body, this.root);
   }
 
-  private mat(color: string, opts: THREE.MeshStandardMaterialParameters = {}, glow = 0): THREE.MeshStandardMaterial {
-    const m = new THREE.MeshStandardMaterial({ color, roughness: 0.75, flatShading: true, emissive: color, emissiveIntensity: glow, ...opts });
+  private mat(color: string, look: { gloss?: number } = {}, glow = 0): THREE.MeshLambertMaterial {
+    const m = solidPaint(color, { rim: 0.4, wrap: 0.5, shade: 0.5, gloss: look.gloss ?? 0.15 }, { emissive: color, emissiveIntensity: glow });
     m.userData.glow = glow;
     this.materials.push(m);
     return m;
   }
 
-  private part(geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D, x: number, y: number, z: number, sx: number, sy = sx, sz = sx): THREE.Mesh {
+  private part(geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D, x: number, y: number, z: number, sx: number, sy = sx, sz = sx, outline = false): THREE.Mesh {
     const m = new THREE.Mesh(geo, mat);
+    // Konturen er like tykk uansett hvor mye delen er strukket
+    if (outline) addOutline(m, 0.022 / Math.min(sx, sy, sz));
     m.position.set(x, y, z);
     m.scale.set(sx, sy, sz);
     m.castShadow = true;
@@ -132,16 +145,22 @@ export class Spider extends Monster {
     const body = this.mat(bodyCol);
     const dark = this.mat(new THREE.Color(bodyCol).multiplyScalar(0.6).getStyle());
     const spot = this.mat(spotCol, {}, 0.25);
-    const eye = this.mat('#120d18', { roughness: 0.15, metalness: 0.2 });
-    const fang = this.mat('#e9dcc8', { roughness: 0.5 });
+    const eye = this.mat('#120d18', { gloss: 1 });
+    const fang = this.mat('#e9dcc8', { gloss: 0.5 });
 
     this.root.add(this.pivot);
     this.pivot.add(this.model);
     this.model.position.y = 0.02;
     // Forkroppen og den store, runde bakkroppen
-    this.part(ball, body, this.model, 0, 0, -0.1, 0.25, 0.21, 0.27);
-    const abd = this.part(ball, body, this.model, 0, 0.12, 0.36, 0.36, 0.3, 0.42);
+    this.part(ball, body, this.model, 0, 0, -0.1, 0.25, 0.21, 0.27, true);
+    const abd = this.part(ball, body, this.model, 0, 0.12, 0.36, 0.36, 0.3, 0.42, true);
     abd.rotation.x = 0.25;
+    // Lodden: små hårdotter som stritter bakover på bakkroppen og over øynene
+    for (const [x, y, z, tilt] of [[0, 0.43, 0.5, 0.9], [-0.2, 0.34, 0.5, 1.0], [0.2, 0.34, 0.5, 1.0], [-0.12, 0.3, 0.72, 1.3], [0.12, 0.3, 0.72, 1.3], [0, 0.16, 0.8, 1.6], [-0.09, 0.2, -0.2, -0.5], [0.09, 0.2, -0.2, -0.5]] as const) {
+      const tuft = this.part(tuftGeo, dark, this.model, x, y, z, 1);
+      tuft.rotation.x = tilt;
+      tuft.rotation.z = -x * 2;
+    }
     // Flekker på ryggen
     this.part(ball, spot, this.model, 0, 0.41, 0.3, 0.09, 0.04, 0.09);
     for (const side of [-1, 1]) {
@@ -155,7 +174,9 @@ export class Spider extends Monster {
       this.part(eyeGeo, eye, this.model, side * 0.075, 0.08, -0.34, 0.06);
       this.part(eyeGeo, shine, this.model, side * 0.075 + 0.02, 0.11, -0.39, 0.016);
       this.part(eyeGeo, eye, this.model, side * 0.15, 0.12, -0.28, 0.035);
+      this.part(eyeGeo, shine, this.model, side * 0.15 + 0.012, 0.135, -0.31, 0.009);
       this.part(eyeGeo, eye, this.model, side * 0.04, 0.16, -0.3, 0.03);
+      this.part(eyeGeo, eye, this.model, side * 0.2, 0.06, -0.2, 0.025);
       const f = this.part(fangGeo, fang, this.model, side * 0.05, -0.08, -0.34, 1);
       f.rotation.x = Math.PI + 0.3;
     }
@@ -172,11 +193,15 @@ export class Spider extends Monster {
         const thigh = new THREE.Group();
         thigh.rotation.z = THIGH_UP;
         const t = this.part(thighGeo, dark, thigh, THIGH / 2, 0, 0, 1, THIGH, 1);
+        addOutline(t, 0.018);
         t.rotation.z = -Math.PI / 2;
+        this.part(jointGeo, dark, thigh, 0, 0, 0, 0.058);
+        this.part(jointGeo, body, thigh, THIGH, 0, 0, 0.05);
         const knee = new THREE.Group();
         knee.position.x = THIGH;
         knee.rotation.z = KNEE;
         const s = this.part(shinGeo, dark, knee, SHIN / 2, 0, 0, 1, SHIN, 1);
+        addOutline(s, 0.014);
         s.rotation.z = -Math.PI / 2;
         thigh.add(knee);
         hip.add(thigh);
@@ -486,7 +511,10 @@ export class Spider extends Monster {
       l.thigh.rotation.z = THIGH_UP + lift + crouch * 0.35 - air * 0.3 + curl * 0.6;
       l.knee.rotation.z = KNEE + crouch * -0.25 + air * 0.5 - curl * 0.7;
     }
-    this.model.position.y = 0.02 - crouch * 0.12 + Math.abs(Math.sin(this.gait)) * 0.03 * moving;
+    this.model.position.y = 0.02 - crouch * 0.12 + Math.abs(Math.sin(this.gait)) * 0.03 * moving + (this.size - 1) * 0.1;
+    // Kroppen vugger litt fra side til side i takt med beina, og bakkroppen dupper
+    this.model.rotation.z = Math.sin(this.gait) * 0.07 * moving;
+    this.model.rotation.x = Math.sin(this.gait * 2) * 0.03 * moving - crouch * 0.18;
 
     // Små klikk fra beina
     this.skitterT -= dt;
@@ -499,7 +527,7 @@ export class Spider extends Monster {
     if (this.dead) {
       const left = this.linger - this.deadT;
       this.shrink = THREE.MathUtils.clamp(left / 0.4, 0.01, 1);
-      this.model.scale.setScalar(this.shrink);
+      this.model.scale.setScalar(this.shrink * this.size);
     }
   }
 }
