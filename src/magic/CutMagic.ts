@@ -128,8 +128,8 @@ export class CutMagic {
 
     const text = this.active
       ? this.drawing
-        ? 'Slipp for å kutte'
-        : `Hold venstre museknapp og tegn en strek · ${this.altKey()}: avbryt`
+        ? 'Release to cut'
+        : `Hold the left mouse button and draw a line · ${this.altKey()}: cancel`
       : '';
     this.hint.classList.toggle('hidden', !show || !text);
     if (text && this.hint.textContent !== text) this.hint.textContent = text;

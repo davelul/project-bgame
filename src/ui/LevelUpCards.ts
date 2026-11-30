@@ -10,13 +10,13 @@ import { SPELL_ICONS } from './spellIcons';
 
 /** Kort forklaring på kortet som lærer deg en ny formel. */
 const SPELL_TEXT: Record<SpellId, string> = {
-  force: 'Et støt som dytter og skader alt det treffer',
-  fire: 'En ildkule som smeller kraftig og setter fyr på gresset',
-  shield: 'En boble rundt deg som holder monstrene ute',
-  teleport: 'Hopp dit du sikter, rett forbi monstrene',
-  cut: 'Tegn en strek, og alt den går over deles i to',
-  meteor: 'Kall ned en meteor fra himmelen der du sikter',
-  void: 'Et svart hull som suger inn alt rundt seg',
+  force: 'A blast that pushes and hurts everything it hits',
+  fire: 'A fireball that explodes hard and sets the grass on fire',
+  shield: 'A bubble around you that keeps monsters out',
+  teleport: 'Jump to where you aim, straight past the monsters',
+  cut: 'Draw a line, and everything it crosses is cut in two',
+  meteor: 'Call down a meteor from the sky where you aim',
+  void: 'A black hole that sucks in everything around it',
 };
 
 const STAT_ICONS: Record<StatId, string> = {
@@ -61,7 +61,7 @@ export class LevelUpCards {
     this.root.className = 'levelup hidden';
     this.root.innerHTML = `
       <div class="levelup-title"></div>
-      <div class="levelup-sub">Velg en</div>
+      <div class="levelup-sub">Choose one</div>
       <div class="levelup-row"></div>
       <div class="levelup-tools">
         <button type="button" class="levelup-tool reroll"></button>
@@ -92,8 +92,8 @@ export class LevelUpCards {
     this.picked = false;
     this.banishing = false;
     this.root.classList.remove('banishing');
-    this.rerollBtn.innerHTML = `Trekk nye <kbd>R</kbd> <span>${rerolls}</span>`;
-    this.banishBtn.innerHTML = `Forvis <kbd>F</kbd> <span>${banishes}</span>`;
+    this.rerollBtn.innerHTML = `Reroll <kbd>R</kbd> <span>${rerolls}</span>`;
+    this.banishBtn.innerHTML = `Banish <kbd>F</kbd> <span>${banishes}</span>`;
     this.rerollBtn.hidden = rerolls <= 0;
     this.banishBtn.hidden = banishes <= 0;
     this.tools.hidden = rerolls <= 0 && banishes <= 0;
@@ -159,26 +159,26 @@ export class LevelUpCards {
 
   private cardHtml(c: Card, i: number): string {
     let icon = HEAL_ICON;
-    let name = 'Livsdrikk';
-    let tag = 'Heldig kort!';
-    let text = `Får tilbake ${Math.round(HEAL_AMOUNT * 100)} % av livet, men ingen oppgradering`;
+    let name = 'Life Potion';
+    let tag = 'Lucky card!';
+    let text = `Restores ${Math.round(HEAL_AMOUNT * 100)}% of your life, but no upgrade`;
     let level = 0;
     if (c.type === 'learn') {
       icon = SPELL_ICONS[c.spell];
       name = spellName(c.spell);
-      tag = 'Ny formel!';
+      tag = 'New spell!';
       text = SPELL_TEXT[c.spell];
     } else if (c.type === 'upgrade') {
       icon = SPELL_ICONS[c.spell];
       name = spellName(c.spell);
       level = c.level;
-      tag = `Nivå ${c.level}`;
+      tag = `Level ${c.level}`;
       text = upgradeText(c.spell, c.kind);
     } else if (c.type === 'stat') {
       icon = STAT_ICONS[c.stat];
       name = STAT_INFO[c.stat].name;
       level = c.level;
-      tag = `Nivå ${c.level}`;
+      tag = `Level ${c.level}`;
       text = STAT_INFO[c.stat].text;
     }
     // Prikker som viser hvor langt formelen eller styrken har kommet (av 15)

@@ -76,42 +76,42 @@ export class Menus {
     const panel = el('div', 'menu-panel');
     panel.append(
       el('h1', 'menu-title', 'Project Wizard'),
-      el('p', 'menu-subtitle', 'Velg magikeren din og utforsk den magiske skogen'),
+      el('p', 'menu-subtitle', 'Choose your wizard and explore the magical forest'),
     );
 
-    panel.append(el('h2', 'menu-label', 'Magiker'));
+    panel.append(el('h2', 'menu-label', 'Wizard'));
     panel.append(
       this.choiceRow('gender', [
-        { value: 'boy', title: 'Trollmann', sub: 'Gutt med spiss hatt', icon: HAT_WIZARD },
-        { value: 'girl', title: 'Heks', sub: 'Jente med heksehatt', icon: HAT_WITCH },
+        { value: 'boy', title: 'Wizard', sub: 'Boy with a pointy hat', icon: HAT_WIZARD },
+        { value: 'girl', title: 'Witch', sub: 'Girl with a witch hat', icon: HAT_WITCH },
       ]),
     );
-    panel.append(el('h2', 'menu-label', 'Våpen'));
+    panel.append(el('h2', 'menu-label', 'Weapon'));
     panel.append(
       this.choiceRow('weapon', [
-        { value: 'staff', title: 'Stav', sub: 'Lang stav med krystall', icon: STAFF },
-        { value: 'wand', title: 'Tryllestav', sub: 'Kort og elegant', icon: WAND },
+        { value: 'staff', title: 'Staff', sub: 'Long staff with a crystal', icon: STAFF },
+        { value: 'wand', title: 'Wand', sub: 'Short and elegant', icon: WAND },
       ]),
     );
 
-    panel.append(el('h2', 'menu-label', 'Spill'));
+    panel.append(el('h2', 'menu-label', 'Game'));
     panel.append(
       this.choiceRow('mode', [
-        { value: 'survival', title: 'Overlevelse', sub: 'Hold ut mot bølger av monstre', icon: HOURGLASS },
-        { value: 'sandbox', title: 'Fri lek', sub: 'Utforsk og ødelegg i fred', icon: TREE },
+        { value: 'survival', title: 'Survival', sub: 'Hold out against waves of monsters', icon: HOURGLASS },
+        { value: 'sandbox', title: 'Free play', sub: 'Explore and wreck things in peace', icon: TREE },
       ]),
     );
 
-    const start = el('button', 'menu-button primary', 'Start eventyret');
+    const start = el('button', 'menu-button primary', 'Start the adventure');
     start.addEventListener('click', () => this.cb.onStart());
     panel.append(start);
-    const talents = el('button', 'menu-button subtle', 'Talenter');
+    const talents = el('button', 'menu-button subtle', 'Talents');
     this.talentBadge = el('span', 'menu-badge');
     this.talentBadge.hidden = true;
     talents.append(this.talentBadge);
     talents.addEventListener('click', () => this.cb.onTalents());
     panel.append(talents);
-    const mainSettings = el('button', 'menu-button subtle', 'Innstillinger');
+    const mainSettings = el('button', 'menu-button subtle', 'Settings');
     mainSettings.addEventListener('click', () => this.openSettings(this.main));
     panel.append(mainSettings);
     this.keysHint = el('p', 'menu-keys');
@@ -125,23 +125,23 @@ export class Menus {
     const pPanel = el('div', 'menu-panel small');
     pPanel.append(el('h1', 'menu-title', 'Pause'));
     const buttons: [string, () => void, string?][] = [
-      ['Fortsett', () => this.cb.onResume(), 'primary'],
-      ['Tilbake til start', () => this.cb.onRespawn()],
-      ['Bytt magiker', () => this.cb.onMainMenu()],
+      ['Resume', () => this.cb.onResume(), 'primary'],
+      ['Back to start', () => this.cb.onRespawn()],
+      ['Change wizard', () => this.cb.onMainMenu()],
     ];
     for (const [label, fn, cls] of buttons) {
       const b = el('button', `menu-button ${cls ?? ''}`, label);
       b.addEventListener('click', fn);
       pPanel.append(b);
     }
-    const settingsBtn = el('button', 'menu-button', 'Innstillinger');
+    const settingsBtn = el('button', 'menu-button', 'Settings');
     settingsBtn.addEventListener('click', () => this.openSettings(this.pause));
     pPanel.append(settingsBtn);
     this.pause.append(pPanel);
     document.body.append(this.pause);
 
     // Vises hvis nettleseren ikke ville låse musa med en gang
-    this.lockHint = el('div', 'lock-hint hidden', 'Klikk for å fortsette');
+    this.lockHint = el('div', 'lock-hint hidden', 'Click to continue');
     document.body.append(this.lockHint);
 
     this.settingsEl = this.buildSettings();
@@ -161,7 +161,7 @@ export class Menus {
         e.stopImmediatePropagation();
         if (e.code === 'Escape') this.finishCapture(null);
         else if (e.code === 'Backspace' || e.code === 'Delete') this.finishCapture('');
-        else if (RESERVED.has(e.code)) this.keyNotice.textContent = `${keyLabel(e.code)} kan ikke brukes. Velg en annen tast.`;
+        else if (RESERVED.has(e.code)) this.keyNotice.textContent = `${keyLabel(e.code)} can't be used. Pick another key.`;
         else this.finishCapture(e.code);
       },
       true,
@@ -193,13 +193,13 @@ export class Menus {
   private buildSettings(): HTMLDivElement {
     const root = el('div', 'menu menu-pause menu-settings hidden');
     const panel = el('div', 'menu-panel small settings-panel');
-    panel.append(el('h1', 'menu-title', 'Innstillinger'));
+    panel.append(el('h1', 'menu-title', 'Settings'));
 
     // Faner
     const tabs = el('div', 'seg tabs');
     const general = el('div', 'settings-page');
     const keys = el('div', 'settings-page');
-    for (const [id, label] of [['general', 'Generelt'], ['keys', 'Taster']] as const) {
+    for (const [id, label] of [['general', 'General'], ['keys', 'Keys']] as const) {
       const b = el('button', 'seg-option', label);
       b.addEventListener('click', () => this.setTab(id));
       this.tabRefreshers.push(() => b.classList.toggle('selected', this.tab === id));
@@ -212,65 +212,65 @@ export class Menus {
     panel.append(tabs, general, keys);
 
     // --- Generelt
-    general.append(el('h2', 'menu-label', 'Kontroller'));
+    general.append(el('h2', 'menu-label', 'Controls'));
     general.append(
-      this.slider('Musefølsomhet', 'sensitivity', LIMITS.sensitivity, (v) => `${v.toFixed(2)}×`),
-      this.toggle('Inverter mus opp/ned', 'invertY'),
+      this.slider('Mouse sensitivity', 'sensitivity', LIMITS.sensitivity, (v) => `${v.toFixed(2)}×`),
+      this.toggle('Invert mouse up/down', 'invertY'),
     );
-    general.append(el('h2', 'menu-label', 'Bilde'));
+    general.append(el('h2', 'menu-label', 'Display'));
     general.append(
-      this.slider('Synsfelt', 'fov', LIMITS.fov, (v) => `${Math.round(v)}°`),
-      this.segmented('Grafikk', 'quality', [
-        { value: 'low', label: 'Lav', sub: 'Laptop' },
-        { value: 'medium', label: 'Middels', sub: 'Balansert' },
-        { value: 'high', label: 'Høy', sub: 'Gaming-PC' },
+      this.slider('Field of view', 'fov', LIMITS.fov, (v) => `${Math.round(v)}°`),
+      this.segmented('Graphics', 'quality', [
+        { value: 'low', label: 'Low', sub: 'Laptop' },
+        { value: 'medium', label: 'Medium', sub: 'Balanced' },
+        { value: 'high', label: 'High', sub: 'Gaming PC' },
       ]),
-      this.toggle('Vis FPS', 'showFps'),
-      this.toggle('Skadetall', 'damageNumbers'),
+      this.toggle('Show FPS', 'showFps'),
+      this.toggle('Damage numbers', 'damageNumbers'),
     );
-    general.append(el('h2', 'menu-label', 'Verden'));
+    general.append(el('h2', 'menu-label', 'World'));
     general.append(
-      this.segmented('Vær', 'weather', [
-        { value: 'auto', label: 'Auto', sub: 'Skifter' },
-        { value: 'sun', label: 'Sol', sub: 'Klart' },
-        { value: 'rain', label: 'Regn', sub: 'Glatt' },
-        { value: 'fog', label: 'Tåke', sub: 'Tett' },
-        { value: 'wind', label: 'Vind', sub: 'Blåser' },
-        { value: 'storm', label: 'Storm', sub: 'Lyn' },
+      this.segmented('Weather', 'weather', [
+        { value: 'auto', label: 'Auto', sub: 'Changes' },
+        { value: 'sun', label: 'Sun', sub: 'Clear' },
+        { value: 'rain', label: 'Rain', sub: 'Slippery' },
+        { value: 'fog', label: 'Fog', sub: 'Thick' },
+        { value: 'wind', label: 'Wind', sub: 'Gusty' },
+        { value: 'storm', label: 'Storm', sub: 'Lightning' },
       ]),
-      this.toggle('Monstre i skogen', 'monsters'),
+      this.toggle('Monsters in the forest', 'monsters'),
     );
-    general.append(el('h2', 'menu-label', 'Lyd'));
-    general.append(this.toggle('Lyd', 'soundOn'));
-    const volume = this.slider('Lydstyrke', 'volume', LIMITS.volume, (v) => `${Math.round(v * 100)} %`);
+    general.append(el('h2', 'menu-label', 'Sound'));
+    general.append(this.toggle('Sound', 'soundOn'));
+    const volume = this.slider('Volume', 'volume', LIMITS.volume, (v) => `${Math.round(v * 100)} %`);
     general.append(volume);
     this.refreshers.push(() => volume.classList.toggle('disabled', !this.settings.soundOn));
-    general.append(el('p', 'settings-note', 'Flere lydeffekter kommer med trylleformlene.'));
+    general.append(el('p', 'settings-note', 'More sound effects come with the spells.'));
 
     // --- Taster
-    keys.append(el('p', 'settings-note', 'Klikk på en tast og trykk den nye tasten eller museknappen. Esc avbryter, Backspace tømmer.'));
-    const head = el('div', 'key-row key-head', '<span>Handling</span><span>Tast</span><span>Ekstra</span>');
+    keys.append(el('p', 'settings-note', 'Click a key, then press the new key or mouse button. Esc cancels, Backspace clears.'));
+    const head = el('div', 'key-row key-head', '<span>Action</span><span>Key</span><span>Extra</span>');
     keys.append(head);
     for (const { action, label } of ACTIONS) keys.append(this.keyRow(action, label));
     const fixed = el(
       'div',
       'key-fixed',
-      '<span>Se rundt</span><b>Mus</b><span>Zoom</span><b>Musehjul</b><span>Pause</span><b>Esc</b>',
+      '<span>Look around</span><b>Mouse</b><span>Zoom</span><b>Mouse wheel</b><span>Pause</span><b>Esc</b>',
     );
     keys.append(fixed);
     this.keyNotice = el('p', 'key-notice');
     keys.append(this.keyNotice);
 
     const buttons = el('div', 'settings-buttons');
-    const reset = el('button', 'menu-button', 'Tilbakestill');
+    const reset = el('button', 'menu-button', 'Reset');
     reset.addEventListener('click', () => {
       if (this.tab === 'general') this.update({ ...DEFAULT_SETTINGS });
       else {
-        this.keyNotice.textContent = 'Alle taster er satt tilbake til standard.';
+        this.keyNotice.textContent = 'All keys have been reset to default.';
         this.updateBindings(cloneBindings(DEFAULT_BINDINGS));
       }
     });
-    const back = el('button', 'menu-button primary', 'Tilbake');
+    const back = el('button', 'menu-button primary', 'Back');
     back.addEventListener('click', () => this.closeSettings());
     buttons.append(reset, back);
     panel.append(buttons);
@@ -294,7 +294,7 @@ export class Menus {
       b.addEventListener('click', () => {
         if (performance.now() < this.ignoreClicksUntil) return;
         this.capturing = { action, slot };
-        this.keyNotice.textContent = `Trykk en ny tast for «${label}» …`;
+        this.keyNotice.textContent = `Press a new key for “${label}” …`;
         this.refreshKeys();
       });
       this.keyRefreshers.push(() => {
@@ -320,7 +320,7 @@ export class Menus {
     }
     const { bindings, takenFrom } = rebind(this.bindings, c.action, c.slot, code);
     const from = ACTIONS.find((a) => a.action === takenFrom);
-    this.keyNotice.textContent = from ? `${keyLabel(code)} ble flyttet fra «${from.label}».` : '';
+    this.keyNotice.textContent = from ? `${keyLabel(code)} was moved from “${from.label}”.` : '';
     this.updateBindings(bindings);
   }
 
@@ -345,8 +345,8 @@ export class Menus {
     const move = (['forward', 'left', 'back', 'right'] as const).map(k);
     const moveText = move.every((m) => m.length === 1) ? move.join('') : move.join(' ');
     this.keysHint.innerHTML =
-      `<b>${moveText}</b> gå · <b>${k('sprint')}</b> løp · <b>${k('jump')}</b> hopp · ` +
-      `<b>${k('toggleView')}</b> bytt kamera · <b>${k('attack')}</b> kast · <b>${k('altCast')}</b> teleporter område · <b>${k('interact')}</b> åpne dører · <b>${k('spellMenu')}</b> (hold) velg trylleformel · <b>Hjul</b> zoom · <b>Esc</b> pause`;
+      `<b>${moveText}</b> walk · <b>${k('sprint')}</b> run · <b>${k('jump')}</b> jump · ` +
+      `<b>${k('toggleView')}</b> switch camera · <b>${k('attack')}</b> cast · <b>${k('altCast')}</b> teleport area · <b>${k('interact')}</b> open doors · <b>${k('spellMenu')}</b> (hold) pick spell · <b>Wheel</b> zoom · <b>Esc</b> pause`;
   }
 
   private update(next: Settings): void {

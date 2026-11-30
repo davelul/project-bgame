@@ -78,7 +78,7 @@ export class BossIntro {
     this.el.innerHTML = `
       <div class="bi-bar bi-top"></div><div class="bi-bar bi-bottom"></div>
       <div class="bi-card"><div class="bi-title"></div><div class="bi-sub"></div></div>
-      <div class="bi-skip">Klikk for å hoppe over</div>`;
+      <div class="bi-skip">Click to skip</div>`;
     this.title = this.el.querySelector('.bi-title')!;
     this.sub = this.el.querySelector('.bi-sub')!;
     this.skip = this.el.querySelector('.bi-skip')!;

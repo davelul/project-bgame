@@ -54,9 +54,9 @@ describe('keyLabel og unboundActions', () => {
   it('lager lesbare navn', () => {
     expect(keyLabel('KeyW')).toBe('W');
     expect(keyLabel('Digit3')).toBe('3');
-    expect(keyLabel('Space')).toBe('Mellomrom');
+    expect(keyLabel('Space')).toBe('Space');
     expect(keyLabel('Semicolon')).toBe('Ø');
-    expect(keyLabel('Mouse2')).toBe('Høyre mus');
+    expect(keyLabel('Mouse2')).toBe('Right mouse');
     expect(keyLabel('')).toBe('–');
   });
 

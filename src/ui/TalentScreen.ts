@@ -35,8 +35,8 @@ const CROWN_ICON = `<svg viewBox="0 0 64 64"><ellipse cx="32" cy="52" rx="24" ry
 const ITEM_ICONS: Record<string, string> = { slimeCrown: CROWN_ICON };
 /** Plassene som kommer når sjefene er designet. */
 const FUTURE_ITEMS = [
-  { name: '???', from: 'Edderkoppen' },
-  { name: '???', from: 'Trollet' },
+  { name: '???', from: 'The Spider' },
+  { name: '???', from: 'The Troll' },
 ];
 
 const SOUL_ICON = `<svg viewBox="0 0 48 48"><path d="M24 4 C34 14 38 22 38 30 A14 14 0 0 1 10 30 C10 22 14 14 24 4Z" fill="#b48cff"/><path d="M24 16 C30 22 32 27 32 31 A8 8 0 0 1 16 31 C16 27 18 22 24 16Z" fill="#efe4ff"/></svg>`;
@@ -112,24 +112,24 @@ export class TalentScreen {
       <div class="talents-panel">
         <div class="talents-head">
           <div class="talents-level">
-            <b>Nivå ${m.level}</b>
+            <b>Level ${m.level}</b>
             <div class="talents-exp"><div style="width:${((m.exp / need) * 100).toFixed(1)}%"></div></div>
             <span>${Math.floor(m.exp)} / ${need} exp</span>
           </div>
           <div class="talents-currency">
-            <span class="pts">${free} talentpoeng</span>
+            <span class="pts">${free} talent points</span>
             <span class="souls">${SOUL_ICON}${m.souls} boss souls</span>
           </div>
         </div>
         <div class="talents-tabs">
-          <button type="button" data-act="tab" data-tab="tree" class="${this.tab === 'tree' ? 'on' : ''}">Talenttre</button>
-          <button type="button" data-act="tab" data-tab="souls" class="${this.tab === 'souls' ? 'on' : ''}">Sjelealter</button>
-          <button type="button" data-act="tab" data-tab="gear" class="${this.tab === 'gear' ? 'on' : ''}">Utstyr</button>
+          <button type="button" data-act="tab" data-tab="tree" class="${this.tab === 'tree' ? 'on' : ''}">Talent Tree</button>
+          <button type="button" data-act="tab" data-tab="souls" class="${this.tab === 'souls' ? 'on' : ''}">Soul Altar</button>
+          <button type="button" data-act="tab" data-tab="gear" class="${this.tab === 'gear' ? 'on' : ''}">Gear</button>
         </div>
         ${this.tab === 'tree' ? this.treeHtml(m, free) : this.tab === 'souls' ? this.soulsHtml(m) : this.gearHtml(m)}
         <div class="talents-foot">
-          ${this.tab === 'tree' ? '<button type="button" class="menu-button" data-act="reset">Nullstill treet (gratis)</button>' : ''}
-          <button type="button" class="menu-button primary" data-act="close">Tilbake</button>
+          ${this.tab === 'tree' ? '<button type="button" class="menu-button" data-act="reset">Reset tree (free)</button>' : ''}
+          <button type="button" class="menu-button primary" data-act="close">Back</button>
         </div>
       </div>`;
   }
@@ -151,7 +151,7 @@ export class TalentScreen {
               <button type="button" class="talent ${state} ${can ? 'can' : ''} ${t.spell ? 'spell' : ''}" data-act="learn" data-id="${t.id}">
                 <div class="talent-icon">${icon}</div>
                 <div class="talent-body">
-                  <div class="talent-name">${t.name}${t.spell ? ' <em>formel</em>' : ''}</div>
+                  <div class="talent-name">${t.name}${t.spell ? ' <em>spell</em>' : ''}</div>
                   <div class="talent-text">${t.text}</div>
                   ${pips}
                 </div>
@@ -159,7 +159,7 @@ export class TalentScreen {
               </button>`;
           })
           .join('');
-        const lock = spent < cost ? `<div class="talent-lock">Krever ${cost} poeng i ${br.name}</div>` : '';
+        const lock = spent < cost ? `<div class="talent-lock">Needs ${cost} points in ${br.name}</div>` : '';
         return `<div class="talent-tier ${spent < cost ? 'closed' : ''}">${lock}${nodes}</div>`;
       }).join('');
       return `
@@ -182,10 +182,10 @@ export class TalentScreen {
         <div class="gear-slot ${have ? 'have' : 'missing'}">
           <div class="gear-icon">${ITEM_ICONS[it.id] ?? ''}</div>
           <b>${have ? it.name : '???'}</b>
-          <span>${have ? it.text : `Slå ${it.from} for å få den`}</span>
+          <span>${have ? it.text : `Beat ${it.from} to get it`}</span>
         </div>`;
     }).join('');
-    const future = FUTURE_ITEMS.map((f) => `<div class="gear-slot missing"><div class="gear-icon"></div><b>${f.name}</b><span>Fra ${f.from} (kommer)</span></div>`).join('');
+    const future = FUTURE_ITEMS.map((f) => `<div class="gear-slot missing"><div class="gear-icon"></div><b>${f.name}</b><span>From ${f.from} (coming)</span></div>`).join('');
     return `<div class="gear">${owned}${future}</div>`;
   }
 
@@ -199,17 +199,17 @@ export class TalentScreen {
         <div class="soul-row">
           <div class="soul-icon">${SOUL_ICON}</div>
           <div class="soul-body">
-            <b>${s.name}</b><span>${s.text} per nivå</span>
+            <b>${s.name}</b><span>${s.text} per level</span>
             <div class="talent-pips">${Array.from({ length: s.max }, (_, k) => `<i class="${k < rank ? 'on' : ''}"></i>`).join('')}</div>
           </div>
           <button type="button" class="menu-button soul-buy ${can ? '' : 'off'}" data-act="soul" data-id="${s.id}" ${maxed ? 'disabled' : ''}>
-            ${maxed ? 'Fullt' : `${cost} ${cost === 1 ? 'sjel' : 'sjeler'}`}
+            ${maxed ? 'Maxed' : `${cost} ${cost === 1 ? 'soul' : 'souls'}`}
           </button>
         </div>`;
     }).join('');
     const hint = m.bossesBeaten.length
       ? ''
-      : '<p class="soul-hint">Slå en sjef for første gang for å få boss souls.</p>';
+      : '<p class="soul-hint">Beat a boss for the first time to get boss souls.</p>';
     return `<div class="soul-altar">${hint}${rows}</div>`;
   }
 }

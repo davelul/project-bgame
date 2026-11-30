@@ -83,7 +83,7 @@ export class SpellWheel {
     });
     const s = SPELLS[hovered ?? selected];
     this.centreName.textContent = s.name;
-    this.centreSub.textContent = hovered === null ? 'Dra musa mot en formel' : !s.ready ? 'Kommer senere' : this.known[hovered ?? selected] ? 'Slipp for å velge' : 'Lær den på et valgkort';
+    this.centreSub.textContent = hovered === null ? 'Drag the mouse toward a spell' : !s.ready ? 'Coming later' : this.known[hovered ?? selected] ? 'Release to choose' : 'Learn it from a level-up card';
   }
 
   /** Merket nede på skjermen: valgt formel og nedkjøling. */

@@ -223,7 +223,7 @@ export class Buildings {
         this.nearest = d;
       }
     }
-    const text = this.nearest ? `${this.useKey()}: ${this.nearest.open ? 'lukk døra' : 'åpne døra'}` : '';
+    const text = this.nearest ? `${this.useKey()}: ${this.nearest.open ? 'close the door' : 'open the door'}` : '';
     this.hint.classList.toggle('hidden', !showHint || !text);
     if (text && this.hint.textContent !== text) this.hint.textContent = text;
   }
