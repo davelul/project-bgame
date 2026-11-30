@@ -49,7 +49,7 @@ export interface PaintOptions {
    * minne for en hel skog. Krever `billboard`, og gir færre og større dotter
    * på avstand, egne farger per tre og løv som brenner opp.
    */
-  cards?: { atlas: number; palettes: PaintPalette[]; treeState: THREE.Texture };
+  cards?: { atlas: number; palettes: PaintPalette[]; treeState: THREE.Texture; /** Løv som har mistet greina si og daler mot bakken (se TreeLeaves). */ falling?: boolean };
   /**
    * Fargene hentes fra fargen i hjørnene (eller per kopi) i stedet for fra
    * paletten: skygge, mellomtone, lys og høylys lages ut fra den. Brukes av
@@ -97,6 +97,10 @@ const VERT_PARS = /* glsl */ `
       uniform vec4 uLeafLod;
       varying float vPaintPal;
       varying float vPaintBurn;
+      #ifdef PAINT_FALL
+        attribute vec2 aFall; // bakken under dotten, og hvor lenge den venter før den slipper
+        uniform float uFall;
+      #endif
     #else
       attribute vec4 aCard;
       attribute vec3 aLeaf;
@@ -108,6 +112,7 @@ const VERT_PARS = /* glsl */ `
     attribute vec3 aBlade;
     varying float vBladeY;
     varying vec2 vPatch;
+    varying float vPaintGust;
   #endif
   varying float vPaintDepth;
   varying float vPaintRand;
@@ -146,6 +151,22 @@ const VERT_BEGIN = /* glsl */ `
         vPaintBurn = burn;
         pCard.z *= 1.0 - smoothstep(0.25, 0.9, burn + (aLeafI.y - 0.5) * 0.3);
       }
+      #ifdef PAINT_FALL
+      {
+        // Dotten slipper taket, daler og flagrer ned, og blir liggende litt før den visner bort
+        float ground = aFall.x + 0.08;
+        float h = max(aPos.y - ground, 0.0);
+        float landAt = (-1.4 + sqrt(1.96 + 6.4 * h)) / 3.2;
+        float ft = min(max(uFall - aFall.y, 0.0), landAt);
+        transformed.y = aPos.y - (ft * 1.4 + ft * ft * 1.6);
+        float drift = min(ft, 1.4);
+        transformed.x += sin(ft * 2.4 + aLeafI.y * 40.0) * 0.55 * drift + uWind.x * uWind.z * ft * 0.7;
+        transformed.z += cos(ft * 2.1 + aLeafI.y * 23.0) * 0.55 * drift + uWind.y * uWind.z * ft * 0.7;
+        pCard.w += ft * (aLeafI.y - 0.5) * 7.0;
+        pCard.z *= mix(1.0, 0.7, min(ft, 1.0)) * (1.0 - smoothstep(5.0, 7.0, uFall));
+        pLeaf.z *= 1.0 - min(ft * 2.0, 1.0);
+      }
+      #endif
     #else
       pCard = aCard;
       pLeaf = aLeaf;
@@ -172,6 +193,7 @@ const VERT_BEGIN = /* glsl */ `
       vPaintRand = aBlade.y;
       vPatch = paintWp.xz;
       float g = paintGust(paintWp.xz, aBlade.y) * 0.5 + 0.35;
+      vPaintGust = g;
       float bend = aBlade.x * aBlade.x * aBlade.z * uWind.z;
       paintOffset.xz = uWind.xy * g * bend * 1.4;
       paintOffset.y = -abs(g) * bend * 0.35;
@@ -227,7 +249,10 @@ const FRAG_PARS = /* glsl */ `
   #ifdef PAINT_GRASS
     varying float vBladeY;
     varying vec2 vPatch;
+    varying float vPaintGust;
   #endif
+  uniform float uTime;
+  uniform vec3 uWind;
 
   float paintHash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -291,7 +316,11 @@ const FRAG_OUT = /* glsl */ `
   tone *= mix(0.45, 1.0, vPaintDepth);
 
   // Ujevne penselstrøk: litt tilfeldig lyshet per dott og fra teksturen
-  tone += (vPaintRand - 0.5) * 0.16;
+  #ifdef PAINT_GRASS
+    tone += (vPaintRand - 0.5) * 0.34;
+  #else
+    tone += (vPaintRand - 0.5) * 0.16;
+  #endif
   #ifdef PAINT_STROKES3D
     // Lange strøk oppover stammen, regnet ut fra hvor flaten er
     float strokeN = paintNoise(vec2((vPaintWorld.x + vPaintWorld.z) * 7.0, vPaintWorld.y * 1.1)) * 0.6
@@ -307,7 +336,17 @@ const FRAG_OUT = /* glsl */ `
   #if defined(PAINT_GRASS) && !defined(PAINT_FLAT_BLADE)
     // Mørkt nede ved rota, lyst i tuppen, og store flekker i enga
     float patchN = paintNoise(vPatch * 0.09) * 0.6 + paintNoise(vPatch * 0.31) * 0.4;
-    tone = tone * mix(0.55, 1.0, vBladeY) + (patchN - 0.5) * 0.34;
+    tone = tone * mix(0.34, 1.0, vBladeY * vBladeY) + (patchN - 0.5) * 0.4;
+    // Lyse bølger som ruller over enga når vinden tar tak i tuppene
+    tone += max(vPaintGust - 0.3, 0.0) * 0.3 * vBladeY * uWind.z;
+  #endif
+  #if defined(PAINT_GRASS) || defined(PAINT_PATCHES)
+  {
+    // Skyggene av skyene driver sakte over bakken og gresset
+    vec2 cp = vPaintWorld.xz * 0.021 - uWind.xy * uTime * 0.035;
+    float cloud = paintNoise(cp) * 0.65 + paintNoise(cp * 2.3 + 7.0) * 0.35;
+    tone *= mix(0.74, 1.0, smoothstep(0.34, 0.62, cloud));
+  }
   #endif
 
   // Sola skinner gjennom når vi ser mot lyset
@@ -391,6 +430,7 @@ function defines(o: PaintOptions): Record<string, string> {
     d.PAINT_CARDS = '';
     d.PAINT_ATLAS = `${o.cards.atlas}.0`;
     d.PAINT_PALETTES = String(o.cards.palettes.length);
+    if (o.cards.falling) d.PAINT_FALL = '';
   }
   if (o.strokes3d) d.PAINT_STROKES3D = '';
   if (o.fromColor) d.PAINT_FROM_COLOR = '';
@@ -424,6 +464,8 @@ export function paintedMaterial(o: PaintOptions, params: THREE.MeshLambertMateri
     /** 0 = frisk, 1 = svidd svart (trær som har brent). */
     uPaintChar: { value: 0 },
     uPaintRef: { value: new THREE.Color(o.cutRef ?? '#000000') },
+    /** Sekunder siden løvet slapp taket (bare løv som daler). */
+    uFall: { value: 0 },
     ...cardUniforms(o),
   };
   mat.userData.paint = u;

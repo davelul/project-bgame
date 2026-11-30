@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { pixelRatioFor, type QualityPreset } from '../core/settings';
 import { PostFx } from './PostFx';
 
+/** Hvor langt unna sola står når skyggene tegnes (m). Må være over de høyeste trekronene. */
+const SUN_DISTANCE = 120;
+
 /** Oppretter renderer, scene, kamera og lys. */
 export class Renderer {
   readonly renderer: THREE.WebGLRenderer;
@@ -35,11 +38,11 @@ export class Renderer {
     this.scene.add(this.hemi);
 
     this.sun = new THREE.DirectionalLight('#fff0d0', 2.6);
-    this.sun.position.copy(this.sunDirection).multiplyScalar(60);
+    this.sun.position.copy(this.sunDirection).multiplyScalar(SUN_DISTANCE);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const s = 48;
-    Object.assign(this.sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 160 });
+    Object.assign(this.sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: SUN_DISTANCE + 110 });
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.04;
     this.scene.add(this.sun, this.sun.target);
@@ -69,7 +72,7 @@ export class Renderer {
     const u = p.dot(up);
     p.addScaledVector(right, Math.round(r / texel) * texel - r).addScaledVector(up, Math.round(u / texel) * texel - u);
     this.sun.target.position.copy(p);
-    this.sun.position.copy(p).addScaledVector(this.sunDirection, 60);
+    this.sun.position.copy(p).addScaledVector(this.sunDirection, SUN_DISTANCE);
   }
   private static readonly UP = new THREE.Vector3(0, 1, 0);
   private readonly tmpA = new THREE.Vector3();

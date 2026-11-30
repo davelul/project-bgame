@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { createRng } from '../../core/random';
 import { paintedDepthMaterial, paintedMaterial, type PaintOptions, type PaintPalette } from './paint';
 import type { LeafCard, LeafCluster } from './PaintedTree';
 import { createLeafAtlas, LEAF_ATLAS, LEAF_CELL } from './textures';
@@ -22,6 +21,16 @@ export interface LeafTree {
   /** Hvilken fargepalett treet bruker. */
   palette: number;
 }
+
+interface Entry {
+  tree: number;
+  card: LeafCard;
+  /** Nummeret til dotten på treet. */
+  k: number;
+}
+
+/** Så lenge finnes løv som har falt av (s): det daler, ligger litt og visner. */
+const FALL_TIME = 7.2;
 
 interface Sector {
   trees: number[];
@@ -47,13 +56,16 @@ export class TreeLeaves {
   private readonly v = new THREE.Vector3();
   private readonly n = new THREE.Vector3();
   private readonly rot = new THREE.Matrix3();
+  private readonly opts: PaintOptions;
+  private readonly falling: { mesh: THREE.Mesh; material: THREE.Material; t: number }[] = [];
 
   /**
    * @param palettes  fargene trærne kan ha (se `LeafTree.palette`)
    * @param count  antall trær i skogen
    * @param size  størrelsen på hver rute (m)
+   * @param groundAt  høyden på bakken, så løv som faller av vet hvor det lander
    */
-  constructor(palettes: PaintPalette[], count: number, private readonly size = 32) {
+  constructor(palettes: PaintPalette[], count: number, private readonly size = 32, private readonly groundAt?: (x: number, z: number) => number) {
     // Ett punkt per tre: hvor mye av løvet som er brent bort (0–1)
     this.state = new THREE.DataTexture(new Float32Array(Math.max(1, count) * 4), Math.max(1, count), 1, THREE.RGBAFormat, THREE.FloatType);
     this.state.needsUpdate = true;
@@ -69,6 +81,7 @@ export class TreeLeaves {
       mapSize: LEAF_ATLAS * LEAF_CELL,
       cards: { atlas: LEAF_ATLAS, palettes, treeState: this.state },
     };
+    this.opts = opts;
     this.material = paintedMaterial(opts, { map: atlas, alphaTest: 0.5, alphaToCoverage: true });
     // Dottene vender mot lyset i skyggekartet, så de må tegnes fra forsiden der også
     this.material.shadowSide = THREE.FrontSide;
@@ -129,16 +142,19 @@ export class TreeLeaves {
     const alive = this.alive[i];
     const lost: THREE.Vector3[] = [];
     if (!tree || !alive) return lost;
+    const gone = new Set<number>();
     tree.clusters.forEach((c, k) => {
       if (!alive[k]) return;
       this.v.set(c.x, c.y, c.z).applyMatrix4(tree.matrix);
       if (supported(this.v, c.r * tree.scale)) return;
       alive[k] = false;
+      gone.add(k);
       lost.push(this.v.clone());
     });
     if (lost.length) {
       const s = this.sectors[this.sectorOf[i]!];
       if (s) s.dirty = true;
+      this.drop(i, gone);
     }
     return lost;
   }
@@ -152,11 +168,13 @@ export class TreeLeaves {
 
   private rebuild(s: Sector): void {
     s.dirty = false;
-    let count = 0;
+    const entries: Entry[] = [];
     for (const i of s.trees) {
       const t = this.trees[i]!;
       const alive = this.alive[i]!;
-      for (const c of t.cards) if (alive[c.cluster]) count++;
+      t.cards.forEach((card, k) => {
+        if (alive[card.cluster]) entries.push({ tree: i, card, k });
+      });
     }
     const visible = s.mesh?.visible ?? true;
     if (s.mesh) {
@@ -164,61 +182,11 @@ export class TreeLeaves {
       s.mesh.geometry.dispose();
       s.mesh = null;
     }
-    if (!count) return;
-
-    // Per dott: plass (3), størrelse, vridning, rute, tre, og to pakker med småtall
-    const f = new Float32Array(count * 7);
-    const nrm = new Int8Array(count * 4);
-    const leaf = new Uint8Array(count * 4);
-    const box = new THREE.Box3();
-    let o = 0;
-    for (const i of s.trees) {
-      const t = this.trees[i]!;
-      const alive = this.alive[i]!;
-      // Samme rekkefølge hver gang, så løvet ikke bytter utseende når ruta bygges på nytt
-      const rng = createRng(1000 + i * 7919);
-      this.rot.setFromMatrix4(t.matrix);
-      for (const c of t.cards) {
-        const rank = rng();
-        if (!alive[c.cluster]) continue;
-        this.v.set(c.x, c.y, c.z).applyMatrix4(t.matrix);
-        box.expandByPoint(this.v);
-        f[o * 7] = this.v.x;
-        f[o * 7 + 1] = this.v.y;
-        f[o * 7 + 2] = this.v.z;
-        f[o * 7 + 3] = c.size * t.scale;
-        f[o * 7 + 4] = c.rot;
-        f[o * 7 + 5] = c.cell;
-        f[o * 7 + 6] = i;
-        this.n.set(c.nx, c.ny, c.nz).applyMatrix3(this.rot).normalize();
-        nrm[o * 4] = Math.round(this.n.x * 127);
-        nrm[o * 4 + 1] = Math.round(this.n.y * 127);
-        nrm[o * 4 + 2] = Math.round(this.n.z * 127);
-        nrm[o * 4 + 3] = t.palette;
-        leaf[o * 4] = Math.round(c.depth * 255);
-        leaf[o * 4 + 1] = Math.round(c.rand * 255);
-        leaf[o * 4 + 2] = Math.round(Math.min(1, c.sway / 1.3) * 255);
-        leaf[o * 4 + 3] = Math.round(rank * 255);
-        o++;
-      }
-    }
-    const geo = new THREE.InstancedBufferGeometry();
-    geo.index = this.quad.index;
-    geo.setAttribute('position', this.quad.getAttribute('position'));
-    geo.setAttribute('normal', this.quad.getAttribute('normal'));
-    geo.setAttribute('uv', this.quad.getAttribute('uv'));
-    const inter = new THREE.InstancedInterleavedBuffer(f, 7);
-    geo.setAttribute('aPos', new THREE.InterleavedBufferAttribute(inter, 3, 0));
-    geo.setAttribute('aCardI', new THREE.InterleavedBufferAttribute(inter, 4, 3));
-    geo.setAttribute('aNrm', new THREE.InstancedBufferAttribute(nrm, 4, true));
-    geo.setAttribute('aLeafI', new THREE.InstancedBufferAttribute(leaf, 4, true));
-    geo.instanceCount = count;
-    box.expandByScalar(2.5);
-    geo.boundingBox = box.clone();
-    geo.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
-    s.cx = geo.boundingSphere.center.x;
-    s.cz = geo.boundingSphere.center.z;
-    s.radius = geo.boundingSphere.radius;
+    if (!entries.length) return;
+    const geo = this.build(entries, false);
+    s.cx = geo.boundingSphere!.center.x;
+    s.cz = geo.boundingSphere!.center.z;
+    s.radius = geo.boundingSphere!.radius;
 
     const mesh = new THREE.Mesh(geo, this.material);
     mesh.customDepthMaterial = this.depthMaterial;
@@ -230,5 +198,98 @@ export class TreeLeaves {
     mesh.raycast = () => undefined;
     this.group.add(mesh);
     s.mesh = mesh;
+  }
+
+  /** Pakker dottene til én form som tegnes med ett kall. `falling` legger til det som trengs for å dale. */
+  private build(entries: Entry[], falling: boolean): THREE.InstancedBufferGeometry {
+    const count = entries.length;
+    // Per dott: plass (3), størrelse, vridning, rute, tre, og to pakker med småtall
+    const f = new Float32Array(count * 7);
+    const nrm = new Int8Array(count * 4);
+    const leaf = new Uint8Array(count * 4);
+    const fall = falling ? new Float32Array(count * 2) : null;
+    const box = new THREE.Box3();
+    let last = -1;
+    entries.forEach(({ tree, card: c, k }, o) => {
+      const t = this.trees[tree]!;
+      if (tree !== last) {
+        this.rot.setFromMatrix4(t.matrix);
+        last = tree;
+      }
+      this.v.set(c.x, c.y, c.z).applyMatrix4(t.matrix);
+      box.expandByPoint(this.v);
+      f[o * 7] = this.v.x;
+      f[o * 7 + 1] = this.v.y;
+      f[o * 7 + 2] = this.v.z;
+      f[o * 7 + 3] = c.size * t.scale;
+      f[o * 7 + 4] = c.rot;
+      f[o * 7 + 5] = c.cell;
+      f[o * 7 + 6] = tree;
+      this.n.set(c.nx, c.ny, c.nz).applyMatrix3(this.rot).normalize();
+      nrm[o * 4] = Math.round(this.n.x * 127);
+      nrm[o * 4 + 1] = Math.round(this.n.y * 127);
+      nrm[o * 4 + 2] = Math.round(this.n.z * 127);
+      nrm[o * 4 + 3] = t.palette;
+      // Rangen bestemmer hvilke dotter som tegnes langt unna. Den er fast per dott,
+      // så løvet ikke bytter utseende når ruta bygges på nytt.
+      const rank = Math.abs(Math.sin(tree * 12.9898 + k * 78.233) * 43758.5453) % 1;
+      leaf[o * 4] = Math.round(c.depth * 255);
+      leaf[o * 4 + 1] = Math.round(c.rand * 255);
+      leaf[o * 4 + 2] = Math.round(Math.min(1, c.sway / 1.3) * 255);
+      leaf[o * 4 + 3] = Math.round(rank * 255);
+      if (fall) {
+        fall[o * 2] = this.groundAt ? this.groundAt(this.v.x, this.v.z) : this.v.y;
+        // De ytterste og laveste slipper først, så krona rakner i stedet for å falle som en klump
+        fall[o * 2 + 1] = c.rand * 0.9 + (1 - c.depth) * 0.5;
+      }
+    });
+    const geo = new THREE.InstancedBufferGeometry();
+    geo.index = this.quad.index;
+    geo.setAttribute('position', this.quad.getAttribute('position'));
+    geo.setAttribute('normal', this.quad.getAttribute('normal'));
+    geo.setAttribute('uv', this.quad.getAttribute('uv'));
+    const inter = new THREE.InstancedInterleavedBuffer(f, 7);
+    geo.setAttribute('aPos', new THREE.InterleavedBufferAttribute(inter, 3, 0));
+    geo.setAttribute('aCardI', new THREE.InterleavedBufferAttribute(inter, 4, 3));
+    geo.setAttribute('aNrm', new THREE.InstancedBufferAttribute(nrm, 4, true));
+    geo.setAttribute('aLeafI', new THREE.InstancedBufferAttribute(leaf, 4, true));
+    if (fall) geo.setAttribute('aFall', new THREE.InstancedBufferAttribute(fall, 2));
+    geo.instanceCount = count;
+    box.expandByScalar(2.5);
+    geo.boundingBox = box.clone();
+    geo.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    return geo;
+  }
+
+  /** Løvet fra klasene som nettopp mistet greina si, daler ned for seg selv. */
+  private drop(tree: number, lost: Set<number>): void {
+    const t = this.trees[tree]!;
+    const entries: Entry[] = [];
+    t.cards.forEach((card, k) => {
+      if (lost.has(card.cluster)) entries.push({ tree, card, k });
+    });
+    if (!entries.length) return;
+    const material = paintedMaterial({ ...this.opts, cards: { ...this.opts.cards!, falling: true } }, { map: this.material.map, alphaTest: 0.5, alphaToCoverage: true });
+    const mesh = new THREE.Mesh(this.build(entries, true), material);
+    mesh.frustumCulled = false;
+    mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    mesh.raycast = () => undefined;
+    this.group.add(mesh);
+    this.falling.push({ mesh, material, t: 0 });
+  }
+
+  /** Flytter løvet som daler, og rydder bort det som har visnet. */
+  tick(dt: number): void {
+    for (let i = this.falling.length - 1; i >= 0; i--) {
+      const fl = this.falling[i]!;
+      fl.t += dt;
+      (fl.material.userData.paint as { uFall: { value: number } }).uFall.value = fl.t;
+      if (fl.t < FALL_TIME) continue;
+      this.group.remove(fl.mesh);
+      fl.mesh.geometry.dispose();
+      fl.material.dispose();
+      this.falling.splice(i, 1);
+    }
   }
 }

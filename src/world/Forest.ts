@@ -55,10 +55,15 @@ export class Forest {
     this.motes.setDensity(q.moteDensity);
   }
 
+  private lastTime = 0;
+
   update(time: number): void {
     // Har et tre tatt fyr, eller er noe kuttet? Da tegnes det for seg selv.
     this.trees.batch.sync();
     this.trees.leaves.sync();
+    // Løv som daler fra kuttede trær
+    this.trees.leaves.tick(Math.min(0.1, Math.max(0, time - this.lastTime)));
+    this.lastTime = time;
     this.rocks.batch.sync();
     this.pond.update(time);
     this.brook.update(time);

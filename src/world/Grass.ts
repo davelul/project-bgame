@@ -49,12 +49,17 @@ const GRASS_PALETTE: PaintPalette = { shadow: '#2a5a3a', mid: '#4f9a45', light: 
 /** Antall gresstuster (fire strå i hver) og blomster på høyeste grafikkvalg. */
 const TUFTS = 90000;
 const FLOWERS = 2600;
+/** Herfra og utover tar gresset i rutene over for gresset i lysningen (m fra midten). */
+const FIELD_START = 41;
 
 export class Grass {
   readonly group = new THREE.Group();
   private readonly meshes: { mesh: THREE.InstancedMesh; full: number }[] = [];
   /** Gress og blomster som kan brenne (se fire/Wildfire.ts). */
   readonly burnables: THREE.InstancedMesh[] = [];
+  /** Gresset utenfor lysningen, rute for rute. */
+  private readonly field: { mesh: THREE.InstancedMesh; full: number; cx: number; cz: number; radius: number }[] = [];
+  private density = 1;
 
   constructor(terrain: Terrain, density = 1) {
     const rng = createRng(WORLD.seed + 3);
@@ -119,6 +124,60 @@ export class Grass {
     grass.receiveShadow = true;
     grass.frustumCulled = false;
     this.group.add(grass);
+
+    // Resten av kartet: gress helt ut til åsene, delt i ruter som tegnes hver for seg.
+    // Tettest inn mot lysningen (så du ikke ser en kant), glisnere inne i skogen.
+    const R = WORLD.playRadius + 12;
+    const CELL = 0.28;
+    const SECTOR = 32;
+    const lists = new Map<string, number[]>();
+    for (let gz = -R; gz < R; gz += CELL) {
+      for (let gx = -R; gx < R; gx += CELL) {
+        const r = Math.hypot(gx, gz);
+        if (r < FIELD_START || r > R) continue;
+        const t = Math.min(1, Math.max(0, (r - FIELD_START) / 33));
+        const keep = (1 - t * t * (3 - 2 * t) * 0.6) * (r > WORLD.rimStart ? 0.6 : 1);
+        if (rng() > keep) continue;
+        const x = gx + rng() * CELL;
+        const z = gz + rng() * CELL;
+        if (isInPond(x, z, 0.3) || isInBuilding(x, z, 0.05) || inWater(x, z)) continue;
+        const key = `${Math.floor(x / SECTOR)},${Math.floor(z / SECTOR)}`;
+        let list = lists.get(key);
+        if (!list) lists.set(key, (list = []));
+        list.push(x, z);
+      }
+    }
+    for (const list of lists.values()) {
+      const n = list.length / 2;
+      // Stokket rekkefølge, så vi kan tegne en andel av tustene langt unna uten at det blir hull
+      for (let k = n - 1; k > 0; k--) {
+        const j = Math.floor(rng() * (k + 1));
+        for (const o of [0, 1]) {
+          const tmp = list[k * 2 + o]!;
+          list[k * 2 + o] = list[j * 2 + o]!;
+          list[j * 2 + o] = tmp;
+        }
+      }
+      const mesh = new THREE.InstancedMesh(tuft, grassMat, n);
+      for (let k = 0; k < n; k++) {
+        const x = list[k * 2]!;
+        const z = list[k * 2 + 1]!;
+        p.set(x, terrain.heightAt(x, z) - 0.02, z);
+        e.set(range(rng, -0.12, 0.12), rng() * Math.PI * 2, range(rng, -0.12, 0.12));
+        q.setFromEuler(e);
+        const high = valueNoise2D(x * 0.25, z * 0.25, 9);
+        const h = range(rng, 0.2, 0.34) * (0.75 + high * 0.9);
+        const w = range(rng, 0.95, 1.5);
+        s.set(w, h, w);
+        mesh.setMatrixAt(k, m.compose(p, q, s));
+        mesh.setColorAt(k, terrain.vertexColor(x, z, c).offsetHSL(range(rng, -0.012, 0.012), 0, range(rng, -0.05, 0.02)));
+      }
+      mesh.receiveShadow = true;
+      mesh.computeBoundingSphere();
+      const bs = mesh.boundingSphere!;
+      this.field.push({ mesh, full: n, cx: bs.center.x, cz: bs.center.z, radius: bs.radius });
+      this.group.add(mesh);
+    }
 
     // Blomster: fem kronblader rundt en liten midte, på en tynn stilk
     const petals: number[] = [];
@@ -186,8 +245,53 @@ export class Grass {
     this.burnables.push(grass, heads, stems);
   }
 
+  /** Antall gresstuster i hele kartet (på høyeste grafikkvalg). */
+  get tuftCount(): number {
+    let n = this.meshes[0]?.full ?? 0;
+    for (const f of this.field) n += f.full;
+    return n;
+  }
+
+  /**
+   * Skjuler gressruter som tåka har gjemt, og tegner færre tuster i rutene
+   * langt unna (der ser du ikke forskjell).
+   */
+  cull(x: number, z: number, far: number): void {
+    for (const f of this.field) {
+      const d = Math.hypot(f.cx - x, f.cz - z) - f.radius;
+      f.mesh.visible = d < far;
+      const k = Math.min(1, Math.max(0, (d - 35) / 70));
+      f.mesh.count = Math.floor(f.full * this.density * (1 - k * 0.65));
+    }
+  }
+
+  /**
+   * Bakken har fått ny form (krater): gresset utenfor lysningen følger
+   * bakken innenfor `reach`, og i skåla (`clear`) er det blåst bort.
+   * Gresset i lysningen tar brannen seg av (se fire/Wildfire.ts).
+   */
+  reshape(x: number, z: number, clear: number, reach: number, heightAt: (x: number, z: number) => number): void {
+    const m = new THREE.Matrix4();
+    for (const f of this.field) {
+      if (Math.hypot(f.cx - x, f.cz - z) > reach + f.radius) continue;
+      const arr = f.mesh.instanceMatrix.array;
+      let dirty = false;
+      for (let i = 0; i < f.full; i++) {
+        const px = arr[i * 16 + 12]!;
+        const pz = arr[i * 16 + 14]!;
+        const d = Math.hypot(px - x, pz - z);
+        if (d > reach) continue;
+        if (d < clear) f.mesh.setMatrixAt(i, m.makeScale(0, 0, 0).setPosition(px, heightAt(px, pz), pz));
+        else arr[i * 16 + 13] = heightAt(px, pz) - 0.02;
+        dirty = true;
+      }
+      if (dirty) f.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
   /** Viser bare en andel (0–1) av gresset og blomstene, for bedre ytelse. */
   setDensity(fraction: number): void {
+    this.density = Math.min(1, Math.max(0, fraction));
     for (const { mesh, full } of this.meshes) mesh.count = Math.floor(full * Math.min(1, Math.max(0, fraction)));
   }
 }

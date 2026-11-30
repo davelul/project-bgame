@@ -86,6 +86,20 @@ export class Terrain {
     return h00 + (h11 - h01) * fx + (h01 - h00) * fz;
   }
 
+  /**
+   * Fargen bakken har i nærmeste hjørne av rutenettet, lest rett fra formen.
+   * Rask, og tar med det brann og kratere har endret.
+   */
+  vertexColor(x: number, z: number, out: THREE.Color): THREE.Color {
+    const ix = Math.min(this.segments, Math.max(0, Math.round((x + this.size / 2) / this.step)));
+    const iz = Math.min(this.segments, Math.max(0, Math.round((z + this.size / 2) / this.step)));
+    const cx = Math.min(this.segments - 1, ix);
+    const cz = Math.min(this.segments - 1, iz);
+    // Hjørnene i en rute ligger i rekkefølgen (0,0) (1,1) (1,0) (0,0) (0,1) (1,1)
+    const k = ix === cx ? (iz === cz ? 0 : 4) : iz === cz ? 2 : 1;
+    return out.fromBufferAttribute(this.mesh.geometry.getAttribute('color') as THREE.BufferAttribute, (cz * this.segments + cx) * 6 + k);
+  }
+
   /** Fargen på bakken i et punkt (gresset bruker den samme, så det glir over i bakken). */
   colorAt(x: number, z: number, y: number, out: THREE.Color): THREE.Color {
     const { pond, clearing } = WORLD;
