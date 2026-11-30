@@ -61,10 +61,18 @@ export interface PaintOptions {
   flatBlade?: boolean;
   /** Store, myke lyse og mørke flekker over bakken (0 = av). Gresset har dette alltid. */
   patches?: number;
+  /** Bare i skyggematerialet til løvdotter: andel av dottene som kaster skygge (de blir tilsvarende større). */
+  shadowKeep?: number;
   /** Penselstrøk regnet ut fra hvor flaten er i verden, i stedet for fra teksturen (stammer i spillet). */
   strokes3d?: boolean;
   /** Der fargen i hjørnene er lysere enn denne (kuttflater), vises hjørnefargen i stedet for barken. */
   cutRef?: string;
+  /**
+   * Mønsteret (strøk og mose) følger flaten i stedet for verden: hjørnene har
+   * `aRest` (der de var da mønsteret ble «malt») og `aRestN`. Til løse biter
+   * av et kuttet tre, så barken ikke flyter over biten mens den triller.
+   */
+  rest?: boolean;
 }
 
 /** Felles klokke og vind for alt som er malt, så alt svaier i takt. */
@@ -79,7 +87,7 @@ export const paintUniforms = {
   /** Hvor kameraet er (også når skyggene tegnes), så løvet kan tynnes ut på avstand. */
   uPaintEye: { value: new THREE.Vector3() },
   /** Løv: andel dotter (grafikkvalg), andel langt unna, og avstandene der uttynningen starter og er ferdig (m). */
-  uLeafLod: { value: new THREE.Vector4(1, 0.4, 30, 110) },
+  uLeafLod: { value: new THREE.Vector4(1, 0.32, 28, 95) },
 };
 
 const VERT_PARS = /* glsl */ `
@@ -113,10 +121,16 @@ const VERT_PARS = /* glsl */ `
     varying float vBladeY;
     varying vec2 vPatch;
     varying float vPaintGust;
+    uniform vec3 uPaintEye;
   #endif
   varying float vPaintDepth;
   varying float vPaintRand;
   varying vec3 vPaintWorld;
+  #ifdef PAINT_REST
+    attribute vec3 aRest;
+    attribute vec3 aRestN;
+    varying vec3 vPaintRestN;
+  #endif
   vec3 paintOffset;
 
   // To bølger oppå hverandre: store, rolige kast og små, raske blaff
@@ -145,6 +159,9 @@ const VERT_BEGIN = /* glsl */ `
         // Langt unna tegnes færre, men større dotter: krona ser like full ut
         float dist = distance(aPos, uPaintEye);
         float keep = mix(1.0, uLeafLod.y, smoothstep(uLeafLod.z, uLeafLod.w, dist)) * uLeafLod.x;
+        #ifdef PAINT_SHADOW_KEEP
+          keep *= PAINT_SHADOW_KEEP;
+        #endif
         pCard.z *= (1.0 - smoothstep(keep - 0.05, keep + 0.02, aLeafI.w)) / sqrt(max(keep, 0.12));
         // Løvet på et tre som brenner krymper bort, litt i utakt
         float burn = texelFetch(uTreeState, ivec2(int(aCardI.w + 0.5), 0), 0).r;
@@ -191,6 +208,13 @@ const VERT_BEGIN = /* glsl */ `
     #ifdef PAINT_GRASS
       vBladeY = aBlade.x;
       vPaintRand = aBlade.y;
+      #ifdef USE_INSTANCING
+      {
+        // Langt unna tegnes færre tuster (se Grass.cull), så hver tust er bredere der
+        float gd = distance(instanceMatrix[3].xyz, uPaintEye);
+        transformed.xz *= 1.0 + smoothstep(22.0, 85.0, gd) * 1.3;
+      }
+      #endif
       vPatch = paintWp.xz;
       float g = paintGust(paintWp.xz, aBlade.y) * 0.5 + 0.35;
       vPaintGust = g;
@@ -199,6 +223,10 @@ const VERT_BEGIN = /* glsl */ `
       paintOffset.y = -abs(g) * bend * 0.35;
     #endif
     vPaintWorld = paintWp.xyz;
+    #ifdef PAINT_REST
+      vPaintWorld = aRest;
+      vPaintRestN = aRestN;
+    #endif
   }
 `;
 
@@ -246,6 +274,9 @@ const FRAG_PARS = /* glsl */ `
   varying float vPaintDepth;
   varying float vPaintRand;
   varying vec3 vPaintWorld;
+  #ifdef PAINT_REST
+    varying vec3 vPaintRestN;
+  #endif
   #ifdef PAINT_GRASS
     varying float vBladeY;
     varying vec2 vPatch;
@@ -379,18 +410,23 @@ const FRAG_OUT = /* glsl */ `
   col = mix(col, palLight, smoothstep(0.6 - s, 0.6 + s, tone));
   col = mix(col, palHigh, smoothstep(0.92 - s, 0.92 + s, tone));
 
+  float cutK = 0.0;
   #ifdef PAINT_CUTREF
     // Kuttflater (lysere hjørnefarge enn barken) viser treverket inni
-    float cutK = smoothstep(0.03, 0.1, dot(paintTex.rgb - uPaintRef, vec3(0.3333)));
+    cutK = smoothstep(0.03, 0.1, dot(paintTex.rgb - uPaintRef, vec3(0.3333)));
     col = mix(col, paintTex.rgb * (0.55 + tone * 0.7), cutK);
   #endif
 
   #ifdef PAINT_MOSS
     // Mose legger seg der flaten vender opp, i ujevne flekker
     vec3 worldN = normalize((vec4(paintNormal, 0.0) * viewMatrix).xyz);
+    #ifdef PAINT_REST
+      worldN = normalize(vPaintRestN);
+    #endif
     float mossN = paintNoise(vPaintWorld.xz * 1.7 + vPaintWorld.y * 0.9) * 0.6 + paintNoise(vPaintWorld.xy * 4.0) * 0.4;
     float moss = smoothstep(0.45, 0.6, worldN.y * 0.5 + mossN * 0.6) * uPaintExtra.x;
-    col = mix(col, uPaintMoss * (0.55 + tone * 0.75), moss);
+    // Ferskt treverk i en kuttflate har ingen mose
+    col = mix(col, uPaintMoss * (0.55 + tone * 0.75), moss * (1.0 - cutK));
   #endif
 
   // Fargen på dagslyset: sol der det er lyst, himmel der det er skygge
@@ -433,10 +469,12 @@ function defines(o: PaintOptions): Record<string, string> {
     if (o.cards.falling) d.PAINT_FALL = '';
   }
   if (o.strokes3d) d.PAINT_STROKES3D = '';
+  if (o.shadowKeep) d.PAINT_SHADOW_KEEP = o.shadowKeep.toFixed(3);
   if (o.fromColor) d.PAINT_FROM_COLOR = '';
   if (o.flatBlade) d.PAINT_FLAT_BLADE = '';
   if (o.patches) d.PAINT_PATCHES = o.patches.toFixed(3);
   if (o.cutRef) d.PAINT_CUTREF = '';
+  if (o.rest) d.PAINT_REST = '';
   return d;
 }
 

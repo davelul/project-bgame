@@ -19,7 +19,7 @@ import { isStone } from '../destruction/damage';
 import type { Prop, Props } from '../Props';
 import type { Rocks } from '../Rocks';
 import type { Trees } from '../Trees';
-import { type ChunkMaterial, type Chunks } from './Chunks';
+import { type ChunkLook, type ChunkMaterial, type Chunks } from './Chunks';
 import { bakeMesh, ConvexCutter, mergeTouching, splitConnected, SphereCutter } from './sphereCut';
 
 /** Hvor nær bunnen en bit må gå for å stå fast i bakken (m). */
@@ -36,6 +36,9 @@ interface Source {
   fixed: boolean;
   density: number;
   material: ChunkMaterial;
+  /** Biter av trær beholder den malte barken (se Chunks). */
+  look?: ChunkLook;
+  rest?: THREE.Matrix4;
   linvel?: THREE.Vector3;
   angvel?: THREE.Vector3;
   /** Et løst legeme som kan reise helt, uten å kuttes, hvis alt er inni kula. */
@@ -75,6 +78,7 @@ export class WorldCutter {
     private readonly exclude: RAPIER.Collider,
   ) {
     this.R = physics.rapier;
+    chunks.bark = trees.woodMaterial(true);
   }
 
   /** Kutter langs kula (samme form og rotasjon som kuppelen). */
@@ -95,7 +99,7 @@ export class WorldCutter {
       report.points.push(...res.cutPoints);
       s.remove();
       for (const group of mergeTouching(res.inside)) {
-        const c = this.chunks.spawn(group.map((i) => res.inside[i]), { fixed: false, density: s.density, material: s.material });
+        const c = this.chunks.spawn(group.map((i) => res.inside[i]), { fixed: false, density: s.density, material: s.material, look: s.look, rest: s.rest });
         if (c) report.travel.push(c.body);
       }
       const anchored: THREE.BufferGeometry[] = [];
@@ -164,7 +168,7 @@ export class WorldCutter {
         // Velter mot `away`: dreier om aksen opp × away
         angvel = new THREE.Vector3(away.z, 0, -away.x).multiplyScalar(0.35);
       }
-      const c = this.chunks.spawn(parts, { fixed: stays, density: s.density, material: s.material, linvel, angvel });
+      const c = this.chunks.spawn(parts, { fixed: stays, density: s.density, material: s.material, look: s.look, rest: s.rest, linvel, angvel });
       if (c && stays && s.material === 'stone') this.rocks.colliderHandles.add(c.collider.handle);
     }
   }
@@ -198,6 +202,7 @@ export class WorldCutter {
           const parts = this.chunks.worldParts(chunk);
           sources.push({
             parts, fixed: chunk.fixed, density: chunk.density, material: chunk.material,
+            look: chunk.look, rest: chunk.rest?.clone().multiply(this.poseOf(chunk.body).invert()),
             whole: chunk.fixed ? undefined : chunk.body, ...this.motion(chunk.body),
             remove: () => this.chunks.remove(chunk),
           });
@@ -304,6 +309,7 @@ export class WorldCutter {
       fixed: true,
       density: DENSITY.tree,
       material: 'wood',
+      look: 'bark',
       remove: () => undefined,
       remains: (rest) => this.trees.setRemains(i, rest, this.physics.world, this.R),
     };

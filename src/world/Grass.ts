@@ -260,8 +260,8 @@ export class Grass {
     for (const f of this.field) {
       const d = Math.hypot(f.cx - x, f.cz - z) - f.radius;
       f.mesh.visible = d < far;
-      const k = Math.min(1, Math.max(0, (d - 35) / 70));
-      f.mesh.count = Math.floor(f.full * this.density * (1 - k * 0.65));
+      const k = Math.min(1, Math.max(0, (d - 22) / 63));
+      f.mesh.count = Math.floor(f.full * this.density * (1 - k * 0.78));
     }
   }
 

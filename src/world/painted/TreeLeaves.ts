@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { paintedDepthMaterial, paintedMaterial, type PaintOptions, type PaintPalette } from './paint';
+import { paintedDepthMaterial, paintedMaterial, paintUniforms, type PaintOptions, type PaintPalette } from './paint';
 import type { LeafCard, LeafCluster } from './PaintedTree';
 import { createLeafAtlas, LEAF_ATLAS, LEAF_CELL } from './textures';
 
@@ -32,7 +32,14 @@ interface Entry {
 /** Så lenge finnes løv som har falt av (s): det daler, ligger litt og visner. */
 const FALL_TIME = 7.2;
 
+/** Fast, tilfeldig rang 0–1 for dott nr. `k` på et tre. */
+function rankOf(tree: number, k: number): number {
+  return Math.abs(Math.sin(tree * 12.9898 + k * 78.233) * 43758.5453) % 1;
+}
+
 interface Sector {
+  /** Antall dotter i ruta når alle tegnes. */
+  full: number;
   trees: number[];
   mesh: THREE.Mesh | null;
   cx: number;
@@ -85,7 +92,8 @@ export class TreeLeaves {
     this.material = paintedMaterial(opts, { map: atlas, alphaTest: 0.5, alphaToCoverage: true });
     // Dottene vender mot lyset i skyggekartet, så de må tegnes fra forsiden der også
     this.material.shadowSide = THREE.FrontSide;
-    this.depthMaterial = paintedDepthMaterial(opts, { map: atlas, alphaTest: 0.5 });
+    // Skyggen trenger bare halvparten av dottene (de blir større), den er myk uansett
+    this.depthMaterial = paintedDepthMaterial({ ...opts, shadowKeep: 0.5 }, { map: atlas, alphaTest: 0.5 });
 
     this.quad = new THREE.BufferGeometry();
     this.quad.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
@@ -105,7 +113,7 @@ export class TreeLeaves {
     if (s === undefined) {
       s = this.sectors.length;
       this.byKey.set(key, s);
-      this.sectors.push({ trees: [], mesh: null, cx: 0, cz: 0, radius: 0, dirty: true });
+      this.sectors.push({ full: 0, trees: [], mesh: null, cx: 0, cz: 0, radius: 0, dirty: true });
     }
     this.sectors[s]!.trees.push(i);
     this.sectors[s]!.dirty = true;
@@ -161,8 +169,16 @@ export class TreeLeaves {
 
   /** Skjuler ruter som er så langt unna at tåka har gjemt dem. */
   cull(x: number, z: number, far: number): void {
+    const lod = paintUniforms.uLeafLod.value;
     for (const s of this.sectors) {
-      if (s.mesh) s.mesh.visible = Math.hypot(s.cx - x, s.cz - z) < far + s.radius;
+      if (!s.mesh) continue;
+      const d = Math.hypot(s.cx - x, s.cz - z) - s.radius;
+      s.mesh.visible = d < far;
+      // Skyggeleggeren krymper dottene med høy rang bort på avstand. Her hopper vi
+      // helt over dem (regnet fra det nærmeste punktet i ruta, så ingenting synlig mangler).
+      const t = Math.min(1, Math.max(0, (d - lod.z) / (lod.w - lod.z)));
+      const keep = (1 - t * t * (3 - 2 * t) * (1 - lod.y)) * lod.x + 0.03;
+      (s.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.min(s.full, Math.ceil(s.full * keep));
     }
   }
 
@@ -183,7 +199,10 @@ export class TreeLeaves {
       s.mesh = null;
     }
     if (!entries.length) return;
+    // Sortert etter rang: da kan vi tegne bare de første dottene i ruter langt unna
+    entries.sort((a, b) => rankOf(a.tree, a.k) - rankOf(b.tree, b.k));
     const geo = this.build(entries, false);
+    s.full = entries.length;
     s.cx = geo.boundingSphere!.center.x;
     s.cz = geo.boundingSphere!.center.z;
     s.radius = geo.boundingSphere!.radius;
@@ -232,7 +251,7 @@ export class TreeLeaves {
       nrm[o * 4 + 3] = t.palette;
       // Rangen bestemmer hvilke dotter som tegnes langt unna. Den er fast per dott,
       // så løvet ikke bytter utseende når ruta bygges på nytt.
-      const rank = Math.abs(Math.sin(tree * 12.9898 + k * 78.233) * 43758.5453) % 1;
+      const rank = rankOf(tree, k);
       leaf[o * 4] = Math.round(c.depth * 255);
       leaf[o * 4 + 1] = Math.round(c.rand * 255);
       leaf[o * 4 + 2] = Math.round(Math.min(1, c.sway / 1.3) * 255);

@@ -6,7 +6,7 @@
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BreakSounds } from '../../audio/BreakSounds';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 
@@ -22,15 +22,25 @@ export interface Chunk {
   density: number;
   material: ChunkMaterial;
   age: number;
+  /** Tegnes som malt bark (biter av trær). */
+  look?: ChunkLook;
+  /** Fra bitens koordinater til der barkmønsteret ble «malt» (se `rest` i paint.ts). */
+  rest?: THREE.Matrix4;
   /** >0: krymper bort (for mange biter). */
   fading: number;
   lastSound: number;
 }
 
+/** Hvordan en bit tegnes: `bark` er den malte barken til trærne. */
+export type ChunkLook = 'bark';
+
 export interface ChunkOptions {
   fixed: boolean;
   density: number;
   material: ChunkMaterial;
+  look?: ChunkLook;
+  /** Fra verden (slik delene ligger nå) til der barkmønsteret ble «malt». Utelatt: der de ligger nå. */
+  rest?: THREE.Matrix4;
   linvel?: THREE.Vector3;
   angvel?: THREE.Vector3;
 }
@@ -63,6 +73,9 @@ export class Chunks {
     this.group.name = 'chunks';
   }
 
+  /** Materialet til biter av trær (settes av WorldCutter). Uten det tegnes de som vanlige biter. */
+  bark: THREE.Material | null = null;
+
   private warm: THREE.Mesh | null = null;
 
   /** En usynlig liten bit, så materialet kan bygges før første kutt. */
@@ -71,6 +84,13 @@ export class Chunks {
       this.warm = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), CHUNK_MATERIAL);
       this.warm.castShadow = true;
       this.group.add(this.warm);
+      if (this.bark) {
+        const g = new THREE.BoxGeometry(0.01, 0.01, 0.01);
+        g.setAttribute('color', g.getAttribute('position').clone());
+        g.setAttribute('aRest', g.getAttribute('position').clone());
+        g.setAttribute('aRestN', g.getAttribute('normal').clone());
+        this.warm.add(new THREE.Mesh(g, this.bark));
+      }
     } else if (!on && this.warm) {
       this.group.remove(this.warm);
       this.warm.geometry.dispose();
@@ -117,14 +137,27 @@ export class Chunks {
     const collider = this.physics.world.createCollider(desc, body);
     if (!o.fixed) collider.setContactForceEventThreshold(Math.max(60, body.mass() * HIT.minAccel));
 
-    merged.computeVertexNormals();
-    const mesh = new THREE.Mesh(merged, CHUNK_MATERIAL);
+    let mesh: THREE.Mesh;
+    let rest: THREE.Matrix4 | undefined;
+    if (o.look === 'bark' && this.bark) {
+      // Samme malte bark som treet: myke, runde flater, og mønsteret sitter fast i biten
+      rest = (o.rest ? o.rest.clone() : new THREE.Matrix4()).multiply(new THREE.Matrix4().makeTranslation(centre.x, centre.y, centre.z));
+      const smooth = mergeVertices(merged, 1e-3);
+      smooth.computeVertexNormals();
+      smooth.setAttribute('aRest', smooth.getAttribute('position').clone().applyMatrix4(rest));
+      smooth.setAttribute('aRestN', smooth.getAttribute('normal').clone().transformDirection(rest));
+      merged.dispose();
+      mesh = new THREE.Mesh(smooth, this.bark);
+    } else {
+      merged.computeVertexNormals();
+      mesh = new THREE.Mesh(merged, CHUNK_MATERIAL);
+    }
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.position.copy(centre);
     this.group.add(mesh);
     this.physics.link(body, mesh);
-    const chunk: Chunk = { body, collider, mesh, parts, fixed: o.fixed, density: o.density, material: o.material, age: 0, fading: 0, lastSound: this.time };
+    const chunk: Chunk = { body, collider, mesh, parts, fixed: o.fixed, density: o.density, material: o.material, look: rest ? o.look : undefined, rest, age: 0, fading: 0, lastSound: this.time };
     this.list.push(chunk);
     this.byCollider.set(collider.handle, chunk);
     return chunk;

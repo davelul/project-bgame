@@ -86,7 +86,8 @@ function growSkeleton(shape: TreeShape, rng: () => number): { limbs: Limb[]; clu
   const pine = shape.style === 'pine';
   const H = shape.height;
   const clusterBase = H * (pine ? 0.115 : dense ? 0.155 : 0.145);
-  const coarse = 1 + (1 - (shape.detail ?? 1)) * 0.8;
+  // I spillet følger leddene på greinene høyden på treet, så et høyt tre ikke får flere trekanter enn et lavt
+  const coarse = (shape.detail ?? 1) >= 1 ? 1 : Math.max(1.4, H / 9);
   let azimuth = rng() * Math.PI * 2;
 
   const addCluster = (p: THREE.Vector3, d: THREE.Vector3, scale: number) => {

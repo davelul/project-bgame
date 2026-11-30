@@ -105,7 +105,13 @@ export class Renderer {
     }
   }
 
+  private frame = 0;
+
   render(): void {
+    // Skyggekartet tegnes annethvert bilde. Ved 240 bilder i sekundet er det fortsatt
+    // 120 oppdateringer i sekundet, og det sparer en hel gjennomtegning av skogen.
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = this.frame++ % 2 === 0;
     this.post.render(this.scene, this.camera, this.sunDirection);
   }
 }

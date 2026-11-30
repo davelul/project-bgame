@@ -64,10 +64,13 @@ export class Trees {
   /** Kalles når løvklaser faller av et kuttet tre (midten av hver klase, i verden). */
   onLeavesLost?: (centres: THREE.Vector3[], tree: number) => void;
 
-  /** Nytt materiale til en stamme som brenner (se Wildfire): kan sotes og gløde for seg selv. */
-  woodMaterial(): THREE.MeshLambertMaterial {
+  /**
+   * Nytt materiale til en stamme som brenner (se Wildfire): kan sotes og gløde for seg selv.
+   * Med `rest` følger barken flaten (til løse, kuttede biter, se Chunks).
+   */
+  woodMaterial(rest = false): THREE.MeshLambertMaterial {
     return paintedMaterial(
-      { palette: BARK_PALETTE, wrap: 0.45, shade: 0.5, soft: 0.08, strokes: 0.7, strokes3d: true, cutRef: BARK_VERTEX, moss: { color: '#6f9c38', amount: 1 } },
+      { palette: BARK_PALETTE, wrap: 0.45, shade: 0.5, soft: 0.08, strokes: 0.7, strokes3d: true, cutRef: BARK_VERTEX, moss: { color: '#6f9c38', amount: 1 }, rest },
       { vertexColors: true },
     );
   }
