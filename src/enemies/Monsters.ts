@@ -20,6 +20,11 @@ import { Troll, TROLL_SKINS } from './Troll';
 import { KING } from './kingMath';
 import { SlimeKing } from './SlimeKing';
 import { KingPuddles } from './KingPuddles';
+import type { SpiderBossSounds } from '../audio/SpiderBossSounds';
+import { EggSac } from './EggSac';
+import { SpiderBoss } from './SpiderBoss';
+import { SpiderWebs } from './SpiderWebs';
+import { SPIDER_BOSS } from './spiderBossMath';
 
 export class Monsters {
   readonly group = new THREE.Group();
@@ -34,6 +39,10 @@ export class Monsters {
   onDeath?: (m: Monster, x: number, y: number, z: number) => void;
   /** Slimpølene fra Slimkongen (blir liggende til sjefen er slått). */
   readonly puddles = new KingPuddles();
+  /** Nettet fra The Spider (på bakken og veggene, til hun er slått). */
+  readonly webs: SpiderWebs;
+  /** En eggsekk klekkes: lag `n` små edderkopper her (settes av main, svermen). */
+  onBrood?: (x: number, y: number, z: number, n: number) => void;
   private spawnT = 3;
   private readonly byCollider = new Map<number, Monster>();
 
@@ -43,11 +52,17 @@ export class Monsters {
     private readonly trollSounds: TrollSounds,
     private readonly spiderSounds: SpiderSounds,
     private readonly kingSounds: KingSounds,
+    private readonly spiderBossSounds: SpiderBossSounds,
     /** Er (x, z) et lovlig sted å dukke opp (ikke i vann eller hus)? */
     private readonly spawnOk: (x: number, z: number) => boolean,
   ) {
     this.group.name = 'monsters';
     this.group.add(this.puddles.mesh);
+    this.webs = new SpiderWebs(physics);
+    this.webs.onLand = (x, y, z) => this.spiderBossSounds.splat(x, y, z);
+    this.webs.onBreak = (x, y, z) => this.spiderBossSounds.tear(x, y, z);
+    this.webs.onStuck = (x, y, z) => this.spiderBossSounds.stuck(x, y, z);
+    this.group.add(this.webs.group);
   }
 
   /** Monsteret med denne collideren, om noen. */
@@ -97,6 +112,38 @@ export class Monsters {
     return k;
   }
 
+  /** The Spider, med nett, egg og alt. */
+  spawnSpiderBoss(w: MonsterWorld, at: { x: number; z: number }, hp: number): SpiderBoss {
+    const s = new SpiderBoss(this.physics, new THREE.Vector3(at.x, w.groundAt(at.x, at.z), at.z), hp, this.webs, this.spiderBossSounds, w.rng);
+    s.boss = true;
+    s.mode = 'chase';
+    s.groundFn = (x, z) => w.groundAt(x, z);
+    s.eggsAlive = () => this.list.reduce((n, m) => n + (m instanceof EggSac && !m.dead ? 1 : 0), 0);
+    s.spawnEgg = (from, to, flight, ground) => {
+      const e = new EggSac(this.physics, from, to, flight, ground, w.rng);
+      e.mode = 'chase';
+      e.onHatch = (x, y, z) => {
+        this.spiderBossSounds.hatch(x, y, z);
+        this.onBrood?.(x, y, z, SPIDER_BOSS.eggBrood);
+      };
+      this.list.push(e);
+      this.byCollider.set(e.collider.handle, e);
+      this.group.add(e.root);
+    };
+    this.list.push(s);
+    this.byCollider.set(s.collider.handle, s);
+    this.byCollider.set(s.abdomenCollider.handle, s);
+    this.group.add(s.root, s.fx);
+    return s;
+  }
+
+  /** Sjefen er slått (eller borte): slim, nett og egg forsvinner. */
+  clearBossLeftovers(): void {
+    this.puddles.clear();
+    this.webs.clear();
+    for (const m of [...this.list]) if (m instanceof EggSac) this.remove(m);
+  }
+
   /** Hvor mye av et smell monsteret med dette legemet tar imot (trollet er tungt). */
   pushResist(body: RAPIER.RigidBody): number {
     if (body.numColliders() === 0) return 1;
@@ -115,7 +162,7 @@ export class Monsters {
     let n = 0;
     for (const m of this.list) {
       if (m.dead) continue;
-      if (m instanceof SlimeKing) continue;
+      if (m.boss || m instanceof EggSac) continue;
       n += m instanceof Troll ? threatOf('troll') : m instanceof Spider ? threatOf('spider') : threatOf('slime', (m as Slime).size);
     }
     return n;
@@ -127,6 +174,7 @@ export class Monsters {
       return;
     }
     this.puddles.step(dt, w);
+    this.webs.step(dt, w);
     // Nye monstre dukker opp et stykke unna
     if (this.autoSpawn) this.spawnT -= dt;
     if (this.spawnT <= 0) {
@@ -202,6 +250,7 @@ export class Monsters {
    * Bryr seg ikke om taket på antall monstre.
    */
   spawnBoss(kind: 'troll' | 'spider', w: MonsterWorld, at: { x: number; z: number }, hp: number, scale: number, look?: string | [string, string]): Monster {
+    if (kind === 'spider') return this.spawnSpiderBoss(w, at, hp);
     const pos = new THREE.Vector3(at.x, w.groundAt(at.x, at.z) + 0.1, at.z);
     const m =
       kind === 'troll'
@@ -223,6 +272,7 @@ export class Monsters {
       const d = Math.hypot(c.x - point.x, c.y - point.y, c.z - point.z);
       m.damage(blastDamage(d, e.radius, e.damage, m.radius), e.element);
     }
+    this.webs.blast(point, e);
   }
 
   /** Kuttet: alt det treffer, deles. Gir hvor mange som ble truffet. */
@@ -271,6 +321,14 @@ export class Monsters {
           m.kids.push(kid);
         }
       } else this.kingSounds.land(c.x, c.y, c.z, 0.55, true);
+    }
+    if (m instanceof SpiderBoss) {
+      this.spiderBossSounds.die(c.x, c.y, c.z);
+      w.shake(0.5, c.x, c.z);
+      this.goo(at, '#9dff4a', 2, w);
+    } else if (m instanceof EggSac) {
+      this.spiderBossSounds.hatch(c.x, c.y, c.z);
+      this.goo(at, '#efe9f7', 1, w);
     }
     this.onDeath?.(m, c.x, c.y, c.z);
     if (m instanceof Slime) {
@@ -331,6 +389,7 @@ export class Monsters {
   clear(): void {
     for (const m of [...this.list]) this.remove(m);
     this.puddles.clear();
+    this.webs.clear();
     this.spawnT = 3;
   }
 

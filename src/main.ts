@@ -92,6 +92,7 @@ import { ExpOrbs, type OrbWorld } from './game/ExpOrbs';
 import { Slime } from './enemies/Slime';
 import { SlimeKing } from './enemies/SlimeKing';
 import { KingSounds } from './audio/KingSounds';
+import { SpiderBossSounds } from './audio/SpiderBossSounds';
 import { Monster } from './enemies/Monster';
 import { DamageNumbers } from './fx/DamageNumbers';
 import { Leveling } from './game/Leveling';
@@ -124,7 +125,7 @@ import {
 import { HEALTH } from './player/health';
 import { VOID } from './magic/voidMath';
 import { EXP, HEART, MONSTER_EXP } from './game/expMath';
-import { ringSpot, SWARM } from './enemies/swarmMath';
+import { ringSpot, SWARM, waveAt } from './enemies/swarmMath';
 import { Bosses } from './game/Bosses';
 import { NO_RECORDS, updateRecords } from './game/records';
 import { RunResults } from './ui/RunResults';
@@ -695,7 +696,7 @@ async function main(): Promise<void> {
   let wasWading = false;
   // Monstre: slim, troll og edderkopper som dukker opp i skogen
   const spawnBall = new R.Ball(0.9);
-  const monsters = new Monsters(physics, new SlimeSounds(audio), new TrollSounds(audio), new SpiderSounds(audio), new KingSounds(audio), (x, z) => {
+  const monsters = new Monsters(physics, new SlimeSounds(audio), new TrollSounds(audio), new SpiderSounds(audio), new KingSounds(audio), new SpiderBossSounds(audio), (x, z) => {
     if (water.depthAt(x, z) > 0) return false;
     // Ingen trær, steiner eller hus der det skal stå
     const y = forest.terrain.heightAt(x, z) + 1.3;
@@ -810,6 +811,14 @@ async function main(): Promise<void> {
     shield: null,
   };
   const survival = new Survival(swarm, monsters);
+  // Eggsekkene til The Spider klekkes til små edderkopper i svermen (like seige som resten av bølgen)
+  monsters.onBrood = (x, y, z, n) => {
+    const hp = survival.active ? waveAt(survival.time, swarm.maxAlive).hp : 1;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      swarm.spawn('spiderling', x + Math.cos(a) * 0.6, y, z + Math.sin(a) * 0.6, hp, monsterRng);
+    }
+  };
   const survivalSpot = (x: number, z: number) => water.depthAt(x, z) <= 0 && !swarmWorld.blockedAt(x, z);
   fireball.targets = swarm;
   blast.targets = swarm;
@@ -868,7 +877,20 @@ async function main(): Promise<void> {
     // Sjefene kan også hentes fram i sandkassen (testpanelet)
     bosses.onMonsterDeath(m, x, y, z);
     if (!survival.active) return;
-    const v = m instanceof SlimeKing ? (m.small ? 60 : 150) : m instanceof Slime ? (MONSTER_EXP.slime[m.size] ?? 2) : m.kind === 'troll' ? MONSTER_EXP.troll : MONSTER_EXP.spider;
+    const v =
+      m instanceof SlimeKing
+        ? m.small
+          ? MONSTER_EXP.smallKing
+          : MONSTER_EXP.king
+        : m instanceof Slime
+          ? (MONSTER_EXP.slime[m.size] ?? 2)
+          : m.kind === 'troll'
+            ? MONSTER_EXP.troll
+            : m.kind === 'spiderBoss'
+              ? MONSTER_EXP.spiderBoss
+              : m.kind === 'egg'
+                ? MONSTER_EXP.egg
+                : MONSTER_EXP.spider;
     orbs.drop(x, y, z, v, player.feet, monsterRng);
     if (monsterRng() < HEART.chance[m.kind] * bonus.heartChanceMul) orbs.dropHeart(x, y, z, monsterRng);
   };

@@ -136,9 +136,10 @@ export const SOULS_FOR_BOSS = tune('talents', 'SOULS_FOR_BOSS', [3, 5, 8] as con
 export const BOSS_SET = 2;
 
 /** Gjenstander du får fra sjefene. Lagres for godt, og vises på utstyr-siden. */
-export type ItemId = 'slimeCrown';
+export type ItemId = 'slimeCrown' | 'spiderSilk';
 export const ITEMS: readonly { id: ItemId; name: string; from: string; text: string }[] = [
   { id: 'slimeCrown', name: "The Slime King's Crown", from: 'The Slime King', text: 'Gives a bonus that will be decided later.' },
+  { id: 'spiderSilk', name: "The Spider's Silk", from: 'The Spider', text: 'Gives a bonus that will be decided later.' },
 ];
 
 export interface MetaState {

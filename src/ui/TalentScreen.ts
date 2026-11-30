@@ -32,10 +32,10 @@ const BRANCH_ICONS: Record<Branch, string> = {
 };
 
 const CROWN_ICON = `<svg viewBox="0 0 64 64"><ellipse cx="32" cy="52" rx="24" ry="6" fill="#5fd35a" opacity=".35"/><path d="M10 44 L8 18 L20 30 L32 12 L44 30 L56 18 L54 44 Z" fill="#ffcf4a"/><path d="M10 44 L54 44 L54 50 L10 50 Z" fill="#e0a92a"/><path d="M32 12 L44 30 L54 44 L32 44Z" fill="#f2b93a"/><circle cx="20" cy="44" r="3" fill="#ff4f6d"/><circle cx="32" cy="44" r="3" fill="#4fc3ff"/><circle cx="44" cy="44" r="3" fill="#9af7d3"/></svg>`;
-const ITEM_ICONS: Record<string, string> = { slimeCrown: CROWN_ICON };
+const SILK_ICON = `<svg viewBox="0 0 64 64"><ellipse cx="32" cy="54" rx="22" ry="5" fill="#5ff2d6" opacity=".3"/><ellipse cx="32" cy="36" rx="20" ry="16" fill="#f4f0ff"/><path d="M13 30 Q32 44 51 30 M14 40 Q32 26 50 40 M18 24 Q34 50 46 22" stroke="#c9bdf0" stroke-width="2.5" fill="none"/><rect x="36" y="14" width="3" height="8" fill="#efe6d6"/><path d="M30 15 Q37.5 5 45 15 Z" fill="#5ff2d6"/></svg>`;
+const ITEM_ICONS: Record<string, string> = { slimeCrown: CROWN_ICON, spiderSilk: SILK_ICON };
 /** Plassene som kommer når sjefene er designet. */
 const FUTURE_ITEMS = [
-  { name: '???', from: 'The Spider' },
   { name: '???', from: 'The Troll' },
 ];
 
