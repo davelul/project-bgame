@@ -9,6 +9,7 @@ import { createRng, range, valueNoise2D } from '../core/random';
 import { WizardModel } from '../player/wizard/WizardModel';
 import { paintedMaterial, paintUniforms, type PaintPalette } from '../world/painted/paint';
 import { buildPaintedTree, createPaintedTree, PaintedTreeMaterials, type CrownStyle, type PaintedTreeGeometry } from '../world/painted/PaintedTree';
+import { createRiver, groundAt, isBlocked } from './river';
 import { createPaintedSky } from './sky';
 
 const GRASS_PALETTE: PaintPalette = { shadow: '#1d5a3a', mid: '#45983c', light: '#84c248', highlight: '#c9e670' };
@@ -33,8 +34,8 @@ const hemi = new THREE.HemisphereLight('#d6ecff', '#5d8a45', 1.25);
 const sun = new THREE.DirectionalLight('#fff0d0', 2.6);
 sun.position.copy(sunDirection).multiplyScalar(80);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 200 });
+sun.shadow.mapSize.set(4096, 4096);
+Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 1, far: 220 });
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.04;
 sun.shadow.radius = 2.5;
@@ -52,16 +53,21 @@ const sky = createPaintedSky(sunDirection);
 scene.add(sky);
 
 // --- Bakken: myke bakker -----------------------------------------------------
-const groundAt = (x: number, z: number): number => (valueNoise2D(x * 0.02, z * 0.02, 3) - 0.5) * 5 * Math.min(1, Math.hypot(x, z) / 40) + (valueNoise2D(x * 0.07, z * 0.07, 5) - 0.5) * 0.5;
+const river = createRiver(sunDirection);
+scene.add(river.group);
 
 const grassMat = paintedMaterial({ palette: GRASS_PALETTE, wind: 'grass', upNormal: true, wrap: 0.3, soft: 0.1, translucency: 0.25, shade: 0.5 }, { side: THREE.DoubleSide });
 {
-  const geo = new THREE.PlaneGeometry(600, 600, 150, 150);
+  const geo = new THREE.PlaneGeometry(2, 2, 360, 360);
   geo.rotateX(-Math.PI / 2);
   const p = geo.getAttribute('position');
+  // Tett rutenett rundt treet og elva, grovere langt unna
+  const spread = (u: number): number => 320 * (0.22 * u + 0.78 * u * u * u);
   const blade = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
-    p.setY(i, groundAt(p.getX(i), p.getZ(i)));
+    const gx = spread(p.getX(i)) - 7;
+    const gz = spread(p.getZ(i)) - 8;
+    p.setXYZ(i, gx, groundAt(gx, gz), gz);
     blade.set([0.12, 0.5, 0], i * 3);
   }
   geo.setAttribute('aBlade', new THREE.BufferAttribute(blade, 3));
@@ -93,8 +99,12 @@ function createGrass(count: number, radius: number): THREE.InstancedMesh {
   for (let i = 0; i < count; i++) {
     const a = rng() * Math.PI * 2;
     const r = Math.sqrt(rng()) * radius;
-    const x = Math.cos(a) * r;
-    const z = Math.sin(a) * r;
+    const x = Math.cos(a) * r - 6;
+    const z = Math.sin(a) * r - 4;
+    if (isBlocked(x, z)) {
+      mesh.setMatrixAt(i, m.makeScale(0, 0, 0));
+      continue;
+    }
     // Høyere tuer her og der
     const tuft = valueNoise2D(x * 0.25, z * 0.25, 9);
     const h = range(rng, 0.16, 0.3) * (0.75 + tuft * 0.9);
@@ -111,7 +121,7 @@ function createGrass(count: number, radius: number): THREE.InstancedMesh {
   return mesh;
 }
 const params = new URLSearchParams(location.search);
-const grass = createGrass(Number(params.get('grass') ?? 260000), 34);
+const grass = createGrass(Number(params.get('grass') ?? 340000), 42);
 scene.add(grass);
 
 // --- Blomster: små fargeklatter i enga ---------------------------------------
@@ -129,7 +139,7 @@ scene.add(grass);
     const z = Math.sin(a) * r;
     // Blomstene står i flekker, ikke jevnt utover
     const patch = valueNoise2D(x * 0.12, z * 0.12, 17);
-    const k = patch > 0.55 ? range(rng, 0.7, 1.5) : 0;
+    const k = patch > 0.55 && !isBlocked(x, z, 0.3) ? range(rng, 0.7, 1.5) : 0;
     m.makeScale(k, k, k).setPosition(x, groundAt(x, z) + 0.27, z);
     flowers.setMatrixAt(i, m);
     flowers.setColorAt(i, new THREE.Color(colors[Math.floor(rng() * colors.length)]!));
@@ -187,7 +197,7 @@ function rebuildForest(): void {
     const r = range(rng, 16, 95);
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
-    if (spots.some((s) => Math.hypot(s.x - x, s.z - z) < 7)) continue;
+    if (spots.some((s) => Math.hypot(s.x - x, s.z - z) < 7) || isBlocked(x, z, 3.5)) continue;
     spots.push({ x, z });
     const tree = createPaintedTree(forestGeos[Math.floor(rng() * forestGeos.length)]!, mats);
     tree.position.set(x, groundAt(x, z), z);
@@ -199,11 +209,11 @@ function rebuildForest(): void {
 
 // --- Kamera og knapper -----------------------------------------------------------
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, 7, 0);
+controls.target.set(-11, 4, -18);
 controls.maxPolarAngle = Math.PI * 0.53;
 controls.minDistance = 2;
 controls.maxDistance = 120;
-camera.position.set(17, 6.5, 19);
+camera.position.set(-1, 4.5, 25);
 controls.update();
 
 const panel = document.getElementById('panel')!;
@@ -266,6 +276,7 @@ function frame(): void {
   paintUniforms.uTime.value += dt;
   paintUniforms.uWind.value.z = wind;
   (sky.material as THREE.ShaderMaterial).uniforms.uTime!.value += dt;
+  river.update(dt, renderer.domElement.height, camera.fov);
   controls.update();
   renderer.render(scene, camera);
   frames++;

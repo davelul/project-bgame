@@ -8,6 +8,8 @@ import { createRng, range } from '../../core/random';
 
 /** Antall ulike bladklaser i arket (ATLAS × ATLAS ruter). */
 export const LEAF_ATLAS = 2;
+/** Størrelsen på hver rute i arket, i piksler. */
+export const LEAF_CELL = 512;
 
 /** Ett blad: spiss i begge ender, litt buet. */
 function leaf(ctx: CanvasRenderingContext2D, x: number, y: number, len: number, width: number, angle: number, shade: number): void {
@@ -30,12 +32,18 @@ function leaf(ctx: CanvasRenderingContext2D, x: number, y: number, len: number, 
  * «pensel-dott». Fargen kommer fra lyset (se paint.ts); her tegner vi bare
  * formen og hvor lyst hvert blad er.
  */
-export function createLeafAtlas(seed = 7): THREE.CanvasTexture {
-  const cell = 256;
+export function createLeafAtlas(seed = 7): THREE.DataTexture {
+  const cell = LEAF_CELL;
   const size = cell * LEAF_ATLAS;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d')!;
+  // Et eget ark med bare omrisset av hver klase: en hel, myk flekk uten hull.
+  // På avstand tegnes den i stedet for enkeltbladene, så løvet ikke flimrer.
+  const blobCanvas = document.createElement('canvas');
+  blobCanvas.width = blobCanvas.height = size;
+  const blob = blobCanvas.getContext('2d')!;
+  blob.fillStyle = '#fff';
   const rng = createRng(seed);
 
   for (let cy = 0; cy < LEAF_ATLAS; cy++) {
@@ -65,14 +73,30 @@ export function createLeafAtlas(seed = 7): THREE.CanvasTexture {
         const out = Math.atan2(y, x);
         const angle = out + range(rng, -1.0, 1.0);
         leaf(ctx, ox + x, oy + y, len, len * range(rng, 0.3, 0.44), angle, 0.3 + t * 0.5 + rng() * 0.2);
+        blob.beginPath();
+        blob.arc(ox + x, oy + y, len * 0.42, 0, Math.PI * 2);
+        blob.fill();
       }
     }
   }
-  const tex = new THREE.CanvasTexture(canvas);
+  // Rødt = hvor lyst bladet er, grønt = omrisset av klasen, alfa = bladene
+  const a = ctx.getImageData(0, 0, size, size).data;
+  const b = blob.getImageData(0, 0, size, size).data;
+  const data = new Uint8Array(size * size * 4);
+  for (let i = 0; i < size * size; i++) {
+    const alpha = a[i * 4 + 3]!;
+    // Der det ikke er noe blad, brukes en mellomtone så kantene ikke blir mørke
+    data[i * 4] = alpha > 0 ? a[i * 4]! : 150;
+    data[i * 4 + 1] = b[i * 4 + 3]!;
+    data[i * 4 + 3] = alpha;
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
   tex.colorSpace = THREE.NoColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
   return tex;
 }
 

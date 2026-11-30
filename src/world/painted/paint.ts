@@ -40,6 +40,8 @@ export interface PaintOptions {
   toneScale?: number;
   /** Hvor mørkt det blir i skyggen (0 = helt mørkt, 1 = ingen skygge). Standard 0.36. */
   shade?: number;
+  /** Bredden på teksturen i piksler. Med `billboard` glir bladene over i hele, myke flekker på avstand. */
+  mapSize?: number;
   /** Lyset regnes rett opp fra bakken i stedet for fra flaten (gress). */
   upNormal?: boolean;
 }
@@ -145,6 +147,7 @@ const FRAG_PARS = /* glsl */ `
   uniform vec3 uPaintMoss;
   uniform vec4 uPaintParams; // wrap, soft, translucency, strokes
   uniform vec3 uPaintExtra; // moss, toneScale, shade
+  uniform float uPaintMapSize;
   uniform float uSunRef;
   uniform float uAmbRef;
   varying float vPaintDepth;
@@ -166,9 +169,28 @@ const FRAG_PARS = /* glsl */ `
   }
 `;
 
+/**
+ * Når et blad blir mindre enn et par piksler på skjermen, flimrer det. Da
+ * bytter vi gradvis til det hele omrisset av klasen (grønn kanal), så krona
+ * blir rolige, malte flekker på avstand og enkeltblader på nært hold.
+ */
+const FRAG_AFTER_MAP = /* glsl */ `
+  float paintFar = 0.0;
+  #if defined(PAINT_BILLBOARD) && defined(USE_MAP)
+  {
+    float texelsPerPixel = max(length(dFdx(vMapUv)), length(dFdy(vMapUv))) * uPaintMapSize;
+    paintFar = smoothstep(6.0, 16.0, texelsPerPixel);
+    diffuseColor.a = mix(diffuseColor.a, diffuseColor.g, paintFar);
+  }
+  #endif
+`;
+
 /** Rett før lyset regnes ut: husk den ekte flaten, og pek normalen mot sola så vi får ren skygge ut. */
 const FRAG_BEFORE_LIGHTS = /* glsl */ `
   vec4 paintTex = diffuseColor;
+  #ifdef PAINT_BILLBOARD
+    paintTex.r = mix(paintTex.r, 0.5, paintFar);
+  #endif
   diffuseColor.rgb = vec3(1.0);
   vec3 paintNormal = normal;
   #ifdef PAINT_UP_NORMAL
@@ -263,6 +285,7 @@ export function paintedMaterial(o: PaintOptions, params: THREE.MeshLambertMateri
     uPaintHigh: { value: new THREE.Color(o.palette.highlight) },
     uPaintMoss: { value: new THREE.Color(o.moss?.color ?? '#000000') },
     uPaintParams: { value: new THREE.Vector4(o.wrap ?? 0.5, o.soft ?? 0.05, o.translucency ?? 0, o.strokes ?? 0) },
+    uPaintMapSize: { value: o.mapSize ?? 1024 },
     uPaintExtra: { value: new THREE.Vector3(o.moss?.amount ?? 0, o.toneScale ?? 1, o.shade ?? 0.36) },
   };
   mat.userData.paint = u;
@@ -271,6 +294,7 @@ export function paintedMaterial(o: PaintOptions, params: THREE.MeshLambertMateri
     patchVertex(shader);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>\n${FRAG_AFTER_MAP}`)
       .replace('#include <lights_lambert_fragment>', `${FRAG_BEFORE_LIGHTS}\n#include <lights_lambert_fragment>`)
       .replace('vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;', FRAG_OUT);
   };

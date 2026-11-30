@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createRng, range } from '../../core/random';
 import { paintedDepthMaterial, paintedMaterial, type PaintOptions, type PaintPalette } from './paint';
-import { createBarkTexture, createLeafAtlas, LEAF_ATLAS } from './textures';
+import { createBarkTexture, createLeafAtlas, LEAF_ATLAS, LEAF_CELL } from './textures';
 
 /**
  * Et malt løvtre, bygget i kode. Stammen vokser frem som et skjelett av
@@ -279,7 +279,7 @@ export class PaintedTreeMaterials {
 
   constructor(palette: PaintPalette = LEAF_PALETTE) {
     const atlas = createLeafAtlas();
-    const leafOpts: PaintOptions = { palette, billboard: true, wind: 'leaf', wrap: 0.55, soft: 0.07, translucency: 1.0, strokes: 0.3 };
+    const leafOpts: PaintOptions = { palette, billboard: true, wind: 'leaf', wrap: 0.55, soft: 0.07, translucency: 1.0, strokes: 0.3, mapSize: LEAF_ATLAS * LEAF_CELL };
     this.leaves = paintedMaterial(leafOpts, { map: atlas, alphaTest: 0.5, alphaToCoverage: true });
     // Dottene vender mot lyset i skyggekartet, så de må tegnes fra forsiden der også
     this.leaves.shadowSide = THREE.FrontSide;
