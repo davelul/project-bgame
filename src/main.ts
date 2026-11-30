@@ -75,6 +75,8 @@ import { BROOK, nearestOnLine, WORLD } from './world/layout';
 import { brookBed } from './world/terrainHeight';
 import { FallingLeaves } from './world/FallingLeaves';
 import { Monsters } from './enemies/Monsters';
+import { TestPanel } from './ui/TestPanel';
+import { BOSSES } from './game/bossMath';
 import type { MonsterWorld } from './enemies/Monster';
 import { SlimeSounds } from './audio/SlimeSounds';
 import { TrollSounds } from './audio/TrollSounds';
@@ -296,7 +298,7 @@ async function main(): Promise<void> {
     hud.setVisible(to !== 'menu');
     survival.setVisible(to !== 'menu');
     leveling.setVisible(to !== 'menu' && survival.active);
-    bosses.setVisible(to !== 'menu' && survival.active);
+    bosses.setVisible(to !== 'menu');
     wheel.setVisible(to !== 'menu');
     input.clickToLock = to === 'playing';
     input.releaseAll();
@@ -311,6 +313,8 @@ async function main(): Promise<void> {
   });
 
   // --- Liv: HUD, skade og besvimelse -------------------------------------
+  /** Udødelig (testpanelet i sandkassen). */
+  let testGod = false;
   const health = new Health();
   const hud = new Hud();
   const healthSounds = new HealthSounds(audio);
@@ -325,6 +329,7 @@ async function main(): Promise<void> {
   const FAINT = { fadeOut: 3.2, dark: 4.0, respawn: 4.2, text: [3.5, 4.9], fadeIn: 4.9, done: 5.7 } as const;
   let lastHurtSound = -1;
   function hurt(amount: number, from?: THREE.Vector3, e: Explosion = FORCE_EXPLOSION): void {
+    if (testGod) return;
     // Hard hud: mindre skade fra alt (bare i overlevelse)
     const lost = health.damage(amount * bonus.damageTaken);
     if (lost <= 0) return;
@@ -836,11 +841,12 @@ async function main(): Promise<void> {
     if (monsterRng() < (kind === 'beetle' ? HEART.chance.beetle : HEART.chance.swarm) * bonus.heartChanceMul) orbs.dropHeart(x, y, z, monsterRng);
   };
   monsters.onDeath = (m, x, y, z) => {
+    // Sjefene kan også hentes fram i sandkassen (testpanelet)
+    bosses.onMonsterDeath(m, x, y, z);
     if (!survival.active) return;
     const v = m instanceof SlimeKing ? (m.small ? 60 : 150) : m instanceof Slime ? (MONSTER_EXP.slime[m.size] ?? 2) : m.kind === 'troll' ? MONSTER_EXP.troll : MONSTER_EXP.spider;
     orbs.drop(x, y, z, v, player.feet, monsterRng);
     if (monsterRng() < HEART.chance[m.kind] * bonus.heartChanceMul) orbs.dropHeart(x, y, z, monsterRng);
-    bosses.onMonsterDeath(m, x, y, z);
   };
   // Valgkortene: ny formel, en oppgradering eller en styrke hver gang du går opp et nivå
   const cards = new LevelUpCards();
@@ -948,6 +954,41 @@ async function main(): Promise<void> {
     leveling.announce('Seier!');
     expSounds.levelUp();
   };
+  // Skjult testpanel i sandkassen (F9): hent sjefene fram med en gang
+  const testPanel = new TestPanel(
+    BOSSES,
+    {
+      spawnBoss: (i) => {
+        const f = rig.forward(new THREE.Vector3());
+        bosses.spawnNow(i, monsterWorld, { x: player.feet.x + f.x * 14, z: player.feet.z + f.z * 14 });
+      },
+      setBossHealth: (f) => bosses.setHealth(f),
+      toggleGod: () => (testGod = !testGod),
+      clearMonsters: () => {
+        monsters.clear();
+        swarm.clear();
+      },
+      forgetTrophies: () => {
+        meta.items.length = 0;
+        saveMeta();
+      },
+      resume: () => {
+        if (state.go('playing')) input.lock();
+      },
+    },
+    () => testGod,
+  );
+  state.onChange((to) => testPanel.setVisible(to === 'paused' && testPanel.enabled && !survival.active));
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'F9' || e.repeat || survival.active) return;
+    e.preventDefault();
+    if (state.state === 'playing') {
+      testPanel.enabled = true;
+      state.go('paused');
+    } else if (state.state === 'paused' && testPanel.enabled) {
+      testPanel.setVisible(true);
+    }
+  });
   const results = new RunResults();
   function endRun(won: boolean): void {
     if (!survival.active || state.state !== 'playing') return;
@@ -1450,7 +1491,7 @@ async function main(): Promise<void> {
         swarm.update(frameDt, swarmWorld);
         if (faintT < 0) survival.update(frameDt, monsterWorld, survivalSpot);
         orbWorld.canCollect = faintT < 0 && !health.dead;
-        if (survival.active && faintT < 0) bosses.update(frameDt, survival.time, monsterWorld, bossSpot);
+        if (faintT < 0) bosses.update(frameDt, survival.active ? survival.time : null, monsterWorld, bossSpot);
         if (victoryT > 0) {
           victoryT -= frameDt;
           if (victoryT <= 0) endRun(true);

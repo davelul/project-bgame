@@ -305,6 +305,11 @@ export class Monsters {
     }
   }
 
+  /** Fjerner et monster uten at det dør (testpanelet). */
+  despawn(m: Monster): void {
+    if (this.list.includes(m)) this.remove(m);
+  }
+
   private remove(m: Monster): void {
     const i = this.list.indexOf(m);
     if (i >= 0) this.list.splice(i, 1);

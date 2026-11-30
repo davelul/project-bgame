@@ -103,25 +103,18 @@ export class Bosses {
     this.bar.classList.toggle('hidden', !v || !this.current);
   }
 
-  update(dt: number, time: number, w: MonsterWorld, spot: (rng: () => number) => { x: number; z: number } | null): void {
+  /**
+   * `time` er tiden i runden, eller null i sandkassen (da kommer sjefene
+   * bare når testpanelet henter dem).
+   */
+  update(dt: number, time: number | null, w: MonsterWorld, spot: (rng: () => number) => { x: number; z: number } | null): void {
     // Tid for neste sjef?
     const spec = BOSSES[this.next];
-    if (spec && time >= spec.at && !this.current) {
+    if (spec && time !== null && time >= spec.at && !this.current) {
       const at = spot(w.rng);
       if (at) {
         this.next++;
-        const m =
-          spec.kind === 'slime'
-            ? this.monsters.spawnSlimeKing(new THREE.Vector3(at.x, w.groundAt(at.x, at.z), at.z), spec.hp, w.rng)
-            : this.monsters.spawnBoss(spec.kind, w, at, spec.hp, spec.scale, spec.look);
-        this.current = { spec, ms: [m] };
-        this.shownHp = -1;
-        this.barName.textContent = spec.name;
-        this.bar.classList.toggle('hidden', !this.visible);
-        this.bar.classList.remove('appear');
-        void this.bar.offsetWidth;
-        this.bar.classList.add('appear');
-        this.onAppear?.(spec);
+        this.spawn(spec, w, at);
       }
     }
     if (this.current) {
@@ -167,6 +160,42 @@ export class Bosses {
       const d = Math.hypot(w.player.x - c.x, w.player.z - c.z);
       if (c.t > 0.8 && d < 1.8 && w.playerAlive) {
         this.open(i);
+      }
+    }
+  }
+
+  private spawn(spec: BossSpec, w: MonsterWorld, at: { x: number; z: number }): void {
+    const m =
+      spec.kind === 'slime'
+        ? this.monsters.spawnSlimeKing(new THREE.Vector3(at.x, w.groundAt(at.x, at.z), at.z), spec.hp, w.rng)
+        : this.monsters.spawnBoss(spec.kind, w, at, spec.hp, spec.scale, spec.look);
+    this.current = { spec, ms: [m] };
+    this.shownHp = -1;
+    this.barName.textContent = spec.name;
+    this.bar.classList.toggle('hidden', !this.visible);
+    this.bar.classList.remove('appear');
+    void this.bar.offsetWidth;
+    this.bar.classList.add('appear');
+    this.onAppear?.(spec);
+  }
+
+  /** Testpanelet: hent sjef nr. `index` hit med en gang (den gamle forsvinner). */
+  spawnNow(index: number, w: MonsterWorld, at: { x: number; z: number }): void {
+    const spec = BOSSES[index];
+    if (!spec) return;
+    if (this.current) for (const m of this.current.ms) this.monsters.despawn(m);
+    this.current = null;
+    this.spawn(spec, w, at);
+  }
+
+  /** Testpanelet: sett livet til sjefen som er ute (0 = drep den). */
+  setHealth(fraction: number): void {
+    if (!this.current) return;
+    for (const m of [...this.current.ms]) {
+      if (fraction <= 0) m.damage(m.hp + 1);
+      else {
+        m.hp = m.maxHp * fraction;
+        m.damage(0.001);
       }
     }
   }

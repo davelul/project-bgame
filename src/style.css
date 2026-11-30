@@ -1739,3 +1739,50 @@ html, body {
   font-size: 12px;
   color: #cfc5ff;
 }
+
+/* Skjult testpanel (F9 i sandkassen) */
+.test-panel {
+  position: fixed;
+  top: 50%;
+  right: 24px;
+  transform: translateY(-50%);
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px;
+  border-radius: 16px;
+  background: rgba(30, 22, 70, 0.92);
+  border: 2px dashed rgba(255, 209, 102, 0.6);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+  color: #fff;
+  z-index: 11;
+}
+.test-panel.hidden {
+  display: none;
+}
+.test-title {
+  font-size: 20px;
+  font-weight: 800;
+  color: #ffd166;
+}
+.test-hint {
+  font-size: 12px;
+  opacity: 0.6;
+}
+.test-group {
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  opacity: 0.7;
+}
+.test-button {
+  padding: 8px 12px;
+  font-size: 14px;
+  text-align: left;
+}
+.test-button.on {
+  background: rgba(122, 215, 122, 0.45);
+}
