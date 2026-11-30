@@ -14,6 +14,8 @@ import * as THREE from 'three';
 import type { TrollSounds } from '../audio/TrollSounds';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { GROUP, groups } from '../physics/groups';
+import { addOutline } from '../world/painted/outline';
+import { solidPaint } from '../world/painted/paint';
 import { Monster, type MonsterWorld } from './Monster';
 import { slamHits, steer, TROLL, TROLL_SENSES, turnToward } from './monsterMath';
 
@@ -25,19 +27,36 @@ const STONE = new THREE.Color('#8f8d86');
 const FEET = TROLL.halfHeight + TROLL.radius;
 
 // Delt form (geometri), egne materialer per troll (de blir til stein hver for seg)
-const ico = new THREE.IcosahedronGeometry(1, 1);
-const ico0 = new THREE.IcosahedronGeometry(1, 0);
-const sphere = new THREE.SphereGeometry(1, 8, 6);
-const legGeo = new THREE.CylinderGeometry(0.2, 0.25, 0.72, 7);
-const footGeo = new THREE.BoxGeometry(0.38, 0.18, 0.55);
-const upperArmGeo = new THREE.CylinderGeometry(0.17, 0.22, 0.75, 7);
-const foreArmGeo = new THREE.CylinderGeometry(0.21, 0.17, 0.62, 7);
-const clothGeo = new THREE.CylinderGeometry(0.66, 0.8, 0.42, 7, 1, true);
-const clubGeo = new THREE.CylinderGeometry(0.21, 0.1, 1.35, 7);
-const knobGeo = new THREE.DodecahedronGeometry(0.09, 0);
-const tuskGeo = new THREE.ConeGeometry(0.045, 0.16, 5);
-const earGeo = new THREE.ConeGeometry(0.1, 0.3, 5);
-const browGeo = new THREE.BoxGeometry(0.42, 0.08, 0.12);
+const ball = new THREE.SphereGeometry(1, 16, 12);
+const smallBall = new THREE.SphereGeometry(1, 8, 6);
+const thighGeo = new THREE.CylinderGeometry(0.24, 0.21, 0.4, 10, 1, true).translate(0, -0.2, 0);
+const shinGeo = new THREE.CylinderGeometry(0.2, 0.24, 0.38, 10, 1, true).translate(0, -0.19, 0);
+const upperArmGeo = new THREE.CylinderGeometry(0.19, 0.17, 0.62, 10, 1, true);
+const foreArmGeo = new THREE.CylinderGeometry(0.18, 0.24, 0.6, 10, 1, true);
+const clothGeo = (() => {
+  const g = new THREE.CylinderGeometry(0.66, 0.84, 0.5, 14, 2, true);
+  const p = g.getAttribute('position');
+  // Fillete kant nederst
+  for (let i = 0; i < p.count; i++) if (p.getY(i) < -0.2) p.setY(i, p.getY(i) + Math.sin(Math.atan2(p.getZ(i), p.getX(i)) * 7) * 0.07);
+  g.computeVertexNormals();
+  return g;
+})();
+const clubGeo = (() => {
+  const g = new THREE.CylinderGeometry(0.24, 0.1, 1.4, 10, 6);
+  const p = g.getAttribute('position');
+  // Knortete: stammen bulker ut her og der
+  for (let i = 0; i < p.count; i++) {
+    const k = 1 + Math.sin(p.getY(i) * 9 + Math.atan2(p.getZ(i), p.getX(i)) * 2) * 0.1;
+    p.setX(i, p.getX(i) * k);
+    p.setZ(i, p.getZ(i) * k);
+  }
+  g.computeVertexNormals();
+  return g;
+})();
+const coneGeo = new THREE.ConeGeometry(1, 1, 8);
+
+/** Trollet finnes i to slag: langt og tynt med lang nese, eller stort og bredt med kort nese. */
+export type TrollLook = 'thin' | 'big';
 
 type Phase = 'none' | 'windup' | 'recover';
 
@@ -53,6 +72,11 @@ export class Troll extends Monster {
   private readonly torso = new THREE.Group();
   private readonly head = new THREE.Group();
   private readonly legs: THREE.Group[] = [];
+  private readonly knees: THREE.Group[] = [];
+  private readonly tail = new THREE.Group();
+  private belly!: THREE.Mesh;
+  /** Hvilket slag troll dette er. */
+  readonly look: TrollLook;
   private readonly arms: THREE.Group[] = [];
   private readonly club = new THREE.Group();
   /** Fargen hvert materiale hadde før det ble til stein. */
@@ -105,108 +129,170 @@ export class Troll extends Monster {
     this.heading = this.yaw;
     this.wanderTo.copy(at);
     this.idleT = rng() * 2;
+    this.look = rng() < 0.5 ? 'thin' : 'big';
     this.build(new THREE.Color(skin));
     this.root.name = 'troll';
     physics.link(body, this.root);
   }
 
-  private mat(color: THREE.ColorRepresentation, opts: THREE.MeshStandardMaterialParameters = {}, glow = 0): THREE.MeshStandardMaterial {
-    const m = new THREE.MeshStandardMaterial({ color, roughness: 0.9, flatShading: true, emissive: color, emissiveIntensity: glow, ...opts });
+  private mat(color: THREE.ColorRepresentation, look: { gloss?: number; side?: THREE.Side } = {}, glow = 0): THREE.MeshLambertMaterial {
+    const m = solidPaint(color, { rim: 0.3, wrap: 0.5, shade: 0.48, gloss: look.gloss ?? 0 }, { emissive: color, emissiveIntensity: glow, side: look.side ?? THREE.FrontSide });
     m.userData.glow = glow;
     this.materials.push(m);
     this.colors.push(m.color.clone());
     return m;
   }
 
-  private part(geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D, x: number, y: number, z: number, sx: number, sy = sx, sz = sx): THREE.Mesh {
+  private part(geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D, x: number, y: number, z: number, sx: number, sy = sx, sz = sx, outline = false): THREE.Mesh {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z);
     m.scale.set(sx, sy, sz);
     m.castShadow = true;
+    // Konturen er like tykk uansett hvor mye delen er strukket
+    if (outline) addOutline(m, 0.035 / Math.min(sx, sy, sz));
     parent.add(m);
     return m;
   }
 
   /** Bygger trollet. Føttene er i y = 0 i `pivot`, og fram er -z. */
   private build(skinCol: THREE.Color): void {
+    const thin = this.look === 'thin';
     const skin = this.mat(skinCol);
     const belly = this.mat(skinCol.clone().lerp(new THREE.Color('#e8d9a8'), 0.35));
     const dark = this.mat(skinCol.clone().multiplyScalar(0.7));
-    const nose = this.mat(skinCol.clone().lerp(new THREE.Color('#c47a5a'), 0.45));
-    const moss = this.mat('#4f7a34');
+    const nose = this.mat(skinCol.clone().lerp(new THREE.Color('#c47a5a'), 0.5));
+    const moss = this.mat('#5f8f3c');
     const cloth = this.mat('#7a5232', { side: THREE.DoubleSide });
-    const wood = this.mat('#6e4a2c');
-    const bone = this.mat('#efe6cf', { roughness: 0.5 });
-    const eye = this.mat('#ffd76a', { roughness: 0.4 }, 0.55);
-    const pupil = this.mat('#1d1510', { roughness: 0.3 });
+    const wood = this.mat('#7a5433');
+    const bone = this.mat('#efe6cf', { gloss: 0.4 });
+    const eye = this.mat('#ffd76a', { gloss: 0.8 }, 0.55);
+    const pupil = this.mat('#1d1510');
+    const hair = this.mat('#4a4038');
+    const cap = this.mat('#d9543f');
 
     this.pivot.position.y = -FEET;
+    // Det tynne trollet er høyt og smalt, det store er bredt og tungt
+    this.pivot.scale.set(thin ? 0.84 : 1.1, thin ? 1.12 : 0.98, thin ? 0.84 : 1.1);
     this.root.add(this.pivot);
 
-    // Bein: korte og tjukke, med store, flate føtter
+    // Bein: korte og tjukke, med kne som bøyer seg og store, flate føtter med tær
     for (const side of [-1, 1]) {
       const hip = new THREE.Group();
       hip.position.set(side * 0.38, 0.86, 0.05);
-      this.part(legGeo, skin, hip, 0, -0.36, 0, 1);
-      this.part(footGeo, dark, hip, 0, -0.77, -0.08, 1);
+      this.part(ball, skin, hip, 0, 0, 0, 0.26);
+      this.part(thighGeo, skin, hip, 0, 0, 0, 1, 1, 1, true);
+      const knee = new THREE.Group();
+      knee.position.y = -0.4;
+      this.part(ball, skin, knee, 0, 0, 0, 0.225);
+      this.part(shinGeo, skin, knee, 0, 0, 0, 1, 1, 1, true);
+      this.part(ball, dark, knee, 0, -0.38, -0.1, 0.27, 0.15, 0.38, true);
+      for (const t of [-1, 0, 1]) this.part(smallBall, dark, knee, t * 0.15, -0.41, -0.43, 0.085, 0.07, 0.1);
+      hip.add(knee);
       this.pivot.add(hip);
       this.legs.push(hip);
+      this.knees.push(knee);
     }
 
     // Kroppen lener seg framover, med magen ut
     this.torso.position.y = 0.95;
     this.pivot.add(this.torso);
-    const cloth1 = this.part(clothGeo, cloth, this.torso, 0, 0.02, 0, 1);
+    const cloth1 = this.part(clothGeo, cloth, this.torso, 0, 0.0, 0, 1);
     cloth1.castShadow = false;
-    const chest = this.part(ico, skin, this.torso, 0, 0.68, 0, 0.86, 0.82, 0.72);
+    const chest = this.part(ball, skin, this.torso, 0, 0.68, 0, 0.84, 0.8, 0.7, true);
     chest.rotation.x = -0.3;
-    this.part(ico, belly, this.torso, 0, 0.48, -0.42, 0.56, 0.5, 0.32);
-    // Mose på skuldrene og ryggen
-    this.part(ico0, moss, this.torso, -0.5, 1.15, 0.22, 0.26, 0.15, 0.24);
-    this.part(ico0, moss, this.torso, 0.35, 1.2, 0.35, 0.2, 0.12, 0.2);
+    this.belly = this.part(ball, belly, this.torso, 0, 0.44, -0.3, thin ? 0.5 : 0.66, thin ? 0.46 : 0.58, thin ? 0.4 : 0.52, true);
+    this.part(smallBall, dark, this.torso, 0, 0.36, thin ? -0.69 : -0.8, 0.04);
+    // Pukkelrygg med mose, og et par små sopper som har slått rot
+    this.part(ball, skin, this.torso, 0, 1.08, 0.2, 0.74, 0.42, 0.5, true);
+    this.part(ball, moss, this.torso, -0.42, 1.36, 0.25, 0.3, 0.13, 0.26);
+    this.part(ball, moss, this.torso, 0.3, 1.4, 0.38, 0.24, 0.11, 0.22);
+    this.part(ball, moss, this.torso, 0, 1.0, 0.62, 0.34, 0.3, 0.12);
+    for (const [x, y, z, k] of [[-0.5, 1.5, 0.2, 1], [0.36, 1.52, 0.4, 0.75]] as const) {
+      this.part(smallBall, bone, this.torso, x, y, z, 0.03 * k, 0.07 * k, 0.03 * k);
+      this.part(smallBall, cap, this.torso, x, y + 0.07 * k, z, 0.075 * k, 0.045 * k, 0.075 * k);
+    }
 
-    // Hodet: lavt og framskutt, med potetnese, små øyne og hoggtenner
+    // Halen: en lang, tynn hale med dusk, som alle troll har
+    this.tail.position.set(0, 0.12, 0.56);
+    this.torso.add(this.tail);
+    let link: THREE.Object3D = this.tail;
+    for (let i = 0; i < 5; i++) {
+      const seg = new THREE.Group();
+      seg.position.set(0, i === 0 ? 0 : -0.02, i === 0 ? 0 : 0.17);
+      seg.rotation.x = i === 0 ? 0.5 : -0.28;
+      this.part(ball, skin, seg, 0, 0, 0.08, 0.06 - i * 0.006, 0.06 - i * 0.006, 0.11);
+      link.add(seg);
+      link = seg;
+    }
+    this.part(ball, hair, link, 0, 0, 0.24, 0.1, 0.1, 0.16);
+
+    // Hodet: lavt og framskutt, med underbitt, små gule øyne og store ører
     this.head.position.set(0, 1.42, -0.48);
     this.torso.add(this.head);
-    this.part(ico, skin, this.head, 0, 0, 0, 0.42, 0.4, 0.42);
-    const n = this.part(ico, nose, this.head, 0, -0.02, -0.42, 0.15, 0.14, 0.22);
-    n.rotation.x = -0.35;
-    const brow = this.part(browGeo, dark, this.head, 0, 0.17, -0.33, 1);
+    this.part(ball, skin, this.head, 0, 0, 0, 0.42, thin ? 0.46 : 0.4, 0.42, true);
+    this.part(ball, skin, this.head, 0, -0.2, -0.1, thin ? 0.3 : 0.38, 0.2, 0.34, true);
+    if (thin) {
+      // Lang, kroket nese med en vorte på tuppen
+      const n = this.part(coneGeo, nose, this.head, 0, -0.1, -0.62, 0.13, 0.62, 0.13, true);
+      n.rotation.x = -Math.PI / 2 - 0.28;
+      this.part(ball, nose, this.head, 0, 0.0, -0.4, 0.14, 0.13, 0.16);
+      this.part(smallBall, nose, this.head, 0.03, -0.17, -0.86, 0.045);
+    } else {
+      // Kort potetnese
+      const n = this.part(ball, nose, this.head, 0, -0.04, -0.44, 0.2, 0.18, 0.24, true);
+      n.rotation.x = -0.35;
+      this.part(smallBall, nose, this.head, 0.1, 0.0, -0.6, 0.04);
+    }
+    const brow = this.part(ball, dark, this.head, 0, 0.18, -0.3, 0.36, 0.085, 0.16);
     brow.rotation.x = -0.25;
     for (const side of [-1, 1]) {
-      this.part(sphere, eye, this.head, side * 0.14, 0.09, -0.36, 0.065);
-      this.part(sphere, pupil, this.head, side * 0.14, 0.09, -0.41, 0.032);
-      const tusk = this.part(tuskGeo, bone, this.head, side * 0.13, -0.19, -0.33, 1);
-      tusk.rotation.x = -0.25;
-      const ear = this.part(earGeo, skin, this.head, side * 0.42, 0.06, 0.02, 1);
-      ear.rotation.z = -side * (Math.PI / 2 + 0.3);
+      this.part(ball, eye, this.head, side * 0.15, 0.09, -0.35, 0.07);
+      this.part(smallBall, pupil, this.head, side * 0.15, 0.09, -0.405, 0.034);
+      this.part(smallBall, bone, this.head, side * 0.15 - 0.02, 0.115, -0.42, 0.012);
+      // Det store trollet har to hoggtenner, det tynne én skjev tann
+      if (!thin || side > 0) {
+        const tusk = this.part(coneGeo, bone, this.head, side * 0.16, -0.14, -0.36, 0.045, thin ? 0.12 : 0.2, 0.045);
+        tusk.rotation.x = -0.2;
+        tusk.rotation.z = side * -0.15;
+      }
+      const ear = this.part(coneGeo, skin, this.head, side * (thin ? 0.52 : 0.46), 0.08, 0.04, thin ? 0.13 : 0.11, thin ? 0.5 : 0.34, 0.05, true);
+      ear.rotation.z = -side * (Math.PI / 2 + 0.25);
+      ear.rotation.y = side * 0.3;
     }
-    // En tust med mose på toppen
-    this.part(ico0, moss, this.head, 0, 0.38, 0.05, 0.2, 0.13, 0.2);
-    this.part(ico0, moss, this.head, 0.12, 0.33, 0.14, 0.12, 0.09, 0.12);
+    // Mose og bustete hår på toppen
+    this.part(ball, moss, this.head, 0, 0.36, 0.06, 0.26, 0.14, 0.26);
+    for (const [x, z, tilt] of [[-0.14, 0.12, -0.5], [0.1, 0.16, 0.4], [0, 0.22, 0], [0.2, 0.05, 0.8], [-0.22, 0.02, -0.9]] as const) {
+      const tuft = this.part(coneGeo, hair, this.head, x, thin ? 0.52 : 0.44, z, 0.05, thin ? 0.34 : 0.2, 0.05);
+      tuft.rotation.z = -tilt * 0.6;
+      tuft.rotation.x = 0.5;
+    }
 
-    // Lange armer som henger nesten ned til knærne
+    // Lange armer som henger nesten ned til knærne, med svære never
     for (const side of [-1, 1]) {
       const sh = new THREE.Group();
       sh.position.set(side * 0.86, 1.0, -0.12);
       this.torso.add(sh);
-      this.part(upperArmGeo, skin, sh, 0, -0.38, 0, 1);
-      this.part(foreArmGeo, skin, sh, 0, -0.95, 0, 1);
-      this.part(ico, dark, sh, 0, -1.3, 0, 0.25);
+      this.part(ball, skin, sh, 0, 0, 0, 0.27, 0.27, 0.27, true);
+      this.part(upperArmGeo, skin, sh, 0, -0.36, 0, 1, 1, 1, true);
+      this.part(ball, skin, sh, 0, -0.67, 0, 0.19);
+      this.part(foreArmGeo, skin, sh, 0, -0.97, 0, 1, 1, 1, true);
+      this.part(ball, dark, sh, 0, -1.32, 0, 0.27, 0.25, 0.27, true);
+      for (const t of [-1, 0, 1]) this.part(smallBall, dark, sh, t * 0.13, -1.42, -0.16, 0.08);
       this.arms.push(sh);
     }
-    // Klubba i høyre hånd: en knortete trestamme
+    // Klubba i høyre hånd: en knortete trestamme med kvister og mose
     this.club.position.set(0, -1.3, 0);
-    this.part(clubGeo, wood, this.club, 0, -0.6, 0, 1);
-    this.part(knobGeo, wood, this.club, 0.17, -0.85, 0.02, 1);
-    this.part(knobGeo, wood, this.club, -0.12, -1.05, 0.1, 1.2);
-    this.part(knobGeo, wood, this.club, 0.03, -1.15, -0.17, 1);
-    this.part(ico0, moss, this.club, 0, -1.25, 0, 0.13, 0.06, 0.13);
+    this.part(clubGeo, wood, this.club, 0, -0.6, 0, 1, 1, 1, true);
+    this.part(ball, wood, this.club, 0.19, -0.85, 0.02, 0.1);
+    this.part(ball, wood, this.club, -0.15, -1.05, 0.1, 0.12);
+    this.part(ball, wood, this.club, 0.03, -1.15, -0.2, 0.1);
+    this.part(ball, wood, this.club, 0, -1.3, 0, 0.245, 0.1, 0.245);
+    this.part(ball, moss, this.club, 0.05, -1.33, 0.05, 0.17, 0.08, 0.17);
     this.arms[1].add(this.club);
   }
 
   protected barHeight(): number {
-    return 1.85;
+    return this.look === 'thin' ? 2.1 : 1.9;
   }
 
   private grounded(w: MonsterWorld): boolean {
@@ -461,25 +547,41 @@ export class Troll extends Monster {
     this.clubTilt += (tc - this.clubTilt) * kk;
     this.lean += (tLean - this.lean) * kk;
 
-    // Gangen: tunge skritt, armene svinger, kroppen duver
+    // Gangen: tunge skritt. Foten løftes med bøyd kne og settes ned med et dunk,
+    // kroppen velter vekten over på det beinet som står, og armene henger etter.
     const sp = Math.min(1, this.walk / TROLL.run);
     this.stride += this.walk * dt * 2.1;
     const s = Math.sin(this.stride);
-    const swing = sp > 0.05 ? 0.55 * Math.min(1, sp * 1.6) : 0;
-    this.legs[0].rotation.x = s * swing;
-    this.legs[1].rotation.x = -s * swing;
+    const c = Math.cos(this.stride);
+    const swing = sp > 0.05 ? 0.6 * Math.min(1, sp * 1.6) : 0;
+    // Beinet henger litt i ytterstillingene, så skrittet ser tungt ut
+    const heavy = Math.sign(s) * Math.pow(Math.abs(s), 0.7);
+    this.legs[0].rotation.x = heavy * swing;
+    this.legs[1].rotation.x = -heavy * swing;
+    this.knees[0].rotation.x = -Math.max(0, c) * swing * 1.5;
+    this.knees[1].rotation.x = -Math.max(0, -c) * swing * 1.5;
     const attacking = this.phase !== 'none';
-    this.arms[0].rotation.x = this.aimL + (attacking ? 0 : -s * swing * 0.6);
-    this.arms[1].rotation.x = this.aimR + (attacking ? 0 : s * swing * 0.4);
-    this.arms[0].rotation.z = -0.12;
-    this.arms[1].rotation.z = 0.12;
+    const lag = Math.sin(this.stride - 0.5);
+    this.arms[0].rotation.x = this.aimL + (attacking ? 0 : -lag * swing * 0.6);
+    this.arms[1].rotation.x = this.aimR + (attacking ? 0 : lag * swing * 0.4);
+    this.arms[0].rotation.z = -0.12 - Math.abs(lag) * swing * 0.08;
+    this.arms[1].rotation.z = 0.12 + Math.abs(lag) * swing * 0.08;
     this.club.rotation.x = this.clubTilt;
-    this.torso.rotation.x = this.lean - sp * 0.08;
-    this.torso.rotation.z = s * swing * 0.06;
-    this.torso.position.y = 0.95 + Math.abs(Math.cos(this.stride)) * 0.06 * Math.min(1, sp * 2);
-    // Pust når det står stille
+    this.torso.rotation.x = this.lean - sp * 0.1;
+    this.torso.rotation.z = s * swing * 0.14;
+    this.torso.rotation.y = s * swing * 0.12;
+    // Dunket når foten treffer bakken: kroppen synker og magen disser
+    const plant = Math.pow(Math.abs(s), 6) * Math.min(1, sp * 2);
+    this.torso.position.y = 0.95 + Math.abs(c) * 0.05 * Math.min(1, sp * 2) - plant * 0.09;
+    const thin = this.look === 'thin';
     const t = performance.now() / 1000;
-    this.head.rotation.x = Math.sin(t * 1.6 + this.body.handle) * 0.05;
+    const breath = Math.sin(t * 1.6 + this.body.handle) * 0.02;
+    this.belly.scale.set((thin ? 0.5 : 0.66) * (1 + plant * 0.07), (thin ? 0.46 : 0.58) * (1 - plant * 0.1 + breath), (thin ? 0.4 : 0.52) * (1 + plant * 0.07 + breath));
+    this.head.rotation.z = -s * swing * 0.1;
+    this.tail.rotation.y = Math.sin(this.stride - 1) * swing * 0.6 + Math.sin(t * 0.9 + this.body.handle) * 0.15;
+    this.tail.rotation.x = Math.sin(t * 1.3 + this.body.handle) * 0.08 + plant * 0.2;
+    // Pust når det står stille
+    this.head.rotation.x = Math.sin(t * 1.6 + this.body.handle) * 0.05 + plant * 0.08;
     // Et dunk for hvert skritt
     const step = Math.floor(this.stride / Math.PI);
     if (step !== this.lastStep) {
