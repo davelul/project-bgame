@@ -85,7 +85,15 @@ export const SOUL_STATS: readonly { id: SoulStat; name: string; text: string; ma
 ];
 
 /** Boss souls første gang du slår hver sjef (samme rekkefølge som sjefene). */
-export const SOULS_FOR_BOSS = [3, 4, 5, 8] as const;
+export const SOULS_FOR_BOSS = [3, 5, 8] as const;
+/** Bumpes når sjefene byttes ut, så «slått før» gjelder de nye sjefene. */
+export const BOSS_SET = 2;
+
+/** Gjenstander du får fra sjefene. Lagres for godt, og vises på utstyr-siden. */
+export type ItemId = 'slimeCrown';
+export const ITEMS: readonly { id: ItemId; name: string; from: string; text: string }[] = [
+  { id: 'slimeCrown', name: 'Slimkongens krone', from: 'Slimkongen', text: 'Gir en bonus som bestemmes senere.' },
+];
 
 export interface MetaState {
   /** Exp samlet totalt mot neste permanente nivå. */
@@ -96,10 +104,14 @@ export interface MetaState {
   bossesBeaten: number[];
   talents: Partial<Record<TalentId, number>>;
   soulStats: Partial<Record<SoulStat, number>>;
+  /** Gjenstander fra sjefene. */
+  items: ItemId[];
+  /** Hvilket sett med sjefer `bossesBeaten` gjelder. */
+  bossSet: number;
 }
 
 export function newMeta(): MetaState {
-  return { exp: 0, level: 1, souls: 0, bossesBeaten: [], talents: {}, soulStats: {} };
+  return { exp: 0, level: 1, souls: 0, bossesBeaten: [], talents: {}, soulStats: {}, items: [], bossSet: BOSS_SET };
 }
 
 /** Exp som trengs fra `level` til neste permanente nivå. */
@@ -253,7 +265,9 @@ export function sanitizeMeta(raw: unknown): MetaState {
   m.exp = num(r.exp, 0);
   m.level = num(r.level, 1);
   m.souls = num(r.souls, 0);
-  if (Array.isArray(r.bossesBeaten)) m.bossesBeaten = r.bossesBeaten.filter((b): b is number => typeof b === 'number');
+  // Nye sjefer: de gamle «slått før» gjelder ikke lenger (sjelene du fikk beholder du)
+  if (Array.isArray(r.bossesBeaten) && r.bossSet === BOSS_SET) m.bossesBeaten = r.bossesBeaten.filter((b): b is number => typeof b === 'number');
+  if (Array.isArray(r.items)) m.items = ITEMS.filter((it) => (r.items as unknown[]).includes(it.id)).map((it) => it.id);
   if (r.talents && typeof r.talents === 'object') {
     for (const t of TALENTS) {
       const v = (r.talents as Record<string, unknown>)[t.id];

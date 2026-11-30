@@ -1,6 +1,6 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { PLAYER_GROUPS } from '../physics/groups';
+import { CAMERA_GROUPS } from '../physics/groups';
 import { BODY } from './PlayerController';
 
 /**
@@ -16,6 +16,8 @@ export class CameraRig {
   mode: ViewMode = 'third';
   /** Vis tredjeperson uansett valgt modus (f.eks. mens magikeren ligger besvimt). */
   forceThird = false;
+  /** Minste avstand bak magikeren i tredjeperson (f.eks. når Slimkongen har slukt deg, så du ser ham utenfra). */
+  pullBack = 0;
   /** Ønsket avstand bak spilleren i tredjeperson (musehjul). */
   thirdDistance = 4.2;
   /** Grunnfølsomhet, ganges med spillerens innstilling. */
@@ -109,12 +111,12 @@ export class CameraRig {
     const shoulder = new THREE.Vector3(0.45, 0.15, 0).applyQuaternion(rot).multiplyScalar(this.blend);
     const pivot = eye.clone().add(shoulder);
     const back = new THREE.Vector3(0, 0, 1).applyQuaternion(rot);
-    let wanted = this.thirdDistance * this.blend;
+    let wanted = Math.max(this.thirdDistance, this.pullBack) * this.blend;
 
     // Ikke la kameraet gå gjennom trær og steiner
     if (wanted > 0.01) {
       const ray = new this.R.Ray(pivot, back);
-      const hit = this.world.castRay(ray, wanted + 0.3, true, undefined, PLAYER_GROUPS, exclude);
+      const hit = this.world.castRay(ray, wanted + 0.3, true, undefined, CAMERA_GROUPS, exclude);
       if (hit) wanted = Math.max(0.2, Math.min(wanted, hit.timeOfImpact - 0.3));
     }
     // Trekk inn raskt, slipp ut rolig

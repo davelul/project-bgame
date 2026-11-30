@@ -7,6 +7,7 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { SlimeSounds } from '../audio/SlimeSounds';
+import type { KingSounds } from '../audio/KingSounds';
 import type { SpiderSounds } from '../audio/SpiderSounds';
 import type { TrollSounds } from '../audio/TrollSounds';
 import type { Explosion } from '../magic/blast';
@@ -16,6 +17,8 @@ import { blastDamage, inStroke, MONSTERS, pickSpawn, roomFor, splitInto, threatO
 import { Slime, SLIME_COLORS } from './Slime';
 import { Spider, SPIDER_COLORS } from './Spider';
 import { Troll, TROLL_SKINS } from './Troll';
+import { KING } from './kingMath';
+import { SlimeKing } from './SlimeKing';
 
 export class Monsters {
   readonly group = new THREE.Group();
@@ -36,6 +39,7 @@ export class Monsters {
     private readonly slimeSounds: SlimeSounds,
     private readonly trollSounds: TrollSounds,
     private readonly spiderSounds: SpiderSounds,
+    private readonly kingSounds: KingSounds,
     /** Er (x, z) et lovlig sted å dukke opp (ikke i vann eller hus)? */
     private readonly spawnOk: (x: number, z: number) => boolean,
   ) {
@@ -72,6 +76,22 @@ export class Monsters {
     return s;
   }
 
+  /** Slimkongen (eller en av de små han deler seg i). */
+  spawnSlimeKing(at: THREE.Vector3, hp: number, rng: () => number, opts: ConstructorParameters<typeof SlimeKing>[5] = {}): SlimeKing {
+    const k = new SlimeKing(this.physics, at, hp, this.kingSounds, rng, opts);
+    k.boss = true;
+    k.mode = 'chase';
+    k.spawnMinion = (p, vel) => {
+      const color = ['#ff8fb1', '#7ad7ff', '#ffd166', '#c59bff'][Math.floor(rng() * 4)]!;
+      const size: SlimeSize = k.small ? 0 : rng() < 0.35 ? 1 : 0;
+      this.spawnSlime(size, color, new THREE.Vector3(p.x, p.y, p.z), rng, vel).mode = 'chase';
+    };
+    this.list.push(k);
+    this.byCollider.set(k.collider.handle, k);
+    this.group.add(k.root, k.fx);
+    return k;
+  }
+
   /** Hvor mye av et smell monsteret med dette legemet tar imot (trollet er tungt). */
   pushResist(body: RAPIER.RigidBody): number {
     if (body.numColliders() === 0) return 1;
@@ -90,6 +110,7 @@ export class Monsters {
     let n = 0;
     for (const m of this.list) {
       if (m.dead) continue;
+      if (m instanceof SlimeKing) continue;
       n += m instanceof Troll ? threatOf('troll') : m instanceof Spider ? threatOf('spider') : threatOf('slime', (m as Slime).size);
     }
     return n;
@@ -229,6 +250,22 @@ export class Monsters {
     this.defeated++;
     const c = m.centre();
     const at = new THREE.Vector3(c.x, c.y, c.z);
+    if (m instanceof SlimeKing) {
+      // Den store revner i to små konger (før onDeath, så sjefen vet om dem)
+      this.goo(at, '#5fd35a', 2, w);
+      this.goo(at, '#ff5a3a', 2, w);
+      if (!m.small) {
+        this.kingSounds.split(c.x, c.y, c.z);
+        w.shake(0.6, c.x, c.z);
+        const ground = w.groundAt(c.x, c.z);
+        for (const side of [-1, 1]) {
+          const kid = this.spawnSlimeKing(new THREE.Vector3(c.x, ground, c.z), m.maxHp * KING.splitShare, w.rng, { small: true, crown: side < 0, sulky: side > 0 });
+          const a = Math.atan2(w.player.x - c.x, w.player.z - c.z) + side * Math.PI * 0.5;
+          kid.launch(c.x + Math.sin(a) * 5, c.z + Math.cos(a) * 5, w);
+          m.kids.push(kid);
+        }
+      } else this.kingSounds.land(c.x, c.y, c.z, 0.55, true);
+    }
     this.onDeath?.(m, c.x, c.y, c.z);
     if (m instanceof Slime) {
       this.goo(at, m.color, m.size, w);
@@ -273,6 +310,7 @@ export class Monsters {
     if (i >= 0) this.list.splice(i, 1);
     for (const [h, x] of this.byCollider) if (x === m) this.byCollider.delete(h);
     this.group.remove(m.root);
+    if (m.fx) this.group.remove(m.fx);
     this.physics.unlink(m.body);
     if (this.physics.alive(m.body)) this.physics.world.removeRigidBody(m.body);
     m.dispose();

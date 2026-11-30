@@ -20,6 +20,8 @@ export function groups(membership: number, filter: number): number {
 /** Spilleren og kameraet: kolliderer med alt unntatt rusk og den slappe kroppen. */
 export const PLAYER_GROUPS = groups(GROUP.PLAYER, 0xffff & ~GROUP.DEBRIS & ~GROUP.RAGDOLL);
 /** Rusk: kolliderer med alt unntatt spilleren. */
+/** Kameraet: stopper ved trær og vegger, men ikke ved monstre (store sjefer ville dratt det helt inn). */
+export const CAMERA_GROUPS = groups(GROUP.PLAYER, 0xffff & ~GROUP.DEBRIS & ~GROUP.RAGDOLL & ~GROUP.MONSTER);
 export const DEBRIS_GROUPS = groups(GROUP.DEBRIS, 0xffff & ~GROUP.PLAYER);
 /** Den slappe kroppen når magikeren besvimer: treffer verden, ting og rusk, men ikke spilleren eller seg selv. */
 export const RAGDOLL_GROUPS = groups(GROUP.RAGDOLL, 0xffff & ~GROUP.PLAYER & ~GROUP.RAGDOLL);

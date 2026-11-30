@@ -92,7 +92,7 @@ export const HEART = {
   /** Liv den gir. */
   heal: 15,
   /** Sjansen for at et monster slipper en. */
-  chance: { swarm: 0.004, beetle: 0.012, slime: 0.04, spider: 0.15, troll: 0.3 },
+  chance: { swarm: 0.004, beetle: 0.012, slime: 0.04, spider: 0.15, troll: 0.3, king: 0.6 },
 } as const;
 
 export function tierOf(value: number): number {

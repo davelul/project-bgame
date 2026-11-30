@@ -55,7 +55,7 @@ export class RunResults {
     this.root.innerHTML = `
       <div class="results-panel ${r.won ? 'won' : 'lost'}">
         <div class="results-title">${r.won ? 'Du vant!' : 'Du besvimte …'}</div>
-        <div class="results-sub">${r.won ? 'Skogens herre er slått' : 'Runden er over'}</div>
+        <div class="results-sub">${r.won ? 'Trollet er slått' : 'Runden er over'}</div>
         <div class="results-stats">
           <div><b>${formatTime(r.time)}</b><span>Tid</span>${star(news.time || news.win)}</div>
           <div><b>${r.kills}</b><span>Beseiret</span>${star(news.kills)}</div>
