@@ -3,7 +3,7 @@ import { createRng, pick, range, valueNoise2D } from '../core/random';
 import { paintedMaterial, type PaintPalette } from './painted/paint';
 import { BROOK, isInBuilding, nearestOnLine, PATH, WORLD } from './layout';
 import type { Terrain } from './Terrain';
-import { isInPond } from './terrainHeight';
+import { isInGorge, isInPond } from './terrainHeight';
 
 /**
  * Gress og blomster som instanser (tusenvis tegnes med ett kall), malt i
@@ -41,7 +41,7 @@ function spot(rng: () => number, r: number, home: number): [number, number] {
 
 /** I bekken eller midt på stien? Der vokser det ikke gress. */
 function inWater(x: number, z: number): boolean {
-  return nearestOnLine(x, z, BROOK.points).d < BROOK.width * 0.9 || nearestOnLine(x, z, PATH.points).d < PATH.width * 0.45;
+  return isInGorge(x, z, 0.3) || nearestOnLine(x, z, BROOK.points).d < BROOK.width * 0.9 || nearestOnLine(x, z, PATH.points).d < PATH.width * 0.45;
 }
 
 /** Brukes ikke til fargene (de kommer fra hver tust), men materialet trenger en palett. */

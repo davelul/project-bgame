@@ -5,7 +5,7 @@ import { buildLeafClump, GREEN_PALETTES } from './painted/PaintedTree';
 import { TreeLeaves } from './painted/TreeLeaves';
 import { isInBuilding, isOpenGround, WORLD } from './layout';
 import type { Terrain } from './Terrain';
-import { isInPond } from './terrainHeight';
+import { isInGorge, isInPond } from './terrainHeight';
 
 /**
  * Smått som vokser på skogbunnen i den store skogen: bregner som vaier,
@@ -38,7 +38,7 @@ export class Undergrowth {
         const r = Math.sqrt(range(rng, min * min, max * max));
         const x = Math.cos(a) * r;
         const z = Math.sin(a) * r;
-        if (isInPond(x, z, 2) || isInBuilding(x, z, 2) || isOpenGround(x, z, 0.6)) continue;
+        if (isInPond(x, z, 2) || isInBuilding(x, z, 2) || isOpenGround(x, z, 0.6) || isInGorge(x, z, 1.5)) continue;
         return [x, z];
       }
       return null;

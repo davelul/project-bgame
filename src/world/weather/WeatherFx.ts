@@ -11,6 +11,7 @@ import { createMood, type Mood } from '../mood';
 import type { Quality } from '../../core/settings';
 import type { Particles } from '../../fx/Particles';
 import type { WeatherState } from './weather';
+import { waterUniforms } from '../water/paintedWater';
 
 /** Fargene himmelen glir mellom. */
 const SKY = {
@@ -260,6 +261,19 @@ export class WeatherFx {
     this.cloudMat.opacity = 1 - p.fog * 0.92;
     this.clouds.visible = this.cloudMat.opacity > 0.02;
     this.applyMood();
+    // Vannet farges av lyset akkurat nå, og speiler himmelen
+    {
+      const sunK = (this.sun.intensity / SUN.intensity) * 0.55;
+      const hemiK = (this.hemi.intensity / SUN.hemi) * 0.5;
+      waterUniforms.uLight.value.setRGB(
+        this.sun.color.r * sunK + this.hemi.color.r * hemiK,
+        this.sun.color.g * sunK + this.hemi.color.g * hemiK,
+        this.sun.color.b * sunK + this.hemi.color.b * hemiK,
+      );
+      waterUniforms.uSky.value.copy(this.skyU.horizonColor.value as THREE.Color).lerp(this.skyU.topColor.value as THREE.Color, 0.45);
+      waterUniforms.uGlitter.value = sunny * (1 - p.fog) * Math.min(1, this.mood.sun * 1.5);
+      waterUniforms.uTime.value = this.time;
+    }
     const drift = 2 + w.strength * 9;
     const cam = camera.getWorldPosition(this.v.set(0, 0, 0));
     const cx = cam.x;

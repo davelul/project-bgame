@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { BROOK, isOpenGround, nearestOnLine, PATH, WORLD } from './layout';
 import { Terrain } from './Terrain';
-import { baseHeight, brookBed } from './terrainHeight';
+import { baseHeight, brookBed, brookLength, fallPool, isInGorge } from './terrainHeight';
 
 describe('terreng', () => {
   const terrain = new Terrain();
@@ -85,6 +85,18 @@ describe('den store skogen', () => {
     }
     // Ender under vannflaten i dammen
     expect(brookBed(1)).toBeLessThan(WORLD.pond.waterLevel);
+  });
+
+  it('fossen faller flere meter ned i en kulp', () => {
+    const total = brookLength();
+    const above = brookBed((BROOK.fall.lip - 1) / total);
+    const below = brookBed((BROOK.fall.lip + 1) / total);
+    expect(above - below).toBeGreaterThan(5);
+    // Kulpen er en skål som er dypere enn bekken, midt i kløfta
+    const pool = fallPool();
+    expect(baseHeight(pool.x, pool.z)).toBeLessThan(pool.level - 0.5);
+    expect(isInGorge(pool.x, pool.z)).toBe(true);
+    expect(isInGorge(0, 0)).toBe(false);
   });
 
   it('bekken har gravd seg ned i bakken', () => {

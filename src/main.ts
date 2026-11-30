@@ -74,6 +74,7 @@ import { WaterSounds } from './audio/WaterSounds';
 import { Water, type FloatInfo } from './world/water/Water';
 import { BROOK, nearestOnLine, WORLD } from './world/layout';
 import { brookBed } from './world/terrainHeight';
+import { waterUniforms } from './world/water/paintedWater';
 import { FallingLeaves } from './world/FallingLeaves';
 import { Monsters } from './enemies/Monsters';
 import { TestPanel } from './ui/TestPanel';
@@ -691,6 +692,8 @@ async function main(): Promise<void> {
     new WaterSounds(audio),
   );
   gfx.scene.add(water.group);
+  // Froskene plasker når de stuper i dammen
+  forest.pond.onPlop = (x, z) => water.splash(x, z, 0.12);
   fireball.water = water;
   fireball.onFizzle = (p) => {
     water.splash(p.x, p.z, 0.3, false);
@@ -1643,6 +1646,8 @@ async function main(): Promise<void> {
       const mood = moodAt(moodPreview ?? (survival.active ? survival.time : null), weatherFx.mood);
       sunDirectionFor(mood.elevation, gfx.sunDirection);
       skySun.copy(gfx.sunDirection);
+      waterUniforms.uSunDir.value.copy(gfx.sunDirection);
+      forest.brook.setView(gfx.renderer.domElement.height / gfx.renderer.getPixelRatio(), gfx.camera.fov);
       gfx.post.setLook({ tint: mood.tint, shadowTint: mood.shadowTint, saturation: mood.saturation, contrast: mood.contrast, bloom: mood.bloom, rays: mood.rays * (1 - wp.cloud * 0.8) * (1 - wp.fog), rayColor: mood.sunColor });
       forest.motes.setGlow(mood.glow);
       weatherFx.update(frameDt, weather, gfx.camera, feet, playing, rainShelter, lightning.flash);
@@ -1652,6 +1657,7 @@ async function main(): Promise<void> {
         const r = Math.sqrt(Math.random()) * WORLD.pond.radius * 0.85;
         water.ripple(WORLD.pond.x + Math.cos(a) * r, WORLD.pond.z + Math.sin(a) * r, 0.35 + Math.random() * 0.3);
       }
+      forest.pond.update(time, frameDt, feet.x, feet.z);
       water.update(frameDt);
       monsters.update(frameDt, gfx.camera);
       // Svermen og bølgene står stille i pausen og menyen

@@ -46,12 +46,15 @@ function landHeight(x: number, z: number): number {
 /**
  * Bunnen av bekken langs veien fra kilden (0) til dammen (1). Vann renner
  * aldri oppover, så bunnen går bare nedover: der bakken stiger, graver
- * bekken seg dypere ned.
+ * bekken seg dypere ned. Øverst renner den bratt ned til kanten av fossen,
+ * faller ned i kulpen, og renner så videre i en jevn bakke ned til dammen.
  */
 const BED_STEPS = 256;
 let bedTable: Float32Array | null = null;
-function bedTableGet(): Float32Array {
-  if (bedTable) return bedTable;
+let course: { lens: number[]; total: number } | null = null;
+
+function courseGet(): { lens: number[]; total: number } {
+  if (course) return course;
   const pts = BROOK.points;
   const lens: number[] = [];
   let total = 0;
@@ -60,17 +63,53 @@ function bedTableGet(): Float32Array {
     lens.push(l);
     total += l;
   }
-  const table = new Float32Array(BED_STEPS + 1);
+  return (course = { lens, total });
+}
+
+/** Hvor lang bekken er (m). */
+export function brookLength(): number {
+  return courseGet().total;
+}
+
+/** Punktet `d` meter nedover bekken fra kilden. */
+export function brookPoint(d: number): [number, number] {
+  const { lens, total } = courseGet();
+  const pts = BROOK.points;
+  let left = Math.max(0, Math.min(total, d));
+  let i = 0;
+  while (i < lens.length - 1 && left > lens[i]!) left -= lens[i++]!;
+  const k = Math.min(1, left / lens[i]!);
+  return [pts[i]![0] + (pts[i + 1]![0] - pts[i]![0]) * k, pts[i]![1] + (pts[i + 1]![1] - pts[i]![1]) * k];
+}
+
+function bedTableGet(): Float32Array {
+  if (bedTable) return bedTable;
+  const { total } = courseGet();
+  const { fall } = BROOK;
+  const raw = new Float32Array(BED_STEPS + 1);
   let low = Infinity;
   for (let s = 0; s <= BED_STEPS; s++) {
-    let d = (s / BED_STEPS) * total;
-    let i = 0;
-    while (i < lens.length - 1 && d > lens[i]!) d -= lens[i++]!;
-    const k = Math.min(1, d / lens[i]!);
-    const x = pts[i]![0] + (pts[i + 1]![0] - pts[i]![0]) * k;
-    const z = pts[i]![1] + (pts[i + 1]![1] - pts[i]![1]) * k;
+    const [x, z] = brookPoint((s / BED_STEPS) * total);
     low = Math.min(low, landHeight(x, z) - BROOK.depth);
-    table[s] = low;
+    raw[s] = low;
+  }
+  // Nedenfor fossen jevnes bunnen ut over noen meter, så vannet renner i en myk
+  // bakke uten knekk. (Snittet av noe som bare går nedover, går også bare nedover.)
+  const per = total / BED_STEPS;
+  const win = Math.max(1, Math.round(4 / per));
+  const smoothAt = (s: number): number => {
+    let sum = 0;
+    for (let k = -win; k <= win; k++) sum += raw[Math.min(BED_STEPS, Math.max(0, s + k))]!;
+    return sum / (win * 2 + 1);
+  };
+  // Kulpen under fossen ligger på høyde med bekken der den renner ut av kløfta
+  const pool = smoothAt(Math.round((fall.poolEnd / total) * BED_STEPS));
+  const table = new Float32Array(BED_STEPS + 1);
+  for (let s = 0; s <= BED_STEPS; s++) {
+    const d = (s / BED_STEPS) * total;
+    if (d < fall.lip) table[s] = raw[s]!;
+    else if (d <= fall.poolEnd) table[s] = pool;
+    else table[s] = Math.min(pool, smoothAt(s));
   }
   bedTable = table;
   return table;
@@ -84,16 +123,46 @@ export function brookBed(t: number): number {
   return table[i]! + (table[i + 1]! - table[i]!) * (f - i);
 }
 
+/** Høyden på vannflaten i bekken `t` (0–1) langs bekken. */
+export function brookSurface(t: number): number {
+  return brookBed(t) + BROOK.water;
+}
+
+/** Kulpen under fossen: midten, hvor stor den er og hvor høyt vannet står. */
+export function fallPool(): { x: number; z: number; radius: number; level: number } {
+  const { fall } = BROOK;
+  const [x, z] = brookPoint(fall.poolAt);
+  return { x, z, radius: fall.poolRadius, level: brookSurface(fall.poolAt / brookLength()) };
+}
+
+/** Er (x, z) i kulpen under fossen eller i kløfta rundt den? */
+export function isInGorge(x: number, z: number, margin = 0): boolean {
+  const p = fallPool();
+  return Math.hypot(x - p.x, z - p.z) < p.radius + BROOK.fall.wall + margin;
+}
+
 export function baseHeight(x: number, z: number): number {
-  const h = landHeight(x, z);
+  let h = landHeight(x, z);
   const b = nearestOnLine(x, z, BROOK.points);
   // Bekkefaret: bunnen i midten, slake bredder ut til sidene
   const w = BROOK.width;
   const k = 1 - smoothstep(w * 0.35, w * 1.6, b.d);
-  if (k <= 0) return h;
-  const bed = brookBed(b.t);
-  return Math.min(h, h * (1 - k) + bed * k);
+  if (k > 0) h = Math.min(h, h * (1 - k) + brookBed(b.t) * k);
+  // Kløfta rundt kulpen: bratte vegger ned til en rund skål
+  if (Math.abs(x - GORGE_NEAR[0]) < 24 && Math.abs(z - GORGE_NEAR[1]) < 24) {
+    const p = fallPool();
+    const { fall } = BROOK;
+    const d = Math.hypot(x - p.x, z - p.z);
+    const g = 1 - smoothstep(p.radius, p.radius + fall.wall, d);
+    if (g > 0) {
+      const floor = p.level - BROOK.water - fall.poolDepth * (1 - smoothstep(p.radius * 0.3, p.radius, d));
+      h = Math.min(h, h * (1 - g) + floor * g);
+    }
+  }
+  return h;
 }
+/** Omtrent der fossen er, så resten av kartet slipper å regne på kløfta. */
+const GORGE_NEAR = BROOK.points[0]!;
 
 /** Er punktet under vann? */
 export function isInPond(x: number, z: number, margin = 0): boolean {

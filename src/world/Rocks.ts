@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { createRng, range } from '../core/random';
 import { BROOK, isInBuilding, isOpenGround, WORLD } from './layout';
 import type { Terrain } from './Terrain';
-import { isInPond } from './terrainHeight';
+import { isInGorge, isInPond } from './terrainHeight';
 import { SectorBatch } from './SectorBatch';
 
 /** Steiner i lysningen og ved dammen, med mose på toppen av noen. */
@@ -78,7 +78,7 @@ export class Rocks {
       const r = range(rng, WORLD.outerForest.min, WORLD.playRadius + 4);
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
-      if (isOpenGround(x, z, 2)) continue;
+      if (isOpenGround(x, z, 2) || isInGorge(x, z, 4)) continue;
       const big = r > WORLD.rimStart ? range(rng, 1.4, 3.2) : range(rng, 0.7, 2.2);
       add(x, z, big, rng() < 0.7);
       placed++;
@@ -95,7 +95,7 @@ export class Rocks {
       const off = side * range(rng, BROOK.width * 0.9, BROOK.width * 1.6);
       const x = ax + (bx - ax) * k + (-(bz - az) / len) * off;
       const z = az + (bz - az) * k + ((bx - ax) / len) * off;
-      if (Math.hypot(x, z) < WORLD.clearing.radius + 2) continue;
+      if (Math.hypot(x, z) < WORLD.clearing.radius + 2 || isInGorge(x, z, 3)) continue;
       add(x, z, range(rng, 0.3, 0.7), rng() < 0.5);
     }
     this.group.name = 'rocks';
