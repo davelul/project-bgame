@@ -103,17 +103,20 @@ import {
   rangeMul,
   rechargeMul,
   reachMul,
-  regenRate,
   rollCards,
   shockDamage,
   speedMul,
   type Build,
   type Card,
+  HEAL_AMOUNT,
 } from './game/upgrades';
 import { HEALTH } from './player/health';
 import { VOID } from './magic/voidMath';
-import { EXP, MONSTER_EXP } from './game/expMath';
-import { SWARM } from './enemies/swarmMath';
+import { EXP, HEART, MONSTER_EXP } from './game/expMath';
+import { ringSpot, SWARM } from './enemies/swarmMath';
+import { Bosses } from './game/Bosses';
+import { NO_RECORDS, updateRecords } from './game/records';
+import { RunResults } from './ui/RunResults';
 
 /**
  * Skoglysning og magiker, med startmeny (velg magiker og våpen) og
@@ -284,6 +287,7 @@ async function main(): Promise<void> {
     hud.setVisible(to !== 'menu');
     survival.setVisible(to !== 'menu');
     leveling.setVisible(to !== 'menu' && survival.active);
+    bosses.setVisible(to !== 'menu' && survival.active);
     wheel.setVisible(to !== 'menu');
     input.clickToLock = to === 'playing';
     input.releaseAll();
@@ -326,7 +330,7 @@ async function main(): Promise<void> {
   function faint(from?: THREE.Vector3, e: Explosion = FORCE_EXPLOSION): void {
     faintT = 0;
     // I overlevelses-modus er runden over: vis hvor lenge du holdt ut
-    hud.setFaintText(survival.active ? survival.summary() : 'Du besvimte …');
+    hud.setFaintText(survival.active ? '' : 'Du besvimte …');
     shield.lower(true);
     area.cancel();
     cutMagic.cancel();
@@ -350,6 +354,11 @@ async function main(): Promise<void> {
       const before = faintT;
       faintT += dt;
       if (before < FAINT.respawn && faintT >= FAINT.respawn) {
+        // Overlevelse: ett liv per runde. Skjermen er mørk, og resultatet vises.
+        if (survival.active) {
+          endRun(false);
+          return;
+        }
         ragdoll?.dispose();
         ragdoll = null;
         wizard.limp = false;
@@ -358,7 +367,6 @@ async function main(): Promise<void> {
         rig.yaw = spawnYaw;
         wizard.face(spawnYaw);
         health.reset();
-        if (survival.active) survival.start();
       }
       if (before < FAINT.fadeIn && faintT >= FAINT.fadeIn) healthSounds.wake();
       if (faintT >= FAINT.done) faintT = -1;
@@ -713,7 +721,10 @@ async function main(): Promise<void> {
     groundAt: (x, z) => forest.terrain.heightAt(x, z),
   };
   orbs.onCollect = (value, tier) => {
-    leveling.add(value);
+    if (value < 0) {
+      // Livskule
+      health.heal(-value);
+    } else leveling.add(value);
     expSounds.pickup(tier);
   };
   const levelColor = new THREE.Color();
@@ -744,12 +755,16 @@ async function main(): Promise<void> {
   const levelPushAt = new THREE.Vector3();
   const LEVEL_PUSH: Explosion = { radius: 4.5, strength: 9, lift: 0.6, damage: 0, damageReach: 0, selfDamage: 0, selfReach: 0 };
   swarm.onDeath = (kind, x, y, z) => {
-    if (survival.active) orbs.drop(x, y, z, SWARM[kind].exp, player.feet, monsterRng);
+    if (!survival.active) return;
+    orbs.drop(x, y, z, SWARM[kind].exp, player.feet, monsterRng);
+    if (monsterRng() < (kind === 'beetle' ? HEART.chance.beetle : HEART.chance.swarm)) orbs.dropHeart(x, y, z, monsterRng);
   };
   monsters.onDeath = (m, x, y, z) => {
     if (!survival.active) return;
     const v = m instanceof Slime ? (MONSTER_EXP.slime[m.size] ?? 2) : m.kind === 'troll' ? MONSTER_EXP.troll : MONSTER_EXP.spider;
     orbs.drop(x, y, z, v, player.feet, monsterRng);
+    if (monsterRng() < HEART.chance[m.kind]) orbs.dropHeart(x, y, z, monsterRng);
+    bosses.onMonsterDeath(m, x, y, z);
   };
   // Valgkortene: ny formel, en oppgradering eller en styrke hver gang du går opp et nivå
   const cards = new LevelUpCards();
@@ -774,7 +789,7 @@ async function main(): Promise<void> {
     if (max > health.max) health.heal(max - health.max);
     health.max = max;
     health.hp = Math.min(health.hp, max);
-    health.bonusRegen = regenRate(build);
+    health.naturalRegen = !survival.active;
     player.speedMul = speedMul(build);
     orbs.pickupRadius = EXP.pickupRadius * magnetMul(build);
   }
@@ -785,24 +800,79 @@ async function main(): Promise<void> {
     wheel.show(false);
     showNextCards();
   }
+  /** Skattekister fra sjefene som ikke er åpnet ennå (gir et gratis kort hver). */
+  let chestPending = 0;
   function showNextCards(): void {
-    cards.show(leveling.level - leveling.pending + 1, rollCards(build, ALL_SPELLS, cardRng));
+    const title = chestPending > 0 ? 'Skattekiste!' : `Nivå ${leveling.level - leveling.pending + 1}!`;
+    cards.show(title, rollCards(build, ALL_SPELLS, cardRng, 3, health.hp < health.max - 0.5));
   }
   cards.onPick = (card: Card) => {
     ui.play('select');
-    if (card.type === 'heal') health.heal(30);
+    if (card.type === 'heal') health.heal(health.max * HEAL_AMOUNT);
     applyCard(build, card);
     applyBuild();
     // En ny formel blir valgt med en gang, så du kan prøve den
     if (card.type === 'learn') spells.select(SPELLS.findIndex((s) => s.id === card.spell));
-    leveling.pending = Math.max(0, leveling.pending - 1);
-    if (leveling.pending > 0) {
+    if (chestPending > 0) chestPending--;
+    else leveling.pending = Math.max(0, leveling.pending - 1);
+    if (leveling.pending > 0 || chestPending > 0) {
       showNextCards();
       return;
     }
     if (state.go('playing')) input.lock();
   };
+  // Sjefene, skattekistene og slutten på runden
+  const bosses = new Bosses(monsters, sparks);
+  gfx.scene.add(bosses.group);
+  const bossSpot = (rng: () => number) => ringSpot(rng, player.feet, survivalSpot);
+  bosses.onAppear = (spec) => {
+    leveling.announce(spec.final ? `${spec.name} kommer!` : `${spec.name}!`);
+    rig.shake(0.5);
+  };
+  bosses.onChest = () => {
+    chestPending++;
+    expSounds.levelUp();
+  };
+  /** Sekunder til seiersskjermen (etter at siste sjef er slått), eller -1. */
+  let victoryT = -1;
+  bosses.onVictory = () => {
+    victoryT = 2.5;
+    leveling.announce('Seier!');
+    expSounds.levelUp();
+  };
+  const results = new RunResults();
+  function endRun(won: boolean): void {
+    if (!survival.active || state.state !== 'playing') return;
+    victoryT = -1;
+    const old = load('records', NO_RECORDS);
+    const run = { won, time: survival.time, kills: survival.kills, level: leveling.level };
+    const { records, news } = updateRecords(old, run);
+    save('records', records);
+    const learned = SPELLS.filter((s) => build.spells[s.id]).map((s) => ({ id: s.id, name: s.name, level: build.spells[s.id]!.level }));
+    results.show({ ...run, spells: learned }, records, news);
+    state.go('over');
+  }
+  function leaveResults(): void {
+    results.hide();
+    if (faintT >= 0) wakeUp();
+    health.reset();
+    player.teleport(spawn);
+    rig.yaw = spawnYaw;
+    wizard.face(spawnYaw);
+  }
+  results.onRetry = () => {
+    leaveResults();
+    survival.start();
+    if (state.go('playing')) input.lock();
+  };
+  results.onMenu = () => {
+    leaveResults();
+    survival.stop();
+    state.go('menu');
+  };
   survival.onStart = () => {
+    bosses.reset();
+    victoryT = -1;
     orbs.clear();
     leveling.reset();
     leveling.setVisible(state.state !== 'menu');
@@ -811,8 +881,11 @@ async function main(): Promise<void> {
     applyBuild();
     spells.select(0);
     cardDelay = 0;
+    chestPending = 0;
   };
   survival.onStop = () => {
+    bosses.reset();
+    bosses.setVisible(false);
     orbs.clear();
     leveling.reset();
     leveling.setVisible(false);
@@ -1250,11 +1323,16 @@ async function main(): Promise<void> {
         swarm.update(frameDt, swarmWorld);
         if (faintT < 0) survival.update(frameDt, monsterWorld, survivalSpot);
         orbWorld.canCollect = faintT < 0 && !health.dead;
+        if (survival.active && faintT < 0) bosses.update(frameDt, survival.time, monsterWorld, bossSpot);
+        if (victoryT > 0) {
+          victoryT -= frameDt;
+          if (victoryT <= 0) endRun(true);
+        }
         orbs.update(frameDt, orbWorld);
         expSounds.update(frameDt);
         leveling.update(frameDt);
         // Nytt nivå: valgkortene kommer et lite øyeblikk etter «Nivå N!»
-        if (survival.active && leveling.pending > 0 && faintT < 0 && !health.dead && !wheel.open && !cutMagic.isDrawing) {
+        if (survival.active && (leveling.pending > 0 || chestPending > 0) && faintT < 0 && !health.dead && !wheel.open && !cutMagic.isDrawing) {
           cardDelay += frameDt;
           if (cardDelay > 0.45) {
             cardDelay = 0;
@@ -1304,7 +1382,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, getBuild: () => build, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, results, getBuild: () => build, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {

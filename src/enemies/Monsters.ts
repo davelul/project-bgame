@@ -170,6 +170,24 @@ export class Monsters {
     return true;
   }
 
+  /**
+   * Et sjefsmonster: større, med mye mer liv, og jager deg med en gang.
+   * Bryr seg ikke om taket på antall monstre.
+   */
+  spawnBoss(kind: 'troll' | 'spider', w: MonsterWorld, at: { x: number; z: number }, hp: number, scale: number, look?: string | [string, string]): Monster {
+    const pos = new THREE.Vector3(at.x, w.groundAt(at.x, at.z) + 0.1, at.z);
+    const m =
+      kind === 'troll'
+        ? this.spawnTroll((look as string | undefined) ?? TROLL_SKINS[0]!, pos, w.rng)
+        : this.spawnSpider((look as [string, string] | undefined) ?? SPIDER_COLORS[0]!, pos, w.rng);
+    m.boss = true;
+    m.maxHp = hp;
+    m.hp = hp;
+    m.mode = 'chase';
+    m.root.scale.setScalar(scale);
+    return m;
+  }
+
   /** Et smell: skader monstrene etter avstand (dyttet tar fysikken seg av). */
   blast(point: THREE.Vector3, e: Explosion): void {
     for (const m of this.list) {
@@ -187,7 +205,7 @@ export class Monsters {
       if (m.dead) continue;
       const c = m.centre();
       if (inStroke(eye, a, b, reach, c, m.radius)) {
-        m.damage(m.cutDamage);
+        m.damage(m.boss ? Math.min(m.cutDamage, m.maxHp * 0.05) : m.cutDamage);
         hit.push({ ...c });
       }
     }
@@ -197,7 +215,7 @@ export class Monsters {
   /** Det svarte hullet spiser et monster: borte, ingen deling. */
   eat(body: RAPIER.RigidBody): boolean {
     const m = this.list.find((x) => x.body === body);
-    if (!m) return false;
+    if (!m || m.boss) return false;
     if (!m.handled) this.defeated++;
     m.dead = true;
     m.handled = true;

@@ -5,7 +5,7 @@
  * (for å kaste en formel) ikke velger et kort ved et uhell.
  */
 import { SPELLS, type SpellId } from '../magic/spells';
-import { MAX_LEVEL, STAT_INFO, upgradeText, type Card, type StatId } from '../game/upgrades';
+import { HEAL_AMOUNT, MAX_LEVEL, STAT_INFO, upgradeText, type Card, type StatId } from '../game/upgrades';
 import { SPELL_ICONS } from './spellIcons';
 
 /** Kort forklaring på kortet som lærer deg en ny formel. */
@@ -23,7 +23,6 @@ const STAT_ICONS: Record<StatId, string> = {
   vitality: `<svg viewBox="0 0 48 48"><polygon points="24,42 6,24 5,14 11,7 18,6 24,12" fill="#e8455f"/><polygon points="24,42 42,24 43,14 37,7 30,6 24,12" fill="#ff6b81"/><rect x="21" y="16" width="6" height="18" rx="1" fill="#fff"/><rect x="15" y="22" width="18" height="6" rx="1" fill="#fff"/></svg>`,
   swift: `<svg viewBox="0 0 48 48"><polygon points="14,10 26,10 26,30 40,34 40,40 12,40" fill="#7fd0ff"/><polygon points="14,10 20,10 20,40 12,40" fill="#4fa6e0"/><g stroke="#e9fbff" stroke-width="3" stroke-linecap="round"><path d="M2 20h8M4 28h7M2 36h8"/></g></svg>`,
   magnet: `<svg viewBox="0 0 48 48"><path d="M10 8v16a14 14 0 0 0 28 0V8h-9v16a5 5 0 0 1-10 0V8z" fill="#ff5a6e"/><rect x="10" y="6" width="9" height="7" fill="#e8f2ff"/><rect x="29" y="6" width="9" height="7" fill="#e8f2ff"/><polygon points="24,36 28,40 24,46 20,40" fill="#5fe8b0"/></svg>`,
-  regen: `<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="18" fill="#3fd29a" opacity="0.35"/><rect x="20" y="10" width="8" height="28" rx="2" fill="#9af7d3"/><rect x="10" y="20" width="28" height="8" rx="2" fill="#9af7d3"/><polygon points="38,6 40,11 45,12 40,14 38,19 36,14 31,12 36,11" fill="#fff"/></svg>`,
   focus: `<svg viewBox="0 0 48 48"><polygon points="12,4 36,4 36,8 28,22 36,38 36,44 12,44 12,38 20,22 12,8" fill="#ffd166"/><polygon points="16,10 32,10 24,21" fill="#fff4cc"/><polygon points="24,28 32,40 16,40" fill="#fff4cc"/></svg>`,
 };
 
@@ -69,12 +68,12 @@ export class LevelUpCards {
     });
   }
 
-  show(level: number, cards: Card[]): void {
+  show(title: string, cards: Card[]): void {
     this.cards = cards;
     this.open = true;
     this.picked = false;
     this.lockedUntil = performance.now() + 450;
-    this.title.textContent = `Nivå ${level}!`;
+    this.title.textContent = title;
     this.row.innerHTML = '';
     cards.forEach((c, i) => {
       const el = document.createElement('button');
@@ -117,9 +116,9 @@ export class LevelUpCards {
 
   private cardHtml(c: Card, i: number): string {
     let icon = HEAL_ICON;
-    let name = 'Litt hvile';
-    let tag = '';
-    let text = 'Får tilbake 30 liv';
+    let name = 'Livsdrikk';
+    let tag = 'Heldig kort!';
+    let text = `Får tilbake ${Math.round(HEAL_AMOUNT * 100)} % av livet, men ingen oppgradering`;
     let level = 0;
     if (c.type === 'learn') {
       icon = SPELL_ICONS[c.spell];

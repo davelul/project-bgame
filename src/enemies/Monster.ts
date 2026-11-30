@@ -53,6 +53,8 @@ export abstract class Monster {
   /** Er døden alt telt og tatt hånd om? */
   handled = false;
   mode: MonsterMode = 'wander';
+  /** Et sjefsmonster: tåler mye, kan ikke spises av det svarte hullet, og kuttet tar bare en bit. */
+  boss = false;
   protected attackT = 0;
   protected flashT = 0;
   protected barT = 0;
@@ -62,7 +64,7 @@ export abstract class Monster {
 
   constructor(
     readonly body: RAPIER.RigidBody,
-    readonly maxHp: number,
+    public maxHp: number,
     protected readonly senses: Senses,
   ) {
     this.hp = maxHp;

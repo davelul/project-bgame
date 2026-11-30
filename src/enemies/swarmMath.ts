@@ -126,14 +126,16 @@ export class SpatialHash {
  */
 export const SURVIVAL = {
   /** Monstre per sekund ved start, økning per minutt, og høyest. */
-  rateStart: 0.9,
-  ratePerMinute: 1.6,
-  rateMax: 12,
+  rateStart: 1.2,
+  ratePerMinute: 1.9,
+  rateMax: 16,
   /** Hvor mange som kan være ute samtidig ved start, økning per minutt. */
-  aliveStart: 30,
-  alivePerMinute: 80,
+  aliveStart: 40,
+  alivePerMinute: 90,
   /** Monstrene tåler så mye mer per minutt (andel). */
-  hpPerMinute: 0.22,
+  hpPerMinute: 0.32,
+  /** Og biter så mye hardere per minutt (andel). */
+  damagePerMinute: 0.08,
   /** De kommer så langt unna deg (m). */
   ringMin: 26,
   ringMax: 36,
@@ -154,6 +156,8 @@ export interface Wave {
   maxAlive: number;
   /** Hvor mye mer liv de har (1 = vanlig). */
   hp: number;
+  /** Hvor mye hardere de biter (1 = vanlig). */
+  damage: number;
   /** Vekter for hvilken type som kommer. */
   mix: Record<SwarmKind, number>;
 }
@@ -170,6 +174,7 @@ export function waveAt(t: number, cap: number): Wave {
     rate: Math.min(SURVIVAL.rateMax, SURVIVAL.rateStart + SURVIVAL.ratePerMinute * min),
     maxAlive: Math.min(cap, Math.round(SURVIVAL.aliveStart + SURVIVAL.alivePerMinute * min)),
     hp: 1 + SURVIVAL.hpPerMinute * min,
+    damage: 1 + SURVIVAL.damagePerMinute * min,
     mix: {
       slimeling: 1,
       spiderling: 0.15 + smooth(20, 100, t) * 0.75,

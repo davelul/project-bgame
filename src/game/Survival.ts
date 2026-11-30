@@ -48,6 +48,7 @@ export class Survival {
     this.nextRush = SURVIVAL.rushFirst;
     this.nextTroll = SURVIVAL.trollFirst;
     this.swarm.clear();
+    this.swarm.damageScale = 1;
     this.monsters.clear();
     this.monstersBase = this.monsters.defeated;
     this.monsters.autoSpawn = false;
@@ -78,6 +79,7 @@ export class Survival {
     if (!this.active) return;
     this.time += dt;
     const wave = waveAt(this.time, this.swarm.maxAlive);
+    this.swarm.damageScale = wave.damage;
     this.spawnAcc = Math.min(this.spawnAcc + wave.rate * dt, 8);
     while (this.spawnAcc >= 1) {
       this.spawnAcc -= 1;
