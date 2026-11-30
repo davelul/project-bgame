@@ -27,6 +27,8 @@ interface Entry {
   card: LeafCard;
   /** Nummeret til dotten på treet. */
   k: number;
+  /** Rangen (se `rankOf`), regnet ut én gang før sortering. */
+  rank?: number;
 }
 
 /** Så lenge finnes løv som har falt av (s): det daler, ligger litt og visner. */
@@ -123,6 +125,7 @@ export class TreeLeaves {
   /** Bygger rutene som har endret seg. Billig når ingenting er nytt. */
   sync(): void {
     for (const s of this.sectors) if (s.dirty) this.rebuild(s);
+    if (!this.keeper) this.keepFallingShader();
   }
 
   /** Antall løvdotter som finnes nå. */
@@ -200,7 +203,8 @@ export class TreeLeaves {
     }
     if (!entries.length) return;
     // Sortert etter rang: da kan vi tegne bare de første dottene i ruter langt unna
-    entries.sort((a, b) => rankOf(a.tree, a.k) - rankOf(b.tree, b.k));
+    for (const e of entries) e.rank = rankOf(e.tree, e.k);
+    entries.sort((a, b) => a.rank! - b.rank!);
     const geo = this.build(entries, false);
     s.full = entries.length;
     s.cx = geo.boundingSphere!.center.x;
@@ -288,7 +292,7 @@ export class TreeLeaves {
       if (lost.has(card.cluster)) entries.push({ tree, card, k });
     });
     if (!entries.length) return;
-    const material = paintedMaterial({ ...this.opts, cards: { ...this.opts.cards!, falling: true } }, { map: this.material.map, alphaTest: 0.5, alphaToCoverage: true });
+    const material = this.fallingMaterial();
     const mesh = new THREE.Mesh(this.build(entries, true), material);
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
@@ -297,6 +301,30 @@ export class TreeLeaves {
     this.group.add(mesh);
     this.falling.push({ mesh, material, t: 0 });
   }
+
+  private fallingMaterial(): THREE.MeshLambertMaterial {
+    return paintedMaterial({ ...this.opts, cards: { ...this.opts.cards!, falling: true } }, { map: this.material.map, alphaTest: 0.5, alphaToCoverage: true });
+  }
+
+  /**
+   * Hvert løvfall har sitt eget materiale (egen klokke), som ryddes bort etterpå.
+   * Uten denne tomme, faste formen ville skyggeleggeren blitt kastet sammen med
+   * det siste av dem og bygget på nytt ved neste kutt, og det gir et hakk i bildet.
+   */
+  private keepFallingShader(): void {
+    const t = this.trees.find((x) => x && x.cards.length);
+    if (!t) return;
+    const geo = this.build([{ tree: this.trees.indexOf(t), card: t.cards[0]!, k: 0 }], true);
+    geo.instanceCount = 0;
+    const mesh = new THREE.Mesh(geo, this.fallingMaterial());
+    mesh.frustumCulled = false;
+    mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    mesh.raycast = () => undefined;
+    this.group.add(mesh);
+    this.keeper = mesh;
+  }
+  private keeper: THREE.Mesh | null = null;
 
   /** Flytter løvet som daler, og rydder bort det som har visnet. */
   tick(dt: number): void {
