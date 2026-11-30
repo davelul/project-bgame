@@ -48,7 +48,7 @@ export interface Mood {
 export const DAY: Mood = {
   sunColor: [1, 0.94, 0.82],
   sun: 1,
-  elevation: 49.5,
+  elevation: 49,
   hemiSky: [0.84, 0.925, 1],
   hemiGround: [0.365, 0.54, 0.27],
   hemi: 1,
