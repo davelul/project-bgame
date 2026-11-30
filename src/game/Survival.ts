@@ -130,6 +130,6 @@ export class Survival {
 
   /** Teksten når magikeren besvimer og runden er over. */
   summary(): string {
-    return `Du holdt ut i ${formatTime(this.time)} og beseiret ${this.kills} monstre`;
+    return `You held out for ${formatTime(this.time)} and defeated ${this.kills} monsters`;
   }
 }

@@ -352,7 +352,7 @@ async function main(): Promise<void> {
       revivesLeft--;
       health.hp = health.max * 0.5;
       health.protection = HEALTH.spawnProtection;
-      leveling.announce('Andre sjanse!');
+      leveling.announce('Second Chance!');
       expSounds.levelUp();
       swarm.blast(levelPushAt.set(player.feet.x, player.feet.y + 0.5, player.feet.z), REVIVE_PUSH);
       return;
@@ -362,7 +362,7 @@ async function main(): Promise<void> {
   function faint(from?: THREE.Vector3, e: Explosion = FORCE_EXPLOSION): void {
     faintT = 0;
     // I overlevelses-modus er runden over: vis hvor lenge du holdt ut
-    hud.setFaintText(survival.active ? '' : 'Du besvimte …');
+    hud.setFaintText(survival.active ? '' : 'You fainted …');
     shield.lower(true);
     area.cancel();
     cutMagic.cancel();
@@ -912,7 +912,7 @@ async function main(): Promise<void> {
   let preparedPending = 0;
   const cardsWaiting = () => leveling.pending > 0 || chestPending > 0 || preparedPending > 0;
   function showNextCards(): void {
-    const title = preparedPending > 0 ? 'Forberedt' : chestPending > 0 ? 'Skattekiste!' : `Nivå ${leveling.level - leveling.pending + 1}!`;
+    const title = preparedPending > 0 ? 'Prepared' : chestPending > 0 ? 'Treasure chest!' : `Level ${leveling.level - leveling.pending + 1}!`;
     const hand = rollCards(build, bonus.spells, cardRng, bonus.cardCount, health.hp < health.max - 0.5, HEAL_CHANCE * bonus.healChanceMul);
     cards.show(title, hand, rerollsLeft, banishesLeft);
   }
@@ -977,9 +977,9 @@ async function main(): Promise<void> {
     area.cancel();
     cutMagic.cancel();
     wheel.show(false);
-    const skippable = introsSeen.seen.includes(spec.name);
+    const skippable = introsSeen.seen.includes(spec.kind);
     if (!skippable) {
-      introsSeen.seen.push(spec.name);
+      introsSeen.seen.push(spec.kind);
       save('intros', introsSeen);
     }
     intro = { spec, t: 0, skippable, outShown: false };
@@ -1066,12 +1066,12 @@ async function main(): Promise<void> {
     saveMeta();
   };
   bosses.onTrophyArrive = (id) => {
-    leveling.announce(`${ITEMS.find((i) => i.id === id)?.name ?? 'Trofé'}!`);
+    leveling.announce(`${ITEMS.find((i) => i.id === id)?.name ?? 'Trophy'}!`);
     expSounds.levelUp();
   };
   bosses.onVictory = () => {
     victoryT = 2.5;
-    leveling.announce('Seier!');
+    leveling.announce('Victory!');
     expSounds.levelUp();
   };
   // Skjult testpanel i sandkassen (F9): hent sjefene fram med en gang
@@ -1321,7 +1321,7 @@ async function main(): Promise<void> {
 
   const fps = new FpsCounter(() => {
     const p = player.feet;
-    return `${rig.mode === 'first' ? 'Førsteperson' : 'Tredjeperson'} · ${player.speed.toFixed(1)} m/s${player.grounded ? '' : ' · i lufta'}\nx ${p.x.toFixed(0)} y ${p.y.toFixed(1)} z ${p.z.toFixed(0)}`;
+    return `${rig.mode === 'first' ? 'First person' : 'Third person'} · ${player.speed.toFixed(1)} m/s${player.grounded ? '' : ' · in the air'}\nx ${p.x.toFixed(0)} y ${p.y.toFixed(1)} z ${p.z.toFixed(0)}`;
   });
 
   const fwd = new THREE.Vector3();
@@ -1682,5 +1682,5 @@ async function main(): Promise<void> {
 main().catch((err) => {
   console.error(err);
   const el = document.getElementById('loading');
-  if (el) el.textContent = `Noe gikk galt: ${String(err)}`;
+  if (el) el.textContent = `Something went wrong: ${String(err)}`;
 });

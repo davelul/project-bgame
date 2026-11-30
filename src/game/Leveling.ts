@@ -55,7 +55,7 @@ export class Leveling {
     // Linja går helt fullt før den starter på nytt
     this.shown = 0;
     this.flash = 1;
-    this.popEl.textContent = `Nivå ${this.state.level}!`;
+    this.popEl.textContent = `Level ${this.state.level}!`;
     this.popEl.classList.remove('show');
     void this.popEl.offsetWidth; // start animasjonen på nytt
     this.popEl.classList.add('show');
@@ -86,7 +86,7 @@ export class Leveling {
     this.fill.style.width = `${(this.shown * 100).toFixed(2)}%`;
     if (this.state.level !== this.shownLevel) {
       this.shownLevel = this.state.level;
-      this.levelEl.textContent = `Nv. ${this.state.level}`;
+      this.levelEl.textContent = `Lv. ${this.state.level}`;
       this.el.title = `${Math.floor(this.state.exp)} / ${expForLevel(this.state.level)}`;
     }
     this.flash = Math.max(0, this.flash - dt * 1.5);

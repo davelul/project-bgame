@@ -9,9 +9,9 @@ import type { SpellId } from '../magic/spells';
 
 export type Branch = 'kraft' | 'utholdenhet' | 'kunnskap';
 export const BRANCHES: readonly { id: Branch; name: string; text: string }[] = [
-  { id: 'kraft', name: 'Kraft', text: 'Nye angrepsformler og sterkere magi' },
-  { id: 'utholdenhet', name: 'Utholdenhet', text: 'Forsvar, liv og en ekstra sjanse' },
-  { id: 'kunnskap', name: 'Kunnskap', text: 'Flere og bedre valgkort' },
+  { id: 'kraft', name: 'Power', text: 'New attack spells and stronger magic' },
+  { id: 'utholdenhet', name: 'Endurance', text: 'Defense, life and a second chance' },
+  { id: 'kunnskap', name: 'Knowledge', text: 'More and better level-up cards' },
 ];
 
 /** Poeng brukt i greina som trengs for hvert trinn. */
@@ -52,36 +52,36 @@ export interface TalentDef {
 
 export const TALENTS: readonly TalentDef[] = [
   // Kraft
-  { id: 'fire', branch: 'kraft', tier: 0, name: 'Ildkule', text: 'Ildkula kan dukke opp på valgkortene', max: 1, spell: 'fire' },
-  { id: 'blastArea', branch: 'kraft', tier: 0, name: 'Sprengkraft', text: '+5 % større smell', max: 5 },
-  { id: 'cut', branch: 'kraft', tier: 1, name: 'Kutt', text: 'Kuttet kan dukke opp på valgkortene', max: 1, spell: 'cut' },
-  { id: 'haste', branch: 'kraft', tier: 1, name: 'Hurtig magi', text: '4 % kortere ventetid på alle formler', max: 5 },
-  { id: 'meteor', branch: 'kraft', tier: 2, name: 'Meteor', text: 'Meteoren kan dukke opp på valgkortene', max: 1, spell: 'meteor' },
-  { id: 'doubleCast', branch: 'kraft', tier: 2, name: 'Dobbeltkast', text: 'Kraftstøt og Ildkule skyter én ekstra fra start', max: 1 },
-  { id: 'void', branch: 'kraft', tier: 3, name: 'Svart hull', text: 'Det svarte hullet kan dukke opp på valgkortene', max: 1, spell: 'void' },
-  { id: 'archmage', branch: 'kraft', tier: 3, name: 'Erkemagiker', text: 'Nye formler du lærer får en gratis oppgradering', max: 1 },
+  { id: 'fire', branch: 'kraft', tier: 0, name: 'Fireball', text: 'Fireball can show up on the level-up cards', max: 1, spell: 'fire' },
+  { id: 'blastArea', branch: 'kraft', tier: 0, name: 'Blast Power', text: '+5% bigger blasts', max: 5 },
+  { id: 'cut', branch: 'kraft', tier: 1, name: 'Cut', text: 'Cut can show up on the level-up cards', max: 1, spell: 'cut' },
+  { id: 'haste', branch: 'kraft', tier: 1, name: 'Quick Magic', text: '4% shorter cooldown on all spells', max: 5 },
+  { id: 'meteor', branch: 'kraft', tier: 2, name: 'Meteor', text: 'Meteor can show up on the level-up cards', max: 1, spell: 'meteor' },
+  { id: 'doubleCast', branch: 'kraft', tier: 2, name: 'Double Cast', text: 'Force Blast and Fireball fire one extra from the start', max: 1 },
+  { id: 'void', branch: 'kraft', tier: 3, name: 'Black Hole', text: 'Black Hole can show up on the level-up cards', max: 1, spell: 'void' },
+  { id: 'archmage', branch: 'kraft', tier: 3, name: 'Archmage', text: 'New spells you learn get a free upgrade', max: 1 },
   // Utholdenhet
-  { id: 'shield', branch: 'utholdenhet', tier: 0, name: 'Skjold', text: 'Skjoldet kan dukke opp på valgkortene', max: 1, spell: 'shield' },
-  { id: 'armor', branch: 'utholdenhet', tier: 0, name: 'Hard hud', text: '4 % mindre skade fra alt', max: 5 },
-  { id: 'teleport', branch: 'utholdenhet', tier: 1, name: 'Teleport', text: 'Teleport kan dukke opp på valgkortene', max: 1, spell: 'teleport' },
-  { id: 'heartSpring', branch: 'utholdenhet', tier: 1, name: 'Livskilde', text: 'Livskuler kommer 30 % oftere og gir 5 liv mer', max: 3 },
-  { id: 'luck', branch: 'utholdenhet', tier: 2, name: 'Heldig', text: 'Livsdrikken kommer oftere og gir 10 % mer liv', max: 3 },
-  { id: 'secondChance', branch: 'utholdenhet', tier: 3, name: 'Andre sjanse', text: 'Våkner igjen én gang per runde med halve livet', max: 1 },
+  { id: 'shield', branch: 'utholdenhet', tier: 0, name: 'Shield', text: 'Shield can show up on the level-up cards', max: 1, spell: 'shield' },
+  { id: 'armor', branch: 'utholdenhet', tier: 0, name: 'Thick Skin', text: '4% less damage from everything', max: 5 },
+  { id: 'teleport', branch: 'utholdenhet', tier: 1, name: 'Teleport', text: 'Teleport can show up on the level-up cards', max: 1, spell: 'teleport' },
+  { id: 'heartSpring', branch: 'utholdenhet', tier: 1, name: 'Life Spring', text: 'Life orbs drop 30% more often and heal 5 more', max: 3 },
+  { id: 'luck', branch: 'utholdenhet', tier: 2, name: 'Lucky', text: 'The Life Potion shows up more often and heals 10% more', max: 3 },
+  { id: 'secondChance', branch: 'utholdenhet', tier: 3, name: 'Second Chance', text: 'Get back up once per run with half your life', max: 1 },
   // Kunnskap
-  { id: 'reroll', branch: 'kunnskap', tier: 0, name: 'Nye kort', text: 'Trekk nye kort én gang til per runde', max: 3 },
-  { id: 'prepared', branch: 'kunnskap', tier: 0, name: 'Forberedt', text: 'Start runden med ett valgkort til', max: 3 },
-  { id: 'banish', branch: 'kunnskap', tier: 1, name: 'Forvis', text: 'Fjern et kort fra resten av runden én gang til', max: 3 },
-  { id: 'wideChoice', branch: 'kunnskap', tier: 2, name: 'Bred viten', text: 'Fire kort å velge mellom i stedet for tre', max: 1 },
-  { id: 'treasure', branch: 'kunnskap', tier: 3, name: 'Skattejeger', text: 'Sjefene slipper to skattekister', max: 1 },
+  { id: 'reroll', branch: 'kunnskap', tier: 0, name: 'Reroll', text: 'Draw new cards one more time per run', max: 3 },
+  { id: 'prepared', branch: 'kunnskap', tier: 0, name: 'Prepared', text: 'Start the run with one extra level-up card', max: 3 },
+  { id: 'banish', branch: 'kunnskap', tier: 1, name: 'Banish', text: 'Remove a card for the rest of the run one more time', max: 3 },
+  { id: 'wideChoice', branch: 'kunnskap', tier: 2, name: 'Wide Knowledge', text: 'Four cards to choose from instead of three', max: 1 },
+  { id: 'treasure', branch: 'kunnskap', tier: 3, name: 'Treasure Hunter', text: 'Bosses drop two treasure chests', max: 1 },
 ];
 
 export type SoulStat = 'hp' | 'damage' | 'speed' | 'magnet' | 'exp';
 export const SOUL_STATS: readonly { id: SoulStat; name: string; text: string; max: number; step: number }[] = [
-  { id: 'hp', name: 'Livskraft', text: '+10 maks liv', max: 5, step: 10 },
-  { id: 'damage', name: 'Styrke', text: '+4 % skade', max: 5, step: 0.04 },
-  { id: 'speed', name: 'Lette føtter', text: '+3 % fart', max: 5, step: 0.03 },
-  { id: 'magnet', name: 'Magnet', text: '+12 % radius for exp', max: 5, step: 0.12 },
-  { id: 'exp', name: 'Visdom', text: '+5 % exp', max: 5, step: 0.05 },
+  { id: 'hp', name: 'Vitality', text: '+10 max life', max: 5, step: 10 },
+  { id: 'damage', name: 'Strength', text: '+4% damage', max: 5, step: 0.04 },
+  { id: 'speed', name: 'Swift Feet', text: '+3% speed', max: 5, step: 0.03 },
+  { id: 'magnet', name: 'Magnet', text: '+12% exp pickup radius', max: 5, step: 0.12 },
+  { id: 'exp', name: 'Wisdom', text: '+5% exp', max: 5, step: 0.05 },
 ];
 
 /** Boss souls første gang du slår hver sjef (samme rekkefølge som sjefene). */
@@ -92,7 +92,7 @@ export const BOSS_SET = 2;
 /** Gjenstander du får fra sjefene. Lagres for godt, og vises på utstyr-siden. */
 export type ItemId = 'slimeCrown';
 export const ITEMS: readonly { id: ItemId; name: string; from: string; text: string }[] = [
-  { id: 'slimeCrown', name: 'Slimkongens krone', from: 'Slimkongen', text: 'Gir en bonus som bestemmes senere.' },
+  { id: 'slimeCrown', name: "The Slime King's Crown", from: 'The Slime King', text: 'Gives a bonus that will be decided later.' },
 ];
 
 export interface MetaState {

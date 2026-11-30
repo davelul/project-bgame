@@ -1349,7 +1349,7 @@ html, body {
   transform: translateY(-6px) rotate(-2deg);
 }
 .levelup.banishing .levelup-sub::after {
-  content: ' – klikk på kortet du vil forvise';
+  content: ' – click the card you want to banish';
   color: #ffb3c0;
 }
 

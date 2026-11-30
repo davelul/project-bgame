@@ -244,34 +244,34 @@ export function magnetMul(b: Build): number {
 // --- Tekst på kortene --------------------------------------------------------
 
 const COUNT_TEXT: Partial<Record<SpellId, string>> = {
-  force: '+1 kraftstøt per kast',
-  fire: '+1 ildkule per kast',
+  force: '+1 Force Blast per cast',
+  fire: '+1 Fireball per cast',
 };
 
 const KIND_TEXT: Record<UpgradeKind, string> = {
-  damage: `+${Math.round(STEP.damage * 100)} % skade`,
-  area: `+${Math.round(STEP.area * 100)} % større smell`,
-  count: '+1 per kast',
-  cooldown: `${Math.round((1 - STEP.cooldown) * 100)} % kortere ventetid`,
-  duration: `Varer ${Math.round(STEP.duration * 100)} % lenger`,
-  recharge: `Lader seg ${Math.round((1 - STEP.recharge) * 100)} % raskere`,
-  pulse: 'Pulsen når du setter det opp gjør mer skade',
-  range: `+${Math.round(STEP.range * 100)} % lengre hopp`,
-  shock: 'Et smell der du lander skader monstrene rundt deg',
-  reach: `+${Math.round(STEP.reach * 100)} % lengre rekkevidde`,
-  collapse: `Kollapsen smeller ${Math.round(STEP.collapse * 100)} % kraftigere`,
+  damage: `+${Math.round(STEP.damage * 100)}% damage`,
+  area: `+${Math.round(STEP.area * 100)}% bigger blast`,
+  count: '+1 per cast',
+  cooldown: `${Math.round((1 - STEP.cooldown) * 100)}% shorter cooldown`,
+  duration: `Lasts ${Math.round(STEP.duration * 100)}% longer`,
+  recharge: `Recharges ${Math.round((1 - STEP.recharge) * 100)}% faster`,
+  pulse: 'The pulse when you raise it deals more damage',
+  range: `+${Math.round(STEP.range * 100)}% longer jump`,
+  shock: 'A blast where you land hurts the monsters around you',
+  reach: `+${Math.round(STEP.reach * 100)}% longer reach`,
+  collapse: `The collapse hits ${Math.round(STEP.collapse * 100)}% harder`,
 };
 
 export function upgradeText(id: SpellId, kind: UpgradeKind): string {
   if (kind === 'count') return COUNT_TEXT[id] ?? KIND_TEXT.count;
-  if (kind === 'reach' && id === 'void') return `Drar i monstre ${Math.round(STEP.reach * 100)} % lenger unna`;
-  if (kind === 'reach' && id === 'cut') return `Kuttet når ${Math.round(STEP.reach * 100)} % lenger`;
+  if (kind === 'reach' && id === 'void') return `Pulls monsters from ${Math.round(STEP.reach * 100)}% farther away`;
+  if (kind === 'reach' && id === 'cut') return `The cut reaches ${Math.round(STEP.reach * 100)}% farther`;
   return KIND_TEXT[kind];
 }
 
 export const STAT_INFO: Record<StatId, { name: string; text: string }> = {
-  vitality: { name: 'Livskraft', text: `+${STAT_STEP.vitality} maks liv` },
-  swift: { name: 'Lette føtter', text: `+${Math.round(STAT_STEP.swift * 100)} % fart` },
-  magnet: { name: 'Magnet', text: `Exp-kulene kommer fra ${Math.round(STAT_STEP.magnet * 100)} % lenger unna` },
-  focus: { name: 'Fokus', text: `${Math.round((1 - STAT_STEP.focus) * 100)} % kortere ventetid på alle formler` },
+  vitality: { name: 'Vitality', text: `+${STAT_STEP.vitality} max life` },
+  swift: { name: 'Swift Feet', text: `+${Math.round(STAT_STEP.swift * 100)}% speed` },
+  magnet: { name: 'Magnet', text: `Exp orbs come to you from ${Math.round(STAT_STEP.magnet * 100)}% farther away` },
+  focus: { name: 'Focus', text: `${Math.round((1 - STAT_STEP.focus) * 100)}% shorter cooldown on all spells` },
 };

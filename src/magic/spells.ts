@@ -14,13 +14,13 @@ export interface SpellInfo {
 }
 
 export const SPELLS: SpellInfo[] = [
-  { id: 'force', name: 'Kraftstøt', ready: true, cooldown: 0.4 },
-  { id: 'fire', name: 'Ildkule', ready: true, cooldown: 1.1 },
-  { id: 'shield', name: 'Skjold', ready: true, cooldown: 0.4 },
+  { id: 'force', name: 'Force Blast', ready: true, cooldown: 0.4 },
+  { id: 'fire', name: 'Fireball', ready: true, cooldown: 1.1 },
+  { id: 'shield', name: 'Shield', ready: true, cooldown: 0.4 },
   { id: 'teleport', name: 'Teleport', ready: true, cooldown: 1.2 },
-  { id: 'cut', name: 'Kutt', ready: true, cooldown: 0.5 },
+  { id: 'cut', name: 'Cut', ready: true, cooldown: 0.5 },
   { id: 'meteor', name: 'Meteor', ready: true, cooldown: 6 },
-  { id: 'void', name: 'Svart hull', ready: true, cooldown: 10 },
+  { id: 'void', name: 'Black Hole', ready: true, cooldown: 10 },
 ];
 
 export class SpellBook {

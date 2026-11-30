@@ -401,9 +401,9 @@ export class AreaTeleport {
 
     // Hjelpelinje nederst
     const text = aiming
-      ? `Hjul: størrelse · Venstreklikk: merk området · ${this.altKey()}: avbryt`
+      ? `Wheel: size · Left click: mark the area · ${this.altKey()}: cancel`
       : marked
-        ? `Venstreklikk: send det dit du sikter · ${this.altKey()}: avbryt`
+        ? `Left click: send it where you aim · ${this.altKey()}: cancel`
         : '';
     this.hint.classList.toggle('hidden', !showHint || !text);
     if (text && this.hint.textContent !== text) this.hint.textContent = text;

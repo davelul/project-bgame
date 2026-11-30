@@ -53,7 +53,7 @@ export class Hud {
     this.vignette.className = 'hurt-vignette';
     this.faintEl = document.createElement('div');
     this.faintEl.className = 'faint';
-    this.faintEl.innerHTML = '<div class="faint-text">Du besvimte …</div>';
+    this.faintEl.innerHTML = '<div class="faint-text">You fainted …</div>';
     document.body.append(this.vignette, this.root, this.faintEl);
   }
 

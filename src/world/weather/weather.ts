@@ -13,10 +13,10 @@ export const WEATHER_KINDS: WeatherKind[] = ['sun', 'rain', 'fog', 'wind', 'stor
 export const WEATHER_CHOICES: WeatherChoice[] = ['auto', ...WEATHER_KINDS];
 
 export const WEATHER_NAMES: Record<WeatherKind, string> = {
-  sun: 'Sol',
-  rain: 'Regn',
-  fog: 'Tåke',
-  wind: 'Vind',
+  sun: 'Sun',
+  rain: 'Rain',
+  fog: 'Fog',
+  wind: 'Wind',
   storm: 'Storm',
 };
 
