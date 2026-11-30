@@ -33,11 +33,10 @@ const BRANCH_ICONS: Record<Branch, string> = {
 
 const CROWN_ICON = `<svg viewBox="0 0 64 64"><ellipse cx="32" cy="52" rx="24" ry="6" fill="#5fd35a" opacity=".35"/><path d="M10 44 L8 18 L20 30 L32 12 L44 30 L56 18 L54 44 Z" fill="#ffcf4a"/><path d="M10 44 L54 44 L54 50 L10 50 Z" fill="#e0a92a"/><path d="M32 12 L44 30 L54 44 L32 44Z" fill="#f2b93a"/><circle cx="20" cy="44" r="3" fill="#ff4f6d"/><circle cx="32" cy="44" r="3" fill="#4fc3ff"/><circle cx="44" cy="44" r="3" fill="#9af7d3"/></svg>`;
 const SILK_ICON = `<svg viewBox="0 0 64 64"><ellipse cx="32" cy="54" rx="22" ry="5" fill="#5ff2d6" opacity=".3"/><ellipse cx="32" cy="36" rx="20" ry="16" fill="#f4f0ff"/><path d="M13 30 Q32 44 51 30 M14 40 Q32 26 50 40 M18 24 Q34 50 46 22" stroke="#c9bdf0" stroke-width="2.5" fill="none"/><rect x="36" y="14" width="3" height="8" fill="#efe6d6"/><path d="M30 15 Q37.5 5 45 15 Z" fill="#5ff2d6"/></svg>`;
-const ITEM_ICONS: Record<string, string> = { slimeCrown: CROWN_ICON, spiderSilk: SILK_ICON };
-/** Plassene som kommer når sjefene er designet. */
-const FUTURE_ITEMS = [
-  { name: '???', from: 'The Troll' },
-];
+const TOOTH_ICON = `<svg viewBox="0 0 64 64"><ellipse cx="32" cy="56" rx="20" ry="4" fill="#ffd76a" opacity=".3"/><path d="M14 14 Q32 30 50 14" stroke="#7a5232" stroke-width="3.5" fill="none"/><path d="M22 20 L42 20 L36 52 Q32 58 28 52 Z" fill="#f1e6cc"/><path d="M32 20 L42 20 L36 52 Q33 56 32 54 Z" fill="#d9caa6"/><circle cx="32" cy="20" r="3.5" fill="#7a5232"/></svg>`;
+const ITEM_ICONS: Record<string, string> = { slimeCrown: CROWN_ICON, spiderSilk: SILK_ICON, trollTooth: TOOTH_ICON };
+/** Plassene som kommer når sjefene er designet (alle er det nå). */
+const FUTURE_ITEMS: { name: string; from: string }[] = [];
 
 const SOUL_ICON = `<svg viewBox="0 0 48 48"><path d="M24 4 C34 14 38 22 38 30 A14 14 0 0 1 10 30 C10 22 14 14 24 4Z" fill="#b48cff"/><path d="M24 16 C30 22 32 27 32 31 A8 8 0 0 1 16 31 C16 27 18 22 24 16Z" fill="#efe4ff"/></svg>`;
 

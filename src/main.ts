@@ -93,6 +93,7 @@ import { Slime } from './enemies/Slime';
 import { SlimeKing } from './enemies/SlimeKing';
 import { KingSounds } from './audio/KingSounds';
 import { SpiderBossSounds } from './audio/SpiderBossSounds';
+import { TrollBossSounds } from './audio/TrollBossSounds';
 import { Monster } from './enemies/Monster';
 import { DamageNumbers } from './fx/DamageNumbers';
 import { Leveling } from './game/Leveling';
@@ -492,7 +493,8 @@ async function main(): Promise<void> {
   function castSpell(): void {
     // Slukt: hver formel du kaster gir ham vondt i magen (og teleport virker ikke derfra)
     if (grabbedBy) {
-      grabStruggle?.();
+      // (Trollet vrir du deg løs fra med bevegelsestastene, ikke med formler)
+      if (!grabbedBy.mashToEscape) grabStruggle?.();
       if (spells.current.id === 'teleport') return;
     }
     if (!spells.ready()) return;
@@ -696,7 +698,7 @@ async function main(): Promise<void> {
   let wasWading = false;
   // Monstre: slim, troll og edderkopper som dukker opp i skogen
   const spawnBall = new R.Ball(0.9);
-  const monsters = new Monsters(physics, new SlimeSounds(audio), new TrollSounds(audio), new SpiderSounds(audio), new KingSounds(audio), new SpiderBossSounds(audio), (x, z) => {
+  const monsters = new Monsters(physics, new SlimeSounds(audio), new TrollSounds(audio), new SpiderSounds(audio), new KingSounds(audio), new SpiderBossSounds(audio), new TrollBossSounds(audio), (x, z) => {
     if (water.depthAt(x, z) > 0) return false;
     // Ingen trær, steiner eller hus der det skal stå
     const y = forest.terrain.heightAt(x, z) + 1.3;
@@ -715,12 +717,18 @@ async function main(): Promise<void> {
   let grabbedBy: Monster | null = null;
   let grabStruggle: (() => void) | null = null;
   const grabAt = new THREE.Vector3();
-  function releaseGrab(at?: { x: number; y: number; z: number }, kx = 0, kz = 0): void {
+  /** Kastet av The Troll: dyttet varer til du lander. */
+  let flung = false;
+  function releaseGrab(at?: { x: number; y: number; z: number }, kx = 0, kz = 0, up = 0): void {
     if (!grabbedBy) return;
     grabbedBy = null;
     grabStruggle = null;
     if (at) player.teleport(new THREE.Vector3(at.x, at.y, at.z));
     knock.set(kx, 0, kz);
+    if (up > 0) {
+      player.velocity.y = up;
+      flung = true;
+    }
     rig.forceThird = faintT >= 0;
     rig.pullBack = 0;
   }
@@ -760,7 +768,10 @@ async function main(): Promise<void> {
       rig.pullBack = 8;
       return true;
     },
-    releasePlayer: (at, kx, kz) => releaseGrab(at, kx, kz),
+    releasePlayer: (at, kx, kz, up) => releaseGrab(at, kx, kz, up),
+    holdAt: (at) => {
+      if (grabbedBy) grabAt.set(at.x, at.y, at.z);
+    },
     hurtHeld: (amount) => {
       if (grabbedBy && faintT < 0) hurt(amount);
     },
@@ -888,6 +899,8 @@ async function main(): Promise<void> {
             ? MONSTER_EXP.troll
             : m.kind === 'spiderBoss'
               ? MONSTER_EXP.spiderBoss
+              : m.kind === 'trollBoss'
+                ? MONSTER_EXP.trollBoss
               : m.kind === 'egg'
                 ? MONSTER_EXP.egg
                 : MONSTER_EXP.spider;
@@ -1393,7 +1406,10 @@ async function main(): Promise<void> {
       const awake = faintT < 0;
       // Fast i edderkoppnett: hvert nytt trykk på en bevegelsestast river litt
       const webbed = monsters.webs.stuck;
-      if (webbed && awake && (input.pressed('forward') || input.pressed('back') || input.pressed('left') || input.pressed('right'))) monsters.webs.struggle();
+      const tugged = awake && (input.pressed('forward') || input.pressed('back') || input.pressed('left') || input.pressed('right'));
+      if (webbed && tugged) monsters.webs.struggle();
+      // I hånda til The Troll: hvert trykk vrir deg litt løsere
+      if (grabbedBy?.mashToEscape && tugged) grabStruggle?.();
       const f = awake ? (input.held('forward') ? 1 : 0) - (input.held('back') ? 1 : 0) : 0;
       const s = awake ? (input.held('right') ? 1 : 0) - (input.held('left') ? 1 : 0) : 0;
       const wish = new THREE.Vector3().addScaledVector(fwd, grabbedBy ? 0 : f).addScaledVector(right, grabbedBy ? 0 : s);
@@ -1424,7 +1440,9 @@ async function main(): Promise<void> {
       // Et monster traff deg: du dyttes bakover en liten stund
       if (knock.lengthSq() > 0.01) {
         player.drift.add(knock);
-        knock.multiplyScalar(Math.exp(-dt * 7));
+        // Kastet gjennom lufta: farten holder seg til du lander
+        if (flung && player.grounded && player.velocity.y <= 0) flung = false;
+        if (!flung) knock.multiplyScalar(Math.exp(-dt * 7));
       } else knock.set(0, 0, 0);
       const wasGrounded = player.grounded;
       player.step(
@@ -1502,7 +1520,8 @@ async function main(): Promise<void> {
     render: (alpha, frameDt) => {
       time += frameDt;
       hud.update(frameDt, health);
-      hud.webbed(monsters.webs.stuck ? monsters.webs.struggleProgress : null, () => ['forward', 'left', 'back', 'right'].map((a) => keyLabel(bindings[a as 'forward'][0] || bindings[a as 'forward'][1] || '')).join(' '));
+      const heldByTroll = grabbedBy?.mashToEscape ? grabbedBy : null;
+      hud.struggle(monsters.webs.stuck ? monsters.webs.struggleProgress : heldByTroll ? heldByTroll.struggleProgress : null, monsters.webs.stuck ? 'Stuck in a web!' : 'Grabbed!', () => ['forward', 'left', 'back', 'right'].map((a) => keyLabel(bindings[a as 'forward'][0] || bindings[a as 'forward'][1] || '')).join(' '));
       const fa = faintAmount();
       hud.faint(fa, faintT >= FAINT.text[0] && faintT < FAINT.text[1]);
       physics.sync(alpha);

@@ -24,6 +24,7 @@ export class Hud {
   private readonly webEl: HTMLDivElement;
   private readonly webFill: HTMLDivElement;
   private readonly webKeys: HTMLSpanElement;
+  private readonly webTitle: HTMLDivElement;
   private webShown = false;
   private webLast = 0;
   /** Det som vises (glir mot det ekte livet). */
@@ -64,6 +65,7 @@ export class Hud {
     this.webEl.innerHTML = '<div class="web-free-title">Stuck in a web!</div><div class="web-free-hint">Tap <span class="web-free-keys"></span> to break free</div><div class="web-free-bar"><div class="web-free-fill"></div></div>';
     this.webFill = this.webEl.querySelector('.web-free-fill')!;
     this.webKeys = this.webEl.querySelector('.web-free-keys')!;
+    this.webTitle = this.webEl.querySelector('.web-free-title')!;
     document.body.append(this.vignette, this.root, this.webEl, this.faintEl);
   }
 
@@ -82,11 +84,12 @@ export class Hud {
   }
 
   /**
-   * Fast i edderkoppnett: viser hvilke taster som river deg løs og hvor
-   * langt du har kommet (0–1). null skjuler den.
+   * Fast i edderkoppnett eller i hånda til trollet: viser hvilke taster som
+   * river deg løs og hvor langt du har kommet (0–1). null skjuler den.
    */
-  webbed(progress: number | null, keys: () => string): void {
+  struggle(progress: number | null, title: string, keys: () => string): void {
     const show = progress !== null;
+    if (show && this.webTitle.textContent !== title) this.webTitle.textContent = title;
     if (show && !this.webShown) this.webKeys.innerHTML = keys().split(' ').filter(Boolean).map((k) => `<kbd>${k}</kbd>`).join('');
     if (show !== this.webShown) {
       this.webShown = show;

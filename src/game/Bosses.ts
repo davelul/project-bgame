@@ -13,6 +13,7 @@ import type { Monster, MonsterWorld } from '../enemies/Monster';
 import type { Monsters } from '../enemies/Monsters';
 import { buildCrown, SlimeKing } from '../enemies/SlimeKing';
 import { buildSilk } from '../enemies/SpiderBoss';
+import { buildTooth } from '../enemies/TrollBoss';
 import type { Particles } from '../fx/Particles';
 import { BOSSES, type BossSpec } from './bossMath';
 import type { ItemId } from './meta';
@@ -254,10 +255,10 @@ export class Bosses {
     for (let i = 0; i < this.chestsPerBoss; i++) this.dropChest(x + (i ? 1.4 : 0), y, z + (i ? 0.6 : 0));
   }
 
-  /** Troféet (Slimkongens krone eller The Spiders silke) stiger opp der sjefen døde og flyr til deg. */
+  /** Troféet (Slimkongens krone, The Spiders silke eller The Trolls tann) stiger opp der sjefen døde og flyr til deg. */
   private dropTrophy(id: ItemId, x: number, y: number, z: number): void {
     const g = new THREE.Group();
-    const model = id === 'spiderSilk' ? buildSilk() : buildCrown();
+    const model = id === 'spiderSilk' ? buildSilk() : id === 'trollTooth' ? buildTooth() : buildCrown();
     model.scale.setScalar(0.5);
     g.add(model);
     g.position.set(x, y, z);
