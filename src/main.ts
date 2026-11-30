@@ -92,7 +92,8 @@ import { ExpOrbs, type OrbWorld } from './game/ExpOrbs';
 import { Slime } from './enemies/Slime';
 import { SlimeKing } from './enemies/SlimeKing';
 import { KingSounds } from './audio/KingSounds';
-import type { Monster } from './enemies/Monster';
+import { Monster } from './enemies/Monster';
+import { DamageNumbers } from './fx/DamageNumbers';
 import { Leveling } from './game/Leveling';
 import { LevelUpCards } from './ui/LevelUpCards';
 import {
@@ -225,6 +226,8 @@ async function main(): Promise<void> {
 
   let settings = sanitizeSettings(load<Settings>('settings', DEFAULT_SETTINGS));
   function applySettings(s: Settings): void {
+    damageNumbers.enabled = s.damageNumbers;
+    if (!s.damageNumbers) damageNumbers.clear();
     rig.sensitivity = CameraRig.BASE_SENSITIVITY * s.sensitivity;
     rig.invertY = s.invertY;
     rig.setFov(s.fov);
@@ -769,6 +772,20 @@ async function main(): Promise<void> {
   };
   // Svermen: hundrevis av små monstre i overlevelses-modus
   const swarm = new Swarm(new SwarmSounds(audio), dust);
+  // Skadetall over monstrene du treffer, i fargen til elementet
+  const damageNumbers = new DamageNumbers();
+  gfx.scene.add(damageNumbers.mesh);
+  Monster.onDamaged = (m, lost, element, dot) => {
+    const c = m.centre();
+    const top = c.y + m.radius * (m.boss ? 1 : 0.9);
+    const spread = 0.3 + m.radius * 0.4;
+    if (dot) damageNumbers.addDot(m, c.x, top, c.z, lost, element, spread);
+    else damageNumbers.add(c.x, top, c.z, lost, element, spread);
+  };
+  swarm.onDamaged = (x, y, z, lost, element, dot) => {
+    if (dot >= 0) damageNumbers.addDot(dot, x, y, z, lost, element);
+    else damageNumbers.add(x, y, z, lost, element);
+  };
   gfx.scene.add(swarm.group);
   blastListeners.push((point, e) => swarm.blast(point, e));
   const blockBall = new R.Ball(0.28);
@@ -1126,6 +1143,7 @@ async function main(): Promise<void> {
     state.go('menu');
   };
   survival.onStart = () => {
+    damageNumbers.clear();
     releaseGrab();
     bosses.reset();
     victoryT = -1;
@@ -1604,6 +1622,7 @@ async function main(): Promise<void> {
           if (victoryT <= 0) endRun(true);
         }
         orbs.update(frameDt, orbWorld);
+        damageNumbers.update(frameDt);
         expSounds.update(frameDt);
         leveling.update(frameDt);
         // Nytt nivå: valgkortene kommer et lite øyeblikk etter «Nivå N!»
@@ -1657,7 +1676,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, ready: true };
 }
 
 main().catch((err) => {

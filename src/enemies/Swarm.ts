@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { SwarmSounds } from '../audio/SwarmSounds';
 import type { Particles } from '../fx/Particles';
 import type { Explosion } from '../magic/blast';
+import type { DamageElement } from '../fx/damageMath';
 import { pullAccel, VOID } from '../magic/voidMath';
 import { blastDamage, inStroke, MONSTERS, type Vec3 } from './monsterMath';
 import { rayHitsSphere, SpatialHash, SWARM, SWARM_KIND_LIST, SWARM_LIMITS, type SwarmKind } from './swarmMath';
@@ -45,6 +46,8 @@ export class Swarm {
   readonly group = new THREE.Group();
   /** Kalles når et monster dør (ikke når det bare forsvinner langt unna). */
   onDeath?: (kind: SwarmKind, x: number, y: number, z: number) => void;
+  /** Et monster tok skade (for skadetallene). `dot` er monsterets nummer ved jevn skade (brann), ellers -1. */
+  onDamaged?: (x: number, y: number, z: number, lost: number, element: DamageElement, dot: number) => void;
   /** Så mange som er beseiret siden sist `clear()`. */
   defeated = 0;
   /** Bittene gjør så mye mer vondt (øker utover i runden). */
@@ -217,8 +220,9 @@ export class Swarm {
     }
   }
 
-  private damage(i: number, amount: number): void {
+  private damage(i: number, amount: number, element: DamageElement = 'physical', dot = false): void {
     if (amount <= 0) return;
+    this.onDamaged?.(this.px[i]!, this.centreY(i) + this.spec(i).radius, this.pz[i]!, Math.min(amount, Math.max(0, this.hp[i]!)), element, dot ? i : -1);
     this.hp[i]! -= amount;
     this.flash[i] = 1;
   }
@@ -259,7 +263,7 @@ export class Swarm {
       const dz = this.pz[i]! - point.z;
       const d = Math.hypot(dx, dy, dz);
       if (d > e.radius + s.radius) continue;
-      this.damage(i, blastDamage(d, e.radius, e.damage, s.radius));
+      this.damage(i, blastDamage(d, e.radius, e.damage, s.radius), e.element);
       const k = Math.max(0, 1 - d / e.radius) * e.strength * s.knock;
       const h = Math.hypot(dx, dz) || 1;
       this.vx[i]! += (dx / h) * k;
@@ -281,6 +285,7 @@ export class Swarm {
       p.z = this.pz[i]!;
       if (!inStroke(eye, a, b, reach, p, this.spec(i).radius)) continue;
       out.push({ ...p });
+      this.damage(i, this.hp[i]!);
       this.kill(i);
     }
     return out;
@@ -494,7 +499,7 @@ export class Swarm {
       this.flash[i] = Math.max(0, this.flash[i]! - dt * 7);
 
       // Står i flammene
-      if (!this.air[i] && w.burningAt(x, z)) this.damage(i, MONSTERS.burn * dt);
+      if (!this.air[i] && w.burningAt(x, z)) this.damage(i, MONSTERS.burn * dt, 'fire', true);
       if (this.hp[i]! <= 0) dead.push(i);
     }
     for (const i of gone) this.release(i);

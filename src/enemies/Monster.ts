@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import type { Rng } from '../core/random';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Particles } from '../fx/Particles';
+import type { DamageElement } from '../fx/damageMath';
 import { decideMode, MONSTERS, type MonsterMode, type Senses, type Vec3 } from './monsterMath';
 
 export type MonsterKind = 'slime' | 'troll' | 'spider' | 'king';
@@ -98,9 +99,16 @@ export abstract class Monster {
     return this.body.translation();
   }
 
+  /**
+   * Hver gang et monster tar skade (for skadetallene): hvor mye det faktisk
+   * mistet, elementet, og om det er jevn skade (brann) som skal samles opp.
+   */
+  static onDamaged?: (m: Monster, lost: number, element: DamageElement, dot: boolean) => void;
+
   /** Tar skade. Gir true hvis det døde av det. */
-  damage(amount: number): boolean {
+  damage(amount: number, element: DamageElement = 'physical', dot = false): boolean {
     if (this.dead || amount <= 0) return false;
+    Monster.onDamaged?.(this, Math.min(amount, Math.max(0, this.hp)), element, dot);
     this.hp -= amount;
     this.flashT = 0.18;
     this.barT = 3;
@@ -132,7 +140,7 @@ export abstract class Monster {
     const dist = this.distanceToPlayer(w);
     this.mode = decideMode(this.mode, dist, this.senses, w.playerAlive);
     this.attackT -= dt;
-    if (w.burningAt(c.x, c.z) && c.y - w.groundAt(c.x, c.z) < this.radius * 2 + 0.3) this.damage(MONSTERS.burn * dt);
+    if (w.burningAt(c.x, c.z) && c.y - w.groundAt(c.x, c.z) < this.radius * 2 + 0.3) this.damage(MONSTERS.burn * dt, 'fire', true);
     this.think(dt, w, dist);
   }
 

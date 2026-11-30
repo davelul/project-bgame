@@ -7,7 +7,7 @@ describe('sanitizeSettings', () => {
   });
 
   it('beholder gyldige verdier', () => {
-    const s = { sensitivity: 1.5, invertY: true, fov: 90, quality: 'low', soundOn: false, volume: 0.3, showFps: false, weather: 'rain', monsters: false } as const;
+    const s = { sensitivity: 1.5, invertY: true, fov: 90, quality: 'low', soundOn: false, volume: 0.3, showFps: false, weather: 'rain', monsters: false, damageNumbers: false } as const;
     expect(sanitizeSettings(s)).toEqual(s);
   });
 

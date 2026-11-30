@@ -77,5 +77,6 @@ export function collapseExplosion(eaten: number): Explosion {
     damageReach: 3.5 + 2 * k,
     selfDamage: 30 + 20 * k,
     selfReach: 4.5 + 2 * k,
+    element: 'void',
   };
 }

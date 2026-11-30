@@ -21,6 +21,8 @@ export interface Settings {
   weather: WeatherChoice;
   /** Monstre i skogen (av = fredelig skog). */
   monsters: boolean;
+  /** Skadetall over monstrene du treffer. */
+  damageNumbers: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -33,6 +35,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showFps: true,
   weather: 'auto',
   monsters: true,
+  damageNumbers: true,
 };
 
 export const LIMITS = {
@@ -62,6 +65,7 @@ export function sanitizeSettings(raw: Partial<Record<keyof Settings, unknown>>):
     volume: num(raw.volume, d.volume, LIMITS.volume),
     showFps: bool(raw.showFps, d.showFps),
     monsters: bool(raw.monsters, d.monsters),
+    damageNumbers: bool(raw.damageNumbers, d.damageNumbers),
     weather: WEATHER_CHOICES.includes(raw.weather as WeatherChoice) ? (raw.weather as WeatherChoice) : d.weather,
   };
 }
