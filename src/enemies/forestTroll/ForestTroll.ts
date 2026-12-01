@@ -21,16 +21,19 @@ const CH = [
   'sx', 'sy', 'sz', 'cx', 'cy', 'cz', 'hx', 'hy', 'hz', 'jaw', 'breath',
   // Armene: frem (+) / bak, ut fra kroppen, albue, håndledd og knyttneve
   'aLx', 'aLz', 'eL', 'wL', 'gL', 'aRx', 'aRz', 'eR', 'wR', 'gR',
+  // Vridning av overarmen rundt sin egen akse, og klubba i høyre neve (bare fjelltrollet): 0 = ut av neven som en forlengelse av armen
+  'aLy', 'aRy', 'club',
   // Føttene (anklene): plass, og tærne ned (+)
   'lx', 'ly', 'lz', 'lp', 'rx', 'ry', 'rz', 'rp',
 ] as const;
-type Ch = (typeof CH)[number];
+export type Ch = (typeof CH)[number];
 export type TrollPose = Record<Ch, number>;
 
-const REST: TrollPose = {
+export const REST: TrollPose = {
   px: 0, py: 0.585, pz: 0.02, prx: -0.06, pry: 0, prz: 0,
   sx: -0.1, sy: 0, sz: 0, cx: -0.08, cy: 0, cz: 0, hx: 0.14, hy: 0, hz: 0, jaw: 0.04, breath: 0,
   aLx: 0.14, aLz: 0.2, eL: 0.3, wL: 0.12, gL: 0.5, aRx: 0.14, aRz: 0.2, eR: 0.3, wR: 0.12, gR: 0.5,
+  aLy: 0, aRy: 0, club: 1.45,
   lx: -0.27, ly: TROLL_BODY.ankle, lz: 0.02, lp: 0, rx: 0.27, ry: TROLL_BODY.ankle, rz: 0.02, rp: 0,
 };
 
@@ -46,27 +49,27 @@ function spring(ch: Ch): [number, number, boolean] {
   return [11, 1, true];
 }
 
-const mix = (a: TrollPose, b: TrollPose, t: number): TrollPose => {
+export const mix = (a: TrollPose, b: TrollPose, t: number): TrollPose => {
   const out = {} as TrollPose;
   for (const k of CH) out[k] = a[k] + (b[k] - a[k]) * t;
   return out;
 };
-const make = (base: TrollPose, over: Partial<TrollPose>): TrollPose => ({ ...base, ...over });
-const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-const ease = (t: number) => {
+export const make = (base: TrollPose, over: Partial<TrollPose>): TrollPose => ({ ...base, ...over });
+export const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+export const ease = (t: number) => {
   const k = clamp01(t);
   return k * k * (3 - 2 * k);
 };
-const easeIn = (t: number) => Math.pow(clamp01(t), 3);
-const easeOut = (t: number) => 1 - Math.pow(1 - clamp01(t), 3);
-const overshoot = (t: number) => {
+export const easeIn = (t: number) => Math.pow(clamp01(t), 3);
+export const easeOut = (t: number) => 1 - Math.pow(1 - clamp01(t), 3);
+export const overshoot = (t: number) => {
   const k = clamp01(t) - 1;
   return 1 + 2.5 * k * k * k + 1.5 * k * k;
 };
-const drift = (time: number, f: number, seed: number) => Math.sin(time * f + seed) * 0.6 + Math.sin(time * f * 2.09 + seed * 2.3) * 0.28 + Math.sin(time * f * 0.47 + seed * 0.7) * 0.12;
+export const drift = (time: number, f: number, seed: number) => Math.sin(time * f + seed) * 0.6 + Math.sin(time * f * 2.09 + seed * 2.3) * 0.28 + Math.sin(time * f * 0.47 + seed * 0.7) * 0.12;
 const TAU = Math.PI * 2;
 
-function idle(time: number): TrollPose {
+export function idle(time: number): TrollPose {
   // Tung, langsom pust, vekta som flytter seg, og hodet som vugger
   const b = Math.sin(time * 1.2) * 0.75 + Math.sin(time * 0.53 + 1) * 0.25;
   const shift = drift(time, 0.21, 0.6);
@@ -99,7 +102,7 @@ function footPath(u: number): { z: number; y: number; pitch: number } {
   return { z: g.back - (g.front + g.back) * ease(k), y: TROLL_BODY.ankle + 0.048 * (1 - k) * (1 - k) + g.lift * Math.sin(Math.PI * Math.pow(k, 0.8)), pitch: 0.5 + (-0.22 - 0.5) * ease(k * 1.1) };
 }
 
-function walk(t: number): TrollPose {
+export function walk(t: number): TrollPose {
   const phi = TAU * t * TROLL_GAIT.freq;
   const s = Math.sin(phi);
   const c = Math.cos(phi);
@@ -155,14 +158,14 @@ function slam(t: number, time: number): TrollPose {
 }
 
 /** Dødsøyeblikket: sjangler bakover med armene ut og et siste brøl. */
-const REEL = make(REST, {
+export const REEL = make(REST, {
   py: 0.6, pz: 0.11, prx: 0.1, pry: 0.12, prz: 0.04, sx: 0.2, sy: 0.1, sz: -0.06, cx: 0.2, cz: -0.05, hx: 0.5, hy: 0.25, hz: 0.1, jaw: 0.9,
   aLx: -0.15, aLz: 0.6, eL: 0.75, wL: 0.3, gL: 0.05, aRx: 0.4, aRz: 0.5, eR: 1.0, wR: 0.2, gR: 0.1,
   rz: 0.26, rx: 0.3, lz: -0.02,
 });
 
 export type TrollClip = 'idle' | 'walk' | 'slam';
-const DEATH = { stone: 0.9, crack: 1.7, shatter: 2.4, end: 2.4 + 9.2 };
+export const DEATH = { stone: 0.9, crack: 1.7, shatter: 2.4, end: 2.4 + 9.2 };
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -175,8 +178,9 @@ const EYE = new THREE.Color('#ffc93a');
 
 export class ForestTroll {
   readonly group = new THREE.Group();
-  readonly model = new TrollModel();
   readonly debris = new TrollDebris();
+  /** Høyden på bakken under trollet (verden). Settes av den som eier det hvis trollet ikke står i `group` sin høyde. */
+  groundY: number | null = null;
   clip: TrollClip = 'idle';
   pose: TrollPose = REST;
   /** Tid i animasjonen som spilles. */
@@ -185,34 +189,45 @@ export class ForestTroll {
   onEvent?: (name: 'slam' | 'step' | 'shatter', strength: number) => void;
   /** Sekunder siden trollet døde, eller −1 mens det lever. */
   death = -1;
-  private time = 0;
+  protected time = 0;
   private loop: TrollClip = 'idle';
   private val: Partial<Record<Ch, number>> | null = null;
   private vel = {} as Record<Ch, number>;
   private out = {} as Record<Ch, number>;
-  private switched = false;
-  private shattered = false;
+  protected switched = false;
+  protected shattered = false;
+  /** Posituren i dødsøyeblikket. */
+  protected reelPose: TrollPose = REEL;
   private crumbs = 0;
   private lastStep = 0;
   private readonly rest: { shoulderY: number };
   private readonly headAt = new THREE.Vector3();
-  private readonly sway = { x: 0, z: 0, vx: 0, vz: 0 };
-  private readonly rng = (() => {
+  protected readonly sway = { x: 0, z: 0, vx: 0, vz: 0 };
+  protected readonly rng = (() => {
     let a = 9;
     return () => ((a = (a * 16807) % 2147483647) / 2147483647);
   })();
 
-  constructor() {
+  constructor(
+    readonly model = new TrollModel(),
+    /** Hvor mye større enn modellen trollet er i verden. */
+    readonly scale = TROLL_BODY.scale,
+  ) {
     this.group.add(this.model.root);
     this.group.name = 'forestTroll';
-    this.model.root.scale.setScalar(TROLL_BODY.scale);
+    this.model.root.scale.setScalar(scale);
     this.rest = { shoulderY: this.model.joints.shoulderL.position.y };
   }
 
   /** Farten bakken må gli bakover med når trollet går (m/s i verden). */
   get speed(): number {
     const g = TROLL_GAIT;
-    return this.clip === 'walk' && this.death < 0 ? (((g.front + g.back) * g.freq) / g.stance) * TROLL_BODY.scale : 0;
+    return this.clip === 'walk' && this.death < 0 ? (((g.front + g.back) * g.freq) / g.stance) * this.scale : 0;
+  }
+
+  /** Har statuen knust? */
+  get broken(): boolean {
+    return this.shattered;
   }
 
   get alive(): boolean {
@@ -248,6 +263,7 @@ export class ForestTroll {
     m.root.position.set(0, 0, 0);
     m.uniforms.petrify.value = 0;
     m.uniforms.crack.value = 0;
+    m.uniforms.glow.value = 0;
     m.eyeMaterial.color.copy(EYE);
     for (const s of m.eyeGlow) s.material.opacity = 0.55;
     m.glowCaps.emissiveIntensity = 0.55;
@@ -272,6 +288,15 @@ export class ForestTroll {
     }
     this.time += animDt;
     this.t += animDt;
+    const next = this.target(animDt);
+    let target = next.pose;
+    if (reel > 0) target = mix(target, this.reelPose, reel);
+    if (animDt > 1e-6) this.pose = this.follow(target, animDt, next.haste);
+    this.apply(this.pose, animDt);
+  }
+
+  /** Posituren trollet vil ha akkurat nå, og hvor kjapt det skal følge den (1 = rolig). */
+  protected target(animDt: number): { pose: TrollPose; haste: number } {
     let target: TrollPose;
     if (this.clip === 'slam') {
       if (this.t - animDt < SLAM_AT && this.t >= SLAM_AT) this.onEvent?.('slam', 0.6);
@@ -290,13 +315,11 @@ export class ForestTroll {
         this.onEvent?.('step', 0.12);
       }
     } else target = idle(this.time);
-    if (reel > 0) target = mix(target, REEL, reel);
-    if (animDt > 1e-6) this.pose = this.follow(target, animDt, this.clip === 'slam' ? 1.7 : 1);
-    this.apply(this.pose, animDt);
+    return { pose: target, haste: this.clip === 'slam' ? 1.7 : 1 };
   }
 
   /** De fire stegene i døden: forsteining, statue, sprekker og knusing. */
-  private dying(td: number, dt: number): void {
+  protected dying(td: number, dt: number): void {
     const m = this.model;
     const u = m.uniforms;
     u.petrify.value = ease(td / DEATH.stone);
@@ -310,30 +333,30 @@ export class ForestTroll {
       // Statuen dirrer mer og mer
       const amp = 0.012 * k * k;
       const r = this.rng;
-      m.root.position.set((r() - 0.5) * 2 * amp, (r() - 0.5) * amp, (r() - 0.5) * 2 * amp).multiplyScalar(TROLL_BODY.scale);
+      m.root.position.set((r() - 0.5) * 2 * amp, (r() - 0.5) * amp, (r() - 0.5) * 2 * amp).multiplyScalar(this.scale);
       // Grus og støv drysser fra skuldrene
       this.crumbs += dt * (8 + 50 * k);
       while (this.crumbs >= 1) {
         this.crumbs -= 1;
         const from = m.shoulders[Math.floor(r() * m.shoulders.length)]!;
         const p = m.joints.chest.localToWorld(_a.copy(from).add(_b.set((r() - 0.5) * 0.3, 0, (r() - 0.5) * 0.3)));
-        this.debris.crumb(p, 0.06, this.group.position.y);
-        if (r() < 0.25) this.debris.puff(p, 0.5, _b.set((r() - 0.5) * 0.4, -0.5, (r() - 0.5) * 0.4), 0.9, 0.35);
+        this.debris.crumb(p, 0.023 * this.scale, this.groundY ?? this.group.position.y);
+        if (r() < 0.25) this.debris.puff(p, 0.19 * this.scale, _b.set((r() - 0.5) * 0.4, -0.5, (r() - 0.5) * 0.4), 0.9, 0.35);
       }
     }
     if (td >= DEATH.shatter && !this.shattered) {
       this.shattered = true;
       this.group.updateMatrixWorld(true);
-      const points = m.volume.map((v) => ({ p: v.bone.localToWorld(v.at.clone()), size: v.size * TROLL_BODY.scale * (v.kind === 'rock' ? 0.85 : 0.7), kind: v.kind }));
+      const points = m.volume.map((v) => ({ p: v.bone.localToWorld(v.at.clone()), size: v.size * this.scale * (v.kind === 'rock' ? 0.85 : 0.7), kind: v.kind }));
       const center = m.joints.spine.getWorldPosition(new THREE.Vector3());
       m.root.visible = false;
-      this.debris.burst(points, center, this.group.position.y);
+      this.debris.burst(points, center, this.groundY ?? this.group.position.y);
       this.onEvent?.('shatter', 1);
     }
   }
 
   /** Lar posituren følge målet gjennom fjærene (se `spring`). */
-  private follow(target: TrollPose, dt: number, haste: number): TrollPose {
+  protected follow(target: TrollPose, dt: number, haste: number): TrollPose {
     if (!this.val) {
       this.val = {};
       for (const k of CH) {
@@ -367,7 +390,7 @@ export class ForestTroll {
     return res;
   }
 
-  private apply(p: TrollPose, dt: number): void {
+  protected apply(p: TrollPose, dt: number): void {
     const j = this.model.joints;
     const B = TROLL_BODY;
     j.pelvis.position.set(p.px, p.py, p.pz);
@@ -380,15 +403,16 @@ export class ForestTroll {
     j.head.scale.set(1 / j.chest.scale.x, 1 / j.chest.scale.y, 1 / j.chest.scale.z);
     j.jaw.rotation.x = -p.jaw * 0.42;
     j.jaw.position.z = -0.02 - p.jaw * 0.012;
-    const arm = (s: number, sh: THREE.Bone, el: THREE.Bone, ha: THREE.Bone, fi: THREE.Bone, ax: number, az: number, e: number, w: number, g: number) => {
+    const arm = (s: number, sh: THREE.Bone, el: THREE.Bone, ha: THREE.Bone, fi: THREE.Bone, ax: number, az: number, e: number, w: number, g: number, ay: number) => {
       sh.position.y = this.rest.shoulderY + 0.014 * p.breath;
-      sh.rotation.set(ax, 0, s * az, 'XZY');
+      sh.rotation.set(ax, s * ay, s * az, 'XZY');
       el.rotation.set(e, 0, 0);
       ha.rotation.set(w, 0, 0);
       fi.rotation.set(0, 0, -s * g * 0.9);
     };
-    arm(-1, j.shoulderL, j.elbowL, j.handL, j.fingersL, p.aLx, p.aLz, p.eL, p.wL, p.gL);
-    arm(1, j.shoulderR, j.elbowR, j.handR, j.fingersR, p.aRx, p.aRz, p.eR, p.wR, p.gR);
+    arm(-1, j.shoulderL, j.elbowL, j.handL, j.fingersL, p.aLx, p.aLz, p.eL, p.wL, p.gL, p.aLy);
+    arm(1, j.shoulderR, j.elbowR, j.handR, j.fingersR, p.aRx, p.aRz, p.eR, p.wR, p.gR, p.aRy);
+    this.model.club.rotation.x = p.club;
 
     // Beina løses fra der føttene skal stå
     this.group.updateMatrixWorld(true);
@@ -407,7 +431,7 @@ export class ForestTroll {
     leg(1, j.thighR, j.kneeR, j.footR, p.rx, p.ry, p.rz, p.rp);
 
     // Nevene går aldri gjennom bakken: bøy albuen til de ligger oppå
-    const floor = this.group.position.y + 0.1 * scale;
+    const floor = (this.groundY ?? this.group.position.y) + 0.1 * scale;
     for (const [sh, el, fi] of [[j.shoulderL, j.elbowL, j.fingersL], [j.shoulderR, j.elbowR, j.fingersR]] as const) {
       for (let i = 0; i < 8; i++) {
         sh.updateWorldMatrix(false, true);
