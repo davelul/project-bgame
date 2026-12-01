@@ -8,9 +8,16 @@ import * as THREE from 'three';
 import type { MonsterWorld } from './Monster';
 import { KING, ringHits } from './kingMath';
 
-const SEGMENTS = 96;
-/** Rader med punkter: innerkant på bakken, foten av veggen, toppen av veggen. */
-const ROWS = 3;
+const SEGMENTS = 128;
+/**
+ * Rader med punkter, innenfra og ut: kjølvannet som blekner bak bølgen,
+ * baksiden, kammen, skumkanten som krøller seg framover, og foten foran.
+ */
+const ROWS = 5;
+/** Farge og tetthet for hver rad (før bølgen får kongens farge). */
+const ROW_TINT = [0.0, 0.25, 0.7, 1.0, 0.45];
+const ROW_ALPHA = [0.0, 0.24, 0.9, 1.0, 0.75];
+const FOAM = new THREE.Color('#f4ffd6');
 const MAX_RINGS = 4;
 
 interface Ring {
@@ -20,6 +27,7 @@ interface Ring {
   x: number;
   z: number;
   hit: boolean;
+  seed: number;
 }
 
 export class KingRings {
@@ -29,7 +37,7 @@ export class KingRings {
 
   constructor() {
     this.group.name = 'king-rings';
-    this.mat = new THREE.MeshBasicMaterial({ color: '#e8ffd0', transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false });
+    this.mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 1, side: THREE.DoubleSide, depthWrite: false });
     // Samme rutenett for alle bølgene; bare punktene flyttes
     const index: number[] = [];
     for (let s = 0; s < SEGMENTS; s++) {
@@ -45,17 +53,21 @@ export class KingRings {
       const pos = new THREE.BufferAttribute(new Float32Array(SEGMENTS * ROWS * 3), 3);
       pos.setUsage(THREE.DynamicDrawUsage);
       g.setAttribute('position', pos);
+      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(SEGMENTS * ROWS * 4), 4));
       g.setIndex(index);
       const mesh = new THREE.Mesh(g, this.mat.clone());
       mesh.frustumCulled = false;
       mesh.visible = false;
       this.group.add(mesh);
-      this.rings.push({ mesh, pos, r: -1, x: 0, z: 0, hit: false });
+      this.rings.push({ mesh, pos, r: -1, x: 0, z: 0, hit: false, seed: i * 1.7 });
     }
   }
 
-  /** En ny bølge fra (x, z), som starter `r` fra midten. */
-  start(x: number, z: number, r: number): void {
+  private time = 0;
+  private readonly tint = new THREE.Color();
+
+  /** En ny bølge fra (x, z), som starter `r` fra midten. `color` er fargen på slimet (grønn eller rød). */
+  start(x: number, z: number, r: number, color?: THREE.Color): void {
     // Ta en ledig, ellers den eldste (den som har kommet lengst)
     let ring = this.rings.find((q) => q.r < 0);
     if (!ring) ring = this.rings.reduce((a, b) => (b.r > a.r ? b : a));
@@ -63,12 +75,23 @@ export class KingRings {
     ring.x = x;
     ring.z = z;
     ring.hit = false;
+    // Lys slimfarge i bølgen, og kremhvitt skum på kammen
+    const base = this.tint.set(color ?? '#44b856').lerp(FOAM, 0.35);
+    const col = ring.mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
+    for (let s = 0; s < SEGMENTS; s++) {
+      for (let row = 0; row < ROWS; row++) {
+        const k = ROW_TINT[row]!;
+        col.setXYZW(s * ROWS + row, base.r + (FOAM.r - base.r) * k, base.g + (FOAM.g - base.g) * k, base.b + (FOAM.b - base.b) * k, ROW_ALPHA[row]!);
+      }
+    }
+    col.needsUpdate = true;
   }
 
   /** Flytter bølgene og sjekker om de treffer magikeren. */
   step(dt: number, w: MonsterWorld, onHit: (x: number, z: number, dist: number) => void): void {
     const px = w.player.x;
     const pz = w.player.z;
+    this.time += dt;
     for (const q of this.rings) {
       if (q.r < 0) continue;
       const before = q.r;
@@ -88,36 +111,37 @@ export class KingRings {
     }
   }
 
-  /** Legger punktene på bakken rundt bølgen. */
+  /** Legger punktene på bakken rundt bølgen: en vegg med bølgete kam og et kjølvann bak. */
   private shape(q: Ring, w: MonsterWorld): void {
     const a = q.pos.array as Float32Array;
-    const inner = Math.max(0.2, q.r - KING.ringWidth);
     const h = KING.ringClear + 0.05;
+    const wake = Math.max(0.15, q.r - 1.7);
+    const back = Math.max(0.2, q.r - KING.ringWidth);
+    const set = (o: number, x: number, y: number, z: number) => {
+      a[o] = x;
+      a[o + 1] = y;
+      a[o + 2] = z;
+    };
     for (let s = 0; s < SEGMENTS; s++) {
       const ang = (s / SEGMENTS) * Math.PI * 2;
       const c = Math.cos(ang);
       const sn = Math.sin(ang);
-      const x = q.x + c * q.r;
-      const z = q.z + sn * q.r;
-      const y = w.groundAt(x, z) + 0.06;
-      const ix = q.x + c * inner;
-      const iz = q.z + sn * inner;
+      // Kammen går i bølger rundt ringen, og bølgene vandrer
+      const crest = h * (0.8 + 0.35 * Math.sin(ang * 14 + this.time * 8 + q.seed) + 0.12 * Math.sin(ang * 31 - this.time * 5));
+      const lip = 0.14 * Math.sin(ang * 9 - this.time * 6 + q.seed);
+      const gy = w.groundAt(q.x + c * q.r, q.z + sn * q.r) + 0.06;
       const o = s * ROWS * 3;
-      a[o] = ix;
-      a[o + 1] = w.groundAt(ix, iz) + 0.06;
-      a[o + 2] = iz;
-      a[o + 3] = x;
-      a[o + 4] = y;
-      a[o + 5] = z;
-      a[o + 6] = x;
-      a[o + 7] = y + h;
-      a[o + 8] = z;
+      set(o, q.x + c * wake, w.groundAt(q.x + c * wake, q.z + sn * wake) + 0.07, q.z + sn * wake);
+      set(o + 3, q.x + c * back, w.groundAt(q.x + c * back, q.z + sn * back) + 0.1, q.z + sn * back);
+      set(o + 6, q.x + c * (q.r - 0.12), gy + crest, q.z + sn * (q.r - 0.12));
+      set(o + 9, q.x + c * (q.r + 0.22 + lip), gy + crest * 0.72, q.z + sn * (q.r + 0.22 + lip));
+      set(o + 12, q.x + c * (q.r + 0.3 + lip), gy, q.z + sn * (q.r + 0.3 + lip));
     }
     q.pos.needsUpdate = true;
     q.mesh.visible = true;
     // Blekner først helt mot slutten
     const k = q.r / KING.ringMax;
-    (q.mesh.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - k * k * k);
+    (q.mesh.material as THREE.MeshBasicMaterial).opacity = 0.92 * (1 - k * k * k);
   }
 
   clear(): void {

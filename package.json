@@ -9,6 +9,7 @@
     "tree": "vite --open /tree.html",
     "wizard": "vite --open /wizard.html",
     "troll": "vite --open /troll.html",
+    "king": "vite --open /king.html",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
