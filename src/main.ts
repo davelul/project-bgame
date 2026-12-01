@@ -18,6 +18,7 @@ import { PhysicsWorld } from './physics/PhysicsWorld';
 import { aimRayOrigin } from './player/aimMath';
 import { CameraRig } from './player/CameraRig';
 import { BODY, PlayerController } from './player/PlayerController';
+import { loadMeshy, type MeshyAsset } from './player/meshy/MeshyBody';
 import { Viewmodel } from './player/Viewmodel';
 import { THRUST_RELEASE } from './player/apprentice/poses';
 import { Wizard } from './player/Wizard';
@@ -195,6 +196,23 @@ async function main(): Promise<void> {
   gfx.scene.add(wizard.group);
   const viewmodel = new Viewmodel(wizard.who.model);
   gfx.camera.add(viewmodel.group);
+  // TEST (bare på testgreina): magikeren som ferdig modell fra Meshy. F8 bytter
+  // mellom den og kroppen vi bygger i kode; `?wizard=code` starter med den gamle.
+  {
+    let asset: MeshyAsset | null = null;
+    let on = new URLSearchParams(location.search).get('wizard') !== 'code';
+    const apply = () => wizard.useMeshy(on ? asset : null);
+    void loadMeshy().then((a) => {
+      asset = a;
+      apply();
+    }, (e: unknown) => console.warn('Fikk ikke lastet Meshy-modellen', e));
+    window.addEventListener('keydown', (e) => {
+      if (e.code !== 'F8' || e.repeat) return;
+      e.preventDefault();
+      on = !on;
+      apply();
+    });
+  }
   gfx.scene.add(gfx.camera);
 
   const input = new Input(gfx.renderer.domElement);
