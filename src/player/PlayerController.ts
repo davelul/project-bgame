@@ -41,6 +41,8 @@ export class PlayerController {
   readonly collider: RAPIER.Collider;
   private readonly controller: RAPIER.KinematicCharacterController;
   private readonly jump = new JumpState();
+  /** Gjenbrukes hvert steg, så vi ikke lager søppel. */
+  private readonly hit: RAPIER.CharacterCollision;
 
   velocity = new THREE.Vector3();
   /** Ekstra forflytning (m/s) dette steget, f.eks. når et svart hull drar i deg. Nullstilles etter hvert steg. */
@@ -69,6 +71,7 @@ export class PlayerController {
       this.body,
     );
 
+    this.hit = new R.CharacterCollision();
     this.controller = world.createCharacterController(0.02);
     this.controller.setUp({ x: 0, y: 1, z: 0 });
     this.controller.enableAutostep(0.45, 0.2, false);
@@ -115,7 +118,7 @@ export class PlayerController {
     // nesten sto stille.
     if (dt > 0 && !drifting) {
       for (let n = 0; n < this.controller.numComputedCollisions(); n++) {
-        const hit = this.controller.computedCollision(n);
+        const hit = this.controller.computedCollision(n, this.hit);
         if (!hit) continue;
         const nrm = hit.normal1;
         if (nrm.y >= WALL_NORMAL_Y) continue;
