@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { Apprentice } from './Apprentice';
 import { BODY } from './ApprenticeModel';
-import { blend, CLIPS, footPath, GAITS, gaitSpeed, STAND, type ClipName } from './poses';
+import { backFootPath, blend, CLIPS, footPath, GAITS, gaitSpeed, STAND, type ClipName } from './poses';
 
 // Å bygge modellen tar et par sekunder uten skjermkort, så testene får god tid
 describe('lærlingen', { timeout: 20000 }, () => {
@@ -77,5 +77,14 @@ describe('lærlingen', { timeout: 20000 }, () => {
     const mid = blend(STAND, hover, 0.5);
     expect(mid.lift).toBeCloseTo(hover.lift / 2, 5);
     expect(mid.gripR).toBeCloseTo(0.5, 5);
+  });
+
+  it('backpedal-foten glir fremover mot bakken i standfasen', () => {
+    const g = GAITS.backpedal;
+    const a = backFootPath(g, g.stance * 0.35);
+    const b = backFootPath(g, g.stance * 0.5);
+    // Når kroppen beveger seg bakover (+Z), glir den plantede foten fremover (-Z) i samme fart
+    expect((a.z - b.z) / ((g.stance * 0.15) / g.freq)).toBeCloseTo(gaitSpeed(g), 5);
+    expect(a.y).toBeCloseTo(0.09, 5);
   });
 });

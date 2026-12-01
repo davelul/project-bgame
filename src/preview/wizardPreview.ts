@@ -175,7 +175,7 @@ const choose = (name: ClipName) => {
   refresh();
 };
 const KEYS: [string, ClipName][] = [
-  ['I', 'idle'], ['1', 'walk'], ['2', 'run'], ['3', 'sprint'], ['4', 'jump'], ['5', 'hover'],
+  ['I', 'idle'], ['1', 'walk'], ['2', 'run'], ['3', 'sprint'], ['B', 'backpedal'], ['4', 'jump'], ['5', 'hover'],
   ['6', 'raise'], ['7', 'claw'], ['8', 'slam'], ['9', 'snap'], ['0', 'cut'],
 ];
 for (const [key, name] of KEYS) {

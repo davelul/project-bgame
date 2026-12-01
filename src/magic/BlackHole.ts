@@ -11,6 +11,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { VoidSounds } from '../audio/VoidSounds';
 import type { Particles } from '../fx/Particles';
+import { PLAYER_GROUPS } from '../physics/groups';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Chunks } from '../world/cut/Chunks';
 import type { Destruction } from '../world/destruction/Destruction';
@@ -160,7 +161,7 @@ export class BlackHole {
     if (show) {
       this.ray.origin = { x: from.x, y: from.y, z: from.z };
       this.ray.dir = { x: dir.x, y: dir.y, z: dir.z };
-      const hit = this.physics.world.castRay(this.ray, VOID.range, true, undefined, undefined, this.exclude);
+      const hit = this.physics.world.castRay(this.ray, VOID.range, true, undefined, PLAYER_GROUPS, this.exclude);
       // Litt over det du sikter på, eller langt ute i lufta
       const dist = hit ? hit.timeOfImpact : VOID.range * 0.6;
       this.aimPoint = from.clone().addScaledVector(dir, dist);

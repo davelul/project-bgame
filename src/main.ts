@@ -13,7 +13,9 @@ import { Input } from './core/Input';
 import { DEFAULT_BINDINGS, sanitizeBindings, type Bindings } from './core/keybinds';
 import { DEFAULT_SETTINGS, QUALITY_PRESETS, sanitizeSettings, type Settings } from './core/settings';
 import { load, save } from './core/storage';
+import { PLAYER_GROUPS } from './physics/groups';
 import { PhysicsWorld } from './physics/PhysicsWorld';
+import { aimRayOrigin } from './player/aimMath';
 import { CameraRig } from './player/CameraRig';
 import { BODY, PlayerController } from './player/PlayerController';
 import { Viewmodel } from './player/Viewmodel';
@@ -631,13 +633,21 @@ async function main(): Promise<void> {
     }
   }
 
+  const camPosTmp = new THREE.Vector3();
+  /** Henter siktelinjen fra midten av skjermen, skjøvet frem til rett foran magikeren i tredjeperson. */
+  function setCameraAim(): void {
+    gfx.camera.getWorldPosition(camPosTmp);
+    gfx.camera.getWorldDirection(aimDir);
+    const o = aimRayOrigin(camPosTmp, aimDir, player.feet, BODY.eyeHeight);
+    aimFrom.set(o.x, o.y, o.z);
+  }
+
   /** Sikter rett frem fra midten av skjermen (der siktet er), og finner tuppen av staven. */
   function aimNow(): void {
-    gfx.camera.getWorldPosition(aimFrom);
-    gfx.camera.getWorldDirection(aimDir);
+    setCameraAim();
     aimRay.origin = { x: aimFrom.x, y: aimFrom.y, z: aimFrom.z };
     aimRay.dir = { x: aimDir.x, y: aimDir.y, z: aimDir.z };
-    const hit = physics.world.castRay(aimRay, 90, true, undefined, undefined, player.collider);
+    const hit = physics.world.castRay(aimRay, 90, true, undefined, PLAYER_GROUPS, player.collider);
     aimTo.copy(aimFrom).addScaledVector(aimDir, hit ? hit.timeOfImpact : 90);
     if (rig.bodyVisibility < 0.35) viewmodel.tipWorld(tip);
     else wizard.tipWorld(tip);
@@ -1986,6 +1996,7 @@ async function main(): Promise<void> {
   const right = new THREE.Vector3();
   const feet = new THREE.Vector3();
   let time = 0;
+  let wantBackpedal = false;
   const still = new THREE.Vector3();
 
   // Menykamera: foran magikeren, litt til siden så menyen får plass til venstre
@@ -2018,6 +2029,7 @@ async function main(): Promise<void> {
   const loop = new FixedStepLoop({
     fixedUpdate: (dt) => {
       if (state.state !== 'playing') {
+        wantBackpedal = false;
         input.endFrame();
         return;
       }
@@ -2065,6 +2077,7 @@ async function main(): Promise<void> {
       player.speedMul = baseSpeedMul * (blinkBoostT > 0 ? TELEPORT.speedBoost : 1);
       const moving = wish.lengthSq() > 1e-4;
       const sprinting = stamina.step(steer && !grabbedBy && !webbed && input.held('sprint'), moving, dt);
+      wantBackpedal = steer && !grabbedBy && !webbed && f < 0 && !sprinting;
       player.step(
         {
           wishX: wish.x,
@@ -2215,6 +2228,16 @@ async function main(): Promise<void> {
         tmpCentre.y -= BODY.eyeHeight - 1.1;
         camFeet.lerp(tmpCentre, Math.min(1, frameDt * 8));
       } else camFeet.copy(feet);
+      // Off-side skulderkamera under Solar Beam så både magikerens positur og strålen leses rått!
+      if (solarBeam.active && playing && faintT < 0) {
+        rig.focus.weight = 1;
+        rig.focus.side = solarBeam.firing ? 0.88 : 0.72;
+        rig.focus.up = solarBeam.firing ? -0.1 : -0.06;
+        rig.focus.back = solarBeam.firing ? -0.55 : -0.35;
+        rig.focus.fov = solarBeam.firing ? 5.5 : 1.5;
+      } else {
+        rig.focus.weight = 0;
+      }
       rig.update(camFeet, ragdoll ? 0 : player.speed, player.grounded, stamina.sprinting, frameDt, player.collider);
 
       // I menyen viser kameraet magikeren forfra. Glir over til vanlig kamera.
@@ -2226,7 +2249,7 @@ async function main(): Promise<void> {
       updateIntro(frameDt);
 
       wizard.floating = !!grabbedBy && faintT < 0;
-      wizard.update(feet, playing ? player.velocity : still, player.grounded || inMenu, visibility, frameDt);
+      wizard.update(feet, playing ? player.velocity : still, player.grounded || inMenu, visibility, frameDt, playing && wantBackpedal, rig.yaw);
       viewmodel.update(frameDt, player.speed, player.grounded, m.dx, m.dy, visibility < 0.35);
       forest.update(time);
       leaves.update(time, frameDt, gfx.camera.position, weather.wind, weather.strength);
@@ -2289,8 +2312,7 @@ async function main(): Promise<void> {
         if (stopped) {
           stopSolarBeam();
         } else {
-          gfx.camera.getWorldPosition(aimFrom);
-          gfx.camera.getWorldDirection(aimDir);
+          setCameraAim();
           if (rig.bodyVisibility < 0.35) viewmodel.tipWorld(tip);
           else wizard.tipWorld(tip);
           if (solarBeam.firing) rig.shake(0.045);
@@ -2304,30 +2326,22 @@ async function main(): Promise<void> {
       updateEclipse(realDt, frameDt, playing, drawOk);
       // Ringen som viser hvor meteoren treffer
       const meteorAim = playing && faintT < 0 && !wheel.open && spells.current.id === 'meteor';
-      if (meteorAim) {
-        gfx.camera.getWorldPosition(aimFrom);
-        gfx.camera.getWorldDirection(aimDir);
-      }
+      if (meteorAim) setCameraAim();
       meteor.aim(aimFrom, aimDir, meteorAim);
       meteor.update(frameDt, alpha);
       const holeAim = playing && faintT < 0 && !wheel.open && spells.current.id === 'void';
-      if (holeAim) {
-        gfx.camera.getWorldPosition(aimFrom);
-        gfx.camera.getWorldDirection(aimDir);
-      }
+      if (holeAim) setCameraAim();
       blackHole.aim(aimFrom, aimDir, holeAim);
       blackHole.update(frameDt);
       wildfire.update(frameDt, playing);
       shield.update(frameDt, alpha, gfx.camera);
       // Markør der du havner mens du holder E inne (Phase Blink) eller bruker sandkasse-område
       if (playing && faintT < 0 && !wheel.open && area.active) {
-        gfx.camera.getWorldPosition(aimFrom);
-        gfx.camera.getWorldDirection(aimDir);
+        setCameraAim();
         teleport.showMarker(null);
         area.aim(aimFrom, aimDir, player.feet);
       } else if (playing && faintT < 0 && !wheel.open && teleportAiming && blinkPool.ready) {
-        gfx.camera.getWorldPosition(aimFrom);
-        gfx.camera.getWorldDirection(aimDir);
+        setCameraAim();
         teleport.showMarker(teleport.findTarget(aimFrom, aimDir, player.feet));
       } else teleport.showMarker(null);
       area.update(frameDt, playing && faintT < 0 && !wheel.open);

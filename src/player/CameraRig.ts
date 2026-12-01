@@ -24,6 +24,11 @@ export class CameraRig {
    * når magikeren svever. Tvinger tredjeperson mens den er på.
    */
   readonly cine = { weight: 0, pitch: 0, back: 4.2, fov: 0, rise: 0 };
+  /**
+   * Myk skulder-/off-side-forskyvning i tredjeperson (f.eks. Solar Beam) som
+   * beholder full musestyring, glir jevnt inn/ut og stoppes trygt ved vegger.
+   */
+  readonly focus = { weight: 0, side: 0, up: 0, back: 0, fov: 0 };
   /** Ønsket avstand bak spilleren i tredjeperson (musehjul). */
   thirdDistance = 4.2;
   /** Grunnfølsomhet, ganges med spillerens innstilling. */
@@ -38,6 +43,10 @@ export class CameraRig {
   private bobAmount = 0;
   private landDip = 0;
   private fovKick = 0;
+  private focusSide = 0;
+  private focusUp = 0;
+  private focusBack = 0;
+  private focusFov = 0;
   /** Risting (store smell), 0..1. */
   private shakeAmount = 0;
   private shakeTime = 0;
@@ -103,6 +112,14 @@ export class CameraRig {
     this.blend += (target - this.blend) * Math.min(1, dt * 10);
     if (Math.abs(this.blend - target) < 0.001) this.blend = target;
 
+    // Myk demping for skulder-/off-side-fokus (Solar Beam m.m.)
+    const fk = Math.min(1, dt * 7);
+    const fw = this.focus.weight * (1 - cw);
+    this.focusSide += (this.focus.side * fw - this.focusSide) * fk;
+    this.focusUp += (this.focus.up * fw - this.focusUp) * fk;
+    this.focusBack += (this.focus.back * fw - this.focusBack) * fk;
+    this.focusFov += (this.focus.fov * fw - this.focusFov) * fk;
+
     // Gange-dupp, mest synlig i førsteperson
     const moving = grounded && speed > 0.5;
     this.bobAmount += ((moving ? Math.min(1, speed / 8) : 0) - this.bobAmount) * Math.min(1, dt * 8);
@@ -115,11 +132,18 @@ export class CameraRig {
     const pitch = this.pitch + (this.cine.pitch - this.pitch) * cw;
     const rot = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, this.yaw, 0, 'YXZ'));
 
-    // Tredjeperson: litt over skulderen og bak
-    const shoulder = new THREE.Vector3(0.45, 0.15, 0).applyQuaternion(rot).multiplyScalar(this.blend);
+    // Tredjeperson: over skulderen (eller bredere off-side under Solar Beam), trygt stoppet ved vegger/trær
+    const shoulder = new THREE.Vector3(0.45 + this.focusSide, 0.15 + this.focusUp, 0).applyQuaternion(rot).multiplyScalar(this.blend);
+    const shLen = shoulder.length();
+    if (shLen > 0.05) {
+      const shDir = shoulder.clone().divideScalar(shLen);
+      const shHit = this.world.castRay(new this.R.Ray(eye, shDir), shLen + 0.25, true, undefined, CAMERA_GROUPS, exclude);
+      if (shHit) shoulder.multiplyScalar(Math.max(0, shHit.timeOfImpact - 0.25) / shLen);
+    }
     const pivot = eye.clone().add(shoulder);
     const back = new THREE.Vector3(0, 0, 1).applyQuaternion(rot);
-    let wanted = (Math.max(this.thirdDistance, this.pullBack) * (1 - cw) + this.cine.back * cw) * this.blend;
+    const baseDist = Math.max(1.6, Math.max(this.thirdDistance, this.pullBack) + this.focusBack);
+    let wanted = (baseDist * (1 - cw) + this.cine.back * cw) * this.blend;
 
     // Ikke la kameraet gå gjennom trær og steiner
     if (wanted > 0.01) {
@@ -145,12 +169,12 @@ export class CameraRig {
       this.shakeAmount = Math.max(0, this.shakeAmount - dt * 0.9);
     }
 
-    // Litt større synsfelt når du løper
+    // Litt større synsfelt når du løper eller kanaliserer solstrålen
     const fov = this.baseFov + (sprinting && speed > 6 ? 7 : 0);
     this.fovKick *= Math.exp(-dt * 6);
     if (this.fovKick < 0.05) this.fovKick = 0;
     this.smoothFov += (fov - this.smoothFov) * Math.min(1, dt * 6);
-    const wantFov = this.smoothFov + this.fovKick + this.cine.fov * cw;
+    const wantFov = this.smoothFov + this.fovKick + this.focusFov * this.blend + this.cine.fov * cw;
     if (Math.abs(this.camera.fov - wantFov) > 0.01) {
       this.camera.fov = wantFov;
       this.camera.updateProjectionMatrix();
