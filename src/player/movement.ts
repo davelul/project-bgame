@@ -83,8 +83,10 @@ export class JumpState {
       this.sinceJumpPressed = Infinity;
       this.sinceGrounded = Infinity;
     } else if (grounded && vy <= 0) {
-      // Litt nedover-fart holder oss klistret til bakken i nedoverbakker.
-      vy = -2;
+      // Står vi på bakken, faller vi ikke. Karakterkontrollerens «snap to
+      // ground» holder oss klistret til bakken i nedoverbakker. (Før sendte vi
+      // med litt nedover-fart her, men da satte vi oss fast i bratte bakker.)
+      vy = 0;
     } else {
       // Slipper du Space tidlig, faller du fortere: lave og høye hopp.
       const g = vy > 0 && !jumpHeld ? MOVE.gravity * 2.2 : MOVE.gravity;
