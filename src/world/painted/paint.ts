@@ -73,6 +73,15 @@ export interface PaintOptions {
    * av et kuttet tre, så barken ikke flyter over biten mens den triller.
    */
   rest?: boolean;
+  /**
+   * Mønsteret (strøk og mose) regnes ut fra tingens egne koordinater, så det
+   * følger med når tingen flytter seg (kasser, biter, figurer).
+   */
+  local?: boolean;
+  /** Blankt: et hvitt glimt der sola speiler seg (slim, skall, øyne), 0 = av. */
+  gloss?: number;
+  /** Tynn lys kant mot lyset bak (figurer og monstre), 0 = av. */
+  rim?: number;
 }
 
 /** Felles klokke og vind for alt som er malt, så alt svaier i takt. */
@@ -223,6 +232,9 @@ const VERT_BEGIN = /* glsl */ `
       paintOffset.y = -abs(g) * bend * 0.35;
     #endif
     vPaintWorld = paintWp.xyz;
+    #ifdef PAINT_LOCAL
+      vPaintWorld = transformed;
+    #endif
     #ifdef PAINT_REST
       vPaintWorld = aRest;
       vPaintRestN = aRestN;
@@ -385,6 +397,10 @@ const FRAG_OUT = /* glsl */ `
   float back = pow(max(dot(-paintView, paintSunDir), 0.0), 3.0);
   tone += back * uPaintParams.z * mix(0.45, 1.0, paintLit) * vPaintDepth;
   tone *= uPaintExtra.y;
+  #ifdef PAINT_RIM
+    // En tynn lys kant rundt figuren, så den skiller seg fra bakgrunnen
+    tone += pow(1.0 - max(dot(paintNormal, paintView), 0.0), 3.0) * PAINT_RIM * mix(0.35, 1.0, paintLit);
+  #endif
 
   float s = uPaintParams.y;
   #ifdef PAINT_CARDS
@@ -436,6 +452,14 @@ const FRAG_OUT = /* glsl */ `
   // Brent: svart og sotete
   col = mix(col, vec3(0.085, 0.075, 0.07) * (0.55 + tone * 0.9), uPaintChar);
   vec3 outgoingLight = col * tint + palMid * paintExtra * 0.6 + totalEmissiveRadiance;
+  #ifdef PAINT_GLOSS
+  {
+    // Et tydelig, malt glimt med skarp kant, og litt mykt lys rundt
+    vec3 halfDir = normalize(paintSunDir + paintView);
+    float spec = pow(max(dot(paintNormal, halfDir), 0.0), 48.0);
+    outgoingLight += sunTint * (smoothstep(0.3, 0.5, spec) * 0.85 + spec * 0.25) * PAINT_GLOSS * mix(0.25, 1.0, paintLit);
+  }
+  #endif
   #ifdef PAINT_CARDS
   {
     // Løv som brenner: gulner, gløder og svartner før det er borte
@@ -475,6 +499,9 @@ function defines(o: PaintOptions): Record<string, string> {
   if (o.patches) d.PAINT_PATCHES = o.patches.toFixed(3);
   if (o.cutRef) d.PAINT_CUTREF = '';
   if (o.rest) d.PAINT_REST = '';
+  if (o.local) d.PAINT_LOCAL = '';
+  if (o.rim) d.PAINT_RIM = o.rim.toFixed(3);
+  if (o.gloss) d.PAINT_GLOSS = o.gloss.toFixed(3);
   return d;
 }
 
@@ -518,6 +545,17 @@ export function paintedMaterial(o: PaintOptions, params: THREE.MeshLambertMateri
   };
   mat.customProgramCacheKey = () => `paint-${Object.entries(d).join('-')}`;
   return mat;
+}
+
+const NO_PALETTE: PaintPalette = { shadow: '#000000', mid: '#000000', light: '#000000', highlight: '#000000' };
+
+/**
+ * Ensfarget malt materiale: skygge, mellomtone og høylys lages av `color`
+ * (eller fargen i hjørnene). `color`, `emissive` og `emissiveIntensity` kan
+ * endres etterpå som på et vanlig materiale.
+ */
+export function solidPaint(color: THREE.ColorRepresentation, o: Partial<PaintOptions> = {}, params: THREE.MeshLambertMaterialParameters = {}): THREE.MeshLambertMaterial {
+  return paintedMaterial({ palette: NO_PALETTE, fromColor: true, local: true, wrap: 0.4, soft: 0.06, shade: 0.42, ...o }, { color, ...params });
 }
 
 /** Skyggen til noe som er malt med `billboard` eller vind, så skyggen får samme form som det du ser. */

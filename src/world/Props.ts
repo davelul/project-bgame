@@ -1,5 +1,6 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { boulder } from './painted/boulder';
 import { createRng, range } from '../core/random';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -128,13 +129,8 @@ export class Props {
       const pieces = rockPieces(r, 6, rng);
       const object = new THREE.Group();
       // Hel stein: én ujevn klump (bitene vises først når den knuses)
-      const geo = new THREE.DodecahedronGeometry(r, 0);
+      const geo = boulder(rng, r * 1.05, 0.75, 2);
       const pos = geo.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        const k = range(rng, 0.85, 1.12);
-        pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) * k * 0.75, pos.getZ(i) * k);
-      }
-      geo.computeVertexNormals();
       const mesh = new THREE.Mesh(geo, MATERIALS.stone);
       mesh.castShadow = true;
       mesh.receiveShadow = true;

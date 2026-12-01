@@ -114,6 +114,13 @@ export class Wizard {
     set(j.skirt, 'x', p.skirtSwing);
     set(j.hat, 'x', 0.08 - p.hatSway);
     if (j.hairBack) set(j.hairBack, 'x', p.skirtSwing * 0.8 + 0.1);
+    // Flaskene og skjerfet dingler: de henger etter når du går, og gynger i takt med stegene
+    const walk = Math.min(1, speed / 3);
+    this.model.dangles.forEach((d, i) => {
+      const scarfTail = d.name === 'scarfTail';
+      set(d, 'x', (scarfTail ? 0.35 : 0) + walk * (scarfTail ? 0.9 : 0.45) + Math.sin(this.phase * 2 + i * 1.9) * 0.22 * walk + Math.sin(this.time * 1.6 + i * 2.1) * 0.05 + (grounded ? 0 : 0.5));
+      set(d, 'z', Math.cos(this.phase + i * 2.3) * 0.3 * walk + Math.sin(this.time * 1.1 + i) * 0.04);
+    });
     // Puste: brystet hever seg litt
     j.spine.scale.y = 1 + p.breathe * 0.015;
 

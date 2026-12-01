@@ -216,6 +216,9 @@ async function main(): Promise<void> {
   let rainShelter = 0;
   const ui = new UiSounds(audio);
   const steps = new PlayerSounds(audio);
+  /** Dagslyset som sommerfugler og fugler farges av. */
+  const critterLight = new THREE.Color();
+  const GREY_LIGHT = new THREE.Color(0.62, 0.66, 0.7);
 
   // Hva står spilleren på? Stråle rett ned fra føttene.
   const downRay = new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
@@ -225,7 +228,7 @@ async function main(): Promise<void> {
     const hit = physics.world.castRay(downRay, 0.6, true, undefined, undefined, player.collider);
     const h = hit?.collider.handle ?? -1;
     const onRock = !!hit && (forest.rocks.colliderHandles.has(h) || buildings.stoneFloors.has(h) || chunks.byHandle(h)?.material === 'stone');
-    const onWood = !!hit && (buildings.woodFloors.has(h) || (!!props.byHandle(h) && !onRock) || chunks.byHandle(h)?.material === 'wood');
+    const onWood = !!hit && (buildings.woodFloors.has(h) || forest.places.woodHandles.has(h) || (!!props.byHandle(h) && !onRock) || chunks.byHandle(h)?.material === 'wood');
     return surfaceAt(f.x, f.z, f.y, onRock, onWood);
   }
   wizard.onFootstep = (foot, speed) => {
@@ -1650,6 +1653,8 @@ async function main(): Promise<void> {
       forest.brook.setView(gfx.renderer.domElement.height / gfx.renderer.getPixelRatio(), gfx.camera.fov);
       gfx.post.setLook({ tint: mood.tint, shadowTint: mood.shadowTint, saturation: mood.saturation, contrast: mood.contrast, bloom: mood.bloom, rays: mood.rays * (1 - wp.cloud * 0.8) * (1 - wp.fog), rayColor: mood.sunColor });
       forest.motes.setGlow(mood.glow);
+      critterLight.setRGB(mood.sunColor[0], mood.sunColor[1], mood.sunColor[2]).multiplyScalar(0.5 + 0.5 * Math.min(1, mood.sun)).lerp(GREY_LIGHT, wp.cloud * 0.5);
+      forest.critters.update(time, frameDt, mood.glow, wp.rain, critterLight, gfx.renderer.getPixelRatio());
       weatherFx.update(frameDt, weather, gfx.camera, feet, playing, rainShelter, lightning.flash);
       // Regndråper lager små ringer på dammen
       if (Math.random() < frameDt * wp.rain * 14) {

@@ -1,0 +1,597 @@
+import * as THREE from 'three';
+
+import { ApprenticeModel, BODY, type DangleSpec } from './ApprenticeModel';
+import { CLIPS, FINGERS, STAND, type ClipName, type Pose, type Vec } from './poses';
+
+/**
+ * Lærlingen i bevegelse: tar en positur (se poses.ts) og finner leddvinklene.
+ * Beina og armene løses «baklengs» fra der føttene og hendene skal være, så
+ * føttene står i bakken og hendene griper om staven. Alt som henger løst
+ * (flasker, amuletter, fjær, hår, tunika) simuleres som små pendler, så det
+ * henger etter og svinger ut av seg selv i alle bevegelser.
+ */
+const _a = new THREE.Vector3();
+const _b = new THREE.Vector3();
+const _c = new THREE.Vector3();
+const _d = new THREE.Vector3();
+const _e = new THREE.Vector3();
+const _x = new THREE.Vector3();
+const _y = new THREE.Vector3();
+const _z = new THREE.Vector3();
+const _m = new THREE.Matrix4();
+const _box = new THREE.Box3();
+const _q = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+const _q3 = new THREE.Quaternion();
+const _eu = new THREE.Euler();
+const UP = new THREE.Vector3(0, 1, 0);
+const DOWN = new THREE.Vector3(0, -1, 0);
+
+const CYAN = new THREE.Color('#8ff3ff');
+const GOLD = new THREE.Color('#ffd98a');
+const INK = new THREE.Color('#f1ecdf');
+
+function basis(x: THREE.Vector3, y: THREE.Vector3, z: THREE.Vector3, out: THREE.Quaternion): THREE.Quaternion {
+  return out.setFromRotationMatrix(_m.makeBasis(x, y, z));
+}
+
+/**
+ * Løser et lem med to bein (lår + legg, overarm + underarm): fra `S` til `T`,
+ * med kneet/albuen bøyd mot `pole`. Setter leddenes rotasjon, og gir
+ * verdensrotasjonen til det nederste beinet i `outLower`.
+ */
+function solveLimb(upper: THREE.Object3D, lower: THREE.Object3D, S: THREE.Vector3, T: THREE.Vector3, a: number, b: number, pole: THREE.Vector3, leg: boolean, outLower: THREE.Quaternion): void {
+  const dir = _a.subVectors(T, S);
+  const d = Math.min(Math.max(dir.length(), Math.abs(a - b) + 0.002), (a + b) * 0.9985);
+  dir.normalize();
+  const cosA = (a * a + d * d - b * b) / (2 * a * d);
+  const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+  const n = _b.copy(pole).addScaledVector(dir, -pole.dot(dir));
+  if (n.lengthSq() < 1e-8) n.set(dir.y, dir.z, dir.x).addScaledVector(dir, -(dir.y * dir.x + dir.z * dir.y + dir.x * dir.z));
+  n.normalize();
+  const E = _c.copy(S).addScaledVector(dir, a * cosA).addScaledVector(n, a * sinA);
+  const end = _d.copy(S).addScaledVector(dir, d);
+  if (leg) _x.crossVectors(dir, n);
+  else _x.crossVectors(n, dir);
+  _x.normalize();
+  _y.subVectors(S, E).normalize();
+  _z.crossVectors(_x, _y);
+  const qU = basis(_x, _y, _z, _q);
+  _y.subVectors(E, end).normalize();
+  _z.crossVectors(_x, _y);
+  basis(_x, _y, _z, outLower);
+  upper.parent!.getWorldQuaternion(_q2).invert();
+  upper.quaternion.copy(_q2).multiply(qU);
+  lower.quaternion.copy(qU).invert().multiply(outLower);
+}
+
+/**
+ * Fjæringen i overgangene. Hver del av posituren har sin egen stivhet
+ * (svingninger i sekundet × 2π) og demping (1 = ingen oversving):
+ * - «myke» deler (hode, rygg, frie hender, håndledd, stavens helning) følger
+ *   posituren med en fjær hele tiden, så de henger litt etter og svinger
+ *   bittelitt forbi i raske bevegelser,
+ * - «faste» deler (hofte, føtter, stavens fot) følger posituren nøyaktig, så
+ *   føttene ikke sklir; ved bytte av animasjon tar en fjær bare forskjellen
+ *   mellom gammel og ny positur ned til null.
+ * Hofte og bein er raskest, armer, hode og stav tregere, så de «følger med».
+ */
+const SPRING: Record<keyof Pose, [omega: number, zeta: number, soft: boolean]> = {
+  lift: [17, 1, false], pelvis: [17, 1, false], pelvisRot: [17, 1, false],
+  footL: [17, 1, false], footR: [17, 1, false], footRotL: [17, 1, false], footRotR: [17, 1, false], kneeL: [17, 1, false], kneeR: [17, 1, false],
+  spine: [24, 0.7, true], head: [15, 0.55, true],
+  handL: [19, 0.55, true], handR: [19, 0.55, true], handRotL: [14, 0.45, true], handRotR: [14, 0.45, true], elbowL: [14, 0.7, true], elbowR: [14, 0.7, true],
+  gripL: [14, 1, false], gripR: [14, 1, false], tL: [12, 0.8, false], tR: [12, 0.8, false],
+  staffPos: [11, 0.72, false], staffDir: [22, 0.5, true],
+  fingersL: [18, 1, false], fingersR: [18, 1, false],
+  glow: [20, 1, false], gold: [20, 1, false], spark: [30, 1, false], trail: [40, 1, false], updraft: [8, 1, false], wind: [8, 1, false],
+};
+const KEYS = Object.keys(SPRING) as (keyof Pose)[];
+const UNIT: (keyof Pose)[] = ['gripL', 'gripR', 'glow', 'gold', 'spark', 'trail'];
+type Flat = Record<string, number[]>;
+const flat = (p: Pose): Flat => {
+  const out: Flat = {};
+  for (const k of KEYS) {
+    const v = p[k];
+    out[k] = typeof v === 'number' ? [v] : [...v];
+  }
+  return out;
+};
+
+class Dangle {
+  private readonly bob = new THREE.Vector3();
+  private readonly anchor = new THREE.Vector3();
+  private started = false;
+  constructor(readonly spec: DangleSpec, private readonly index: number, private readonly pelvis: THREE.Object3D | null) {}
+
+  reset(): void {
+    this.started = false;
+  }
+
+  /** Pendelens tupp i verden (etter `update`). */
+  get tip(): THREE.Vector3 {
+    return this.bob;
+  }
+  private readonly vel = new THREE.Vector3();
+  private readonly spin = new THREE.Vector3();
+  private readonly fling = new THREE.Vector3();
+  private readonly lastQ = new THREE.Quaternion();
+
+  update(dt: number, air: THREE.Vector3, updraft: number, time: number): void {
+    const s = this.spec;
+    const j = s.joint;
+    const parent = j.parent!;
+    const pq = parent.getWorldQuaternion(_q);
+    const A = parent.localToWorld(_a.copy(j.position));
+    const restDir = _b.copy(DOWN).applyQuaternion(pq);
+    const restTip = _c.copy(A).addScaledVector(restDir, s.len);
+    if (!this.started) {
+      this.lastQ.copy(pq);
+      this.bob.copy(restTip);
+      this.anchor.copy(A);
+      this.vel.set(0, 0, 0);
+      this.started = true;
+    }
+    const vA = _d.subVectors(A, this.anchor).divideScalar(dt);
+    this.anchor.copy(A);
+    const damp = 2 * Math.sqrt(s.stiff) * 0.26 + 0.9;
+    // Hvor fort det den henger i snur seg: da slenges den utover og henger etter
+    parent.getWorldPosition(_y);
+    const spin = this.spin;
+    _q2.copy(pq).multiply(_q3.copy(this.lastQ).invert());
+    if (_q2.w < 0) _q2.set(-_q2.x, -_q2.y, -_q2.z, -_q2.w);
+    spin.set(_q2.x, _q2.y, _q2.z).multiplyScalar(2 / dt);
+    if (spin.lengthSq() > 400) spin.setLength(20);
+    this.lastQ.copy(pq);
+    const arm = _z.subVectors(this.bob, _y);
+    // Sentrifugalkraft: −ω × (ω × r)
+    const fling = this.fling.crossVectors(spin, arm).cross(spin).multiplyScalar(1.0 * (s.stiff > 400 ? 0 : 1));
+    if (fling.lengthSq() > 3600) fling.setLength(60);
+    const i = this.index;
+    const flutter = s.light * (updraft * 3.2 + Math.min(8, air.length()) * 0.3);
+    const steps = Math.max(1, Math.ceil(dt / 0.011));
+    const h = dt / steps;
+    for (let k = 0; k < steps; k++) {
+      const acc = _e.set(0, -s.gravity + updraft * s.light * (s.gravity * 0.9 + 4), 0);
+      acc.addScaledVector(_x.subVectors(restTip, this.bob), s.stiff);
+      acc.addScaledVector(_x.subVectors(air, this.vel), s.drag * 0.7);
+      acc.add(fling);
+      acc.addScaledVector(_x.subVectors(vA, this.vel), damp);
+      acc.x += Math.sin(time * 7.1 + i * 1.7) * flutter;
+      acc.y += Math.sin(time * 5.3 + i * 0.9) * flutter * 0.6;
+      acc.z += Math.cos(time * 6.3 + i * 2.3) * flutter;
+      this.vel.addScaledVector(acc, h);
+      this.bob.addScaledVector(this.vel, h);
+      // Snora har fast lengde
+      _x.subVectors(this.bob, A);
+      const len = _x.length() || 1;
+      _x.multiplyScalar(s.len / len);
+      // Stive ting (sekken) får bare rikke litt på seg
+      const max = s.stiff > 400 ? 0.1 : s.stiff > 0 ? 0.6 : 2.2;
+      const ang = _x.angleTo(restDir);
+      if (ang > max) {
+        _y.crossVectors(restDir, _x).normalize();
+        _x.copy(restDir).multiplyScalar(s.len).applyAxisAngle(_y, max);
+      }
+      _y.copy(A).add(_x);
+      // Fjern farten langs snora, så den ikke «pumper»
+      this.vel.addScaledVector(_z.subVectors(_y, this.bob), 1 / h);
+      this.bob.copy(_y);
+    }
+    if (this.pelvis) {
+      // Flaskene på hofta holder seg utenpå tunikaen
+      const l = this.pelvis.worldToLocal(_x.copy(this.bob));
+      const r = Math.hypot(l.x / 0.215, l.z / 0.17);
+      if (r < 1 && l.y < 0.1) {
+        l.x /= r;
+        l.z /= r;
+        this.pelvis.localToWorld(l);
+        this.vel.addScaledVector(_y.subVectors(l, this.bob), 0.5 / dt);
+        this.bob.copy(l);
+      }
+    }
+    this.orient();
+  }
+
+  /** Dytter tuppen (to flasker som dulter borti hverandre). */
+  push(delta: THREE.Vector3, dt: number): void {
+    this.bob.add(delta);
+    this.vel.addScaledVector(delta, 0.5 / dt);
+  }
+
+  /** Snur leddet så det peker mot tuppen. */
+  orient(): void {
+    const j = this.spec.joint;
+    const parent = j.parent!;
+    const pq = parent.getWorldQuaternion(_q);
+    const A = parent.localToWorld(_a.copy(j.position));
+    const restDir = _b.copy(DOWN).applyQuaternion(pq);
+    const cur = _x.subVectors(this.bob, A).normalize();
+    _q2.setFromUnitVectors(restDir, cur);
+    j.quaternion.copy(_q3.copy(pq).invert()).multiply(_q2).multiply(pq);
+  }
+}
+
+/** Navnene fra animasjonsbeskrivelsen → klippene. */
+const STATES: Record<string, ClipName> = {
+  idle: 'idle', walk: 'walk', run: 'run', sprint: 'sprint', hover: 'hover', jump: 'jump',
+  cast_raise: 'raise', cast_claw: 'claw', cast_slam: 'slam', cast_snap: 'snap', cast_slash: 'cut',
+};
+
+export class Apprentice {
+  readonly group = new THREE.Group();
+  readonly model = new ApprenticeModel();
+  /** Posituren akkurat nå. */
+  pose: Pose = STAND;
+  clip: ClipName = 'idle';
+  /** Spill trylleanimasjonene om igjen etter en liten pause (forhåndsvisning). */
+  repeat = false;
+  /** Kalles når noe skjer i animasjonen (nedslag, knips, ...). */
+  onEvent?: (name: string) => void;
+  /** Tid i animasjonen som spilles nå. */
+  t = 0;
+  private time = 0;
+  /** Tilstanden som går i løkke (stå, gå, løpe, sveve): engangsanimasjoner går tilbake hit. */
+  private loop: ClipName = 'idle';
+  private again: ClipName | null = null;
+  private wait = 0;
+  private readonly bumpers: Dangle[];
+  /** Fjærene: verdi og fart for hver del av posituren (se SPRING). */
+  private val: Flat | null = null;
+  private vel: Flat = {};
+  private out: Flat = {};
+  private outVel: Flat = {};
+  /** Satt ved bytte av animasjon: forskjellen fra gammel til ny positur må fanges opp. */
+  private switched = false;
+  private readonly packBox = new THREE.Box3();
+  private readonly dangles: Dangle[];
+  private readonly skirtBob: Dangle;
+  private readonly air = new THREE.Vector3();
+  private moving = false;
+
+  constructor() {
+    this.group.add(this.model.root);
+    this.group.name = 'apprentice';
+    const pelvis = this.model.joints.pelvis;
+    this.dangles = this.model.dangles.map((d, i) => new Dangle(d, i, d.joint.parent === pelvis ? pelvis : null));
+    const bob = new THREE.Group();
+    bob.position.set(0, 0.05, 0);
+    pelvis.add(bob);
+    // Sekken (med sidelommer) i ryggens rom: armene holdes utenfor
+    this.group.updateMatrixWorld(true);
+    const spineInv = this.model.joints.spine.matrixWorld.clone().invert();
+    this.model.joints.pack.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || mesh.name === 'outline' || o.parent !== this.model.joints.pack) return;
+      mesh.geometry.computeBoundingBox();
+      this.packBox.union(_box.copy(mesh.geometry.boundingBox!).applyMatrix4(_m.multiplyMatrices(spineInv, mesh.matrixWorld)));
+    });
+    this.bumpers = this.dangles.filter((d) => d.spec.radius !== undefined);
+    this.skirtBob = new Dangle({ joint: bob, len: 0.3, gravity: 9.8, stiff: 40, drag: 1.6, light: 0.7 }, 40, null);
+  }
+
+  play(name: ClipName): void {
+    this.again = null;
+    this.start(name);
+  }
+
+  /** Samme som `play`, med navnene fra animasjonsbeskrivelsen (`cast_slam`, `cast_slash`, ...). */
+  setState(state: string): void {
+    const name = STATES[state] ?? (state in CLIPS ? (state as ClipName) : null);
+    if (name) this.play(name);
+  }
+
+  private start(name: ClipName): void {
+    this.switched = true;
+    this.clip = name;
+    this.t = 0;
+    if (CLIPS[name].duration === 0) this.loop = name;
+  }
+
+  /** Hvor magien kommer ut: toppen av staven. */
+  tipWorld(out: THREE.Vector3): THREE.Vector3 {
+    return this.model.weaponTip.getWorldPosition(out);
+  }
+
+  /**
+   * `velocity` (verden, m/s) er farten figuren faktisk flytter seg med. Uten
+   * den (forhåndsvisningen står på stedet) brukes farten animasjonen tilsvarer,
+   * så hår, flasker og tunika likevel blåser bakover.
+   */
+  update(dt: number, velocity?: THREE.Vector3): void {
+    dt = Math.min(dt, 1 / 20);
+    if (dt <= 0) return;
+    this.time += dt;
+    this.moving = velocity !== undefined;
+    if (this.again) {
+      this.wait -= dt;
+      if (this.wait <= 0) {
+        const name = this.again;
+        this.again = null;
+        this.start(name);
+      }
+    }
+    const clip = CLIPS[this.clip];
+    const prev = this.t;
+    this.t += dt;
+    let target: Pose;
+    if (clip.duration > 0) {
+      for (const [at, name] of clip.events) if (prev < at && this.t >= at) this.onEvent?.(name);
+      if (this.t < clip.duration) target = clip.pose(this.t, this.time);
+      else {
+        // Ferdig: gli tilbake til det han holdt på med
+        if (this.repeat) {
+          this.again = this.clip;
+          this.wait = 0.9;
+        }
+        this.start(this.loop);
+        target = CLIPS[this.loop].pose(0, this.time);
+      }
+    } else target = clip.pose(this.t, this.time);
+    this.pose = this.follow(target, dt);
+    this.apply(this.pose, dt);
+  }
+
+  /** Lar posituren følge målet gjennom fjærene. */
+  private follow(target: Pose, dt: number): Pose {
+    const tg = flat(target);
+    if (!this.val) {
+      this.val = {};
+      for (const k of KEYS) {
+        this.val[k] = SPRING[k][2] ? [...tg[k]!] : tg[k]!.map(() => 0);
+        this.vel[k] = tg[k]!.map(() => 0);
+        this.out[k] = [...tg[k]!];
+        this.outVel[k] = tg[k]!.map(() => 0);
+      }
+    }
+    if (this.switched) {
+      // De faste delene starter fra der de er nå, med farten de har, og fjærer inn mot den nye posituren
+      this.switched = false;
+      for (const k of KEYS) {
+        if (SPRING[k][2]) continue;
+        const v = this.val[k]!;
+        const w = this.vel[k]!;
+        for (let i = 0; i < v.length; i++) {
+          v[i] = this.out[k]![i]! - tg[k]![i]!;
+          w[i] = Math.max(-6, Math.min(6, this.outVel[k]![i]!)) * 0.5;
+        }
+      }
+    }
+    const steps = Math.max(1, Math.ceil(dt / (1 / 180)));
+    const h = dt / steps;
+    const res = {} as Record<string, number | number[]>;
+    for (const k of KEYS) {
+      const [omega, zeta, soft] = SPRING[k];
+      const v = this.val[k]!;
+      const w = this.vel[k]!;
+      const t = tg[k]!;
+      const o = this.out[k]!;
+      const ov = this.outVel[k]!;
+      for (let i = 0; i < v.length; i++) {
+        const goal = soft ? t[i]! : 0;
+        for (let n = 0; n < steps; n++) {
+          w[i] = w[i]! + (omega * omega * (goal - v[i]!) - 2 * zeta * omega * w[i]!) * h;
+          v[i] = v[i]! + w[i]! * h;
+        }
+        const next = soft ? v[i]! : t[i]! + v[i]!;
+        ov[i] = (next - o[i]!) / dt;
+        o[i] = next;
+      }
+      res[k] = o.length === 1 && typeof target[k] === 'number' ? o[0]! : [...o];
+    }
+    const p = res as unknown as Pose;
+    for (const k of UNIT) (p[k] as number) = Math.min(1, Math.max(0, p[k] as number));
+    const d = p.staffDir;
+    const len = Math.hypot(d[0], d[1], d[2]) || 1;
+    p.staffDir = [d[0] / len, d[1] / len, d[2] / len];
+    p.staffPos[1] = Math.max(0, p.staffPos[1]);
+    return p;
+  }
+
+  private apply(p: Pose, dt: number): void {
+    const m = this.model;
+    const j = m.joints;
+    const root = m.root;
+    root.position.y = p.lift;
+    j.pelvis.position.set(p.pelvis[0], p.pelvis[1], p.pelvis[2]);
+    j.pelvis.rotation.set(p.pelvisRot[0], p.pelvisRot[1], p.pelvisRot[2], 'YXZ');
+    j.spine.rotation.set(p.spine[0], p.spine[1], p.spine[2], 'YXZ');
+    j.neck.rotation.set(p.head[0] * 0.4, p.head[1] * 0.4, p.head[2] * 0.4, 'YXZ');
+    j.head.rotation.set(p.head[0] * 0.6, p.head[1] * 0.6, p.head[2] * 0.6, 'YXZ');
+    j.staff.position.set(p.staffPos[0], p.staffPos[1], p.staffPos[2]);
+    const dir = new THREE.Vector3(p.staffDir[0], p.staffDir[1], p.staffDir[2]).normalize();
+    j.staff.quaternion.setFromUnitVectors(UP, dir);
+    this.group.updateMatrixWorld(true);
+    const rootQ = root.getWorldQuaternion(new THREE.Quaternion());
+    const world = (v: Vec, out: THREE.Vector3) => root.localToWorld(out.set(v[0], v[1], v[2]));
+    const turn = (v: Vec, out: THREE.Vector3) => out.set(v[0], v[1], v[2]).applyQuaternion(rootQ);
+    const S = new THREE.Vector3();
+    const T = new THREE.Vector3();
+    const pole = new THREE.Vector3();
+    const lowerQ = new THREE.Quaternion();
+    const footQ = new THREE.Quaternion();
+
+    // Bein
+    const leg = (thigh: THREE.Object3D, knee: THREE.Object3D, foot: THREE.Object3D, target: Vec, rot: Vec, poleV: Vec) => {
+      thigh.getWorldPosition(S);
+      world(target, T);
+      turn(poleV, pole);
+      solveLimb(thigh, knee, S, T, BODY.thigh, BODY.shin, pole, true, lowerQ);
+      footQ.copy(rootQ).multiply(_q3.setFromEuler(_eu.set(-rot[0], rot[1], rot[2], 'YXZ')));
+      foot.quaternion.copy(lowerQ).invert().multiply(footQ);
+    };
+    leg(j.thighL, j.kneeL, j.footL, p.footL, p.footRotL, p.kneeL);
+    leg(j.thighR, j.kneeR, j.footR, p.footR, p.footRotR, p.kneeR);
+
+    // Armer
+    const dirW = dir.clone().applyQuaternion(rootQ);
+    const grip = new THREE.Vector3();
+    const wrist = new THREE.Vector3();
+    const gripQ = new THREE.Quaternion();
+    const hx = new THREE.Vector3();
+    const hy = new THREE.Vector3();
+    const hz = new THREE.Vector3();
+    const fore = new THREE.Vector3();
+    /** Flytter punktet (verden) ut til siden hvis det er inne i sekken. Sier fra om det ble flyttet. */
+    const box = this.packBox;
+    const clear = (P: THREE.Vector3, side: number, r: number): boolean => {
+      const l = j.spine.worldToLocal(_e.copy(P));
+      if (l.y < box.min.y - r || l.y > box.max.y + r || l.z < box.min.z - r) return false;
+      // Litt ekstra klaring jo lenger bak armen er, så den glir mykt ut rundt hjørnet
+      const depth = Math.min(1, (l.z - (box.min.z - r)) / 0.08);
+      const need = Math.max(box.max.x, -box.min.x) + r * depth - 0.03 * (1 - depth);
+      if (side * l.x >= need) return false;
+      l.x = side * need;
+      P.copy(j.spine.localToWorld(l));
+      return true;
+    };
+    const arm = (side: 1 | -1, shoulder: THREE.Object3D, elbow: THREE.Object3D, hand: THREE.Object3D, offset: Vec, rot: Vec, poleV: Vec, w: number, t: number) => {
+      const palm = -side;
+      shoulder.getWorldPosition(S);
+      turn(offset, T).add(S);
+      turn(poleV, pole);
+      if (w < 0.999) clear(T, side, 0.05);
+      if (w > 0.001) {
+        root.localToWorld(grip.set(p.staffPos[0] + dir.x * t, p.staffPos[1] + dir.y * t, p.staffPos[2] + dir.z * t));
+        hz.copy(dirW).negate();
+        fore.subVectors(grip, S).normalize();
+        for (let i = 0; i < 2; i++) {
+          hy.copy(fore).addScaledVector(hz, -fore.dot(hz)).negate();
+          if (hy.lengthSq() < 1e-6) hy.set(0, 1, 0);
+          hy.normalize();
+          hx.crossVectors(hy, hz);
+          basis(hx, hy, hz, gripQ);
+          // Staven ligger i hånden, litt foran håndflaten
+          wrist.set(palm * 0.024, -0.072, 0).applyQuaternion(gripQ).negate().add(grip);
+          if (i === 0) {
+            solveLimb(shoulder, elbow, S, wrist, BODY.upperArm, BODY.forearm, pole, false, lowerQ);
+            fore.set(0, -1, 0).applyQuaternion(lowerQ);
+          }
+        }
+        T.lerp(wrist, w);
+      }
+      solveLimb(shoulder, elbow, S, T, BODY.upperArm, BODY.forearm, pole, false, lowerQ);
+      // Albuen må også gå klar av sekken: i så fall pekes den lenger ut, og armen løses på nytt
+      shoulder.updateWorldMatrix(false, true);
+      elbow.getWorldPosition(fore);
+      if (clear(fore, side, 0.055)) {
+        pole.subVectors(fore, S);
+        solveLimb(shoulder, elbow, S, T, BODY.upperArm, BODY.forearm, pole, false, lowerQ);
+      }
+      _q3.setFromEuler(_eu.set(0, palm * rot[1], palm * rot[0], 'YZX'));
+      footQ.copy(lowerQ).multiply(_q3);
+      if (w > 0.001) footQ.slerp(gripQ, w);
+      hand.quaternion.copy(lowerQ).invert().multiply(footQ);
+    };
+    arm(-1, j.shoulderL, j.elbowL, j.handL, p.handL, p.handRotL, p.elbowL, p.gripL, p.tL);
+    arm(1, j.shoulderR, j.elbowR, j.handR, p.handR, p.handRotR, p.elbowR, p.gripR, p.tR);
+
+    // Fingre: knyttes rundt staven etter hvor fast hånden holder
+    const fingers = (list: typeof m.fingers.L, pose: number[], w: number, palm: number) => {
+      const f = FINGERS.fist;
+      const v = (i: number) => pose[i]! + (f[i]! - pose[i]!) * w;
+      const spread = v(10);
+      const thumb = list[0]!;
+      thumb.base.rotation.set(0.8 - v(0) * 0.35, 0, palm * (0.2 + v(0) * 0.95));
+      thumb.mid.rotation.z = palm * v(5);
+      for (let i = 1; i < 5; i++) {
+        const fin = list[i]!;
+        fin.base.rotation.set((i - 2.5) * 0.14 * spread, 0, palm * v(i));
+        fin.mid.rotation.z = palm * v(5 + i);
+      }
+    };
+    fingers(m.fingers.L, p.fingersL, p.gripL, 1);
+    fingers(m.fingers.R, p.fingersR, p.gripR, -1);
+
+    // Runene og krystallen lyser opp når han tryller
+    // Svakt i ro, sterkt og pulserende i svev og trylling
+    const raw = Math.min(1, Math.max(0, p.glow));
+    const glow = Math.min(1, 0.1 + 0.03 * Math.sin(this.time * 1.7) + raw * (0.9 + 0.14 * Math.sin(this.time * 9)));
+    const color = _colA.copy(CYAN).lerp(GOLD, Math.min(1, Math.max(0, p.gold)));
+    m.runeMaterial.color.copy(INK).lerp(color, glow);
+    m.runeMaterial.opacity = 0.8 + 0.2 * glow;
+    m.crystalMaterial.emissiveIntensity = 0.85 + glow * 1.7;
+    const g = m.glows;
+    for (const s of [g.handL, g.handR]) {
+      if (!s) continue;
+      s.material.opacity = glow * 0.6;
+      s.material.color.copy(color);
+      s.scale.setScalar((s.userData.size as number) * (0.8 + glow * 0.5));
+    }
+    if (g.crystal) g.crystal.material.opacity = 0.3 + glow * 0.6;
+    if (g.staff) {
+      m.staffMid.position.y = (p.tL + p.tR) / 2;
+      g.staff.material.opacity = glow * p.gold * p.gripL * 0.75;
+    }
+
+    // Alt som dingler
+    this.group.updateMatrixWorld(true);
+    if (this.moving) this.air.set(0, 0, 0);
+    else this.air.set(0, 0, p.wind).applyQuaternion(rootQ);
+    for (const d of this.dangles) d.update(dt, this.air, p.updraft, this.time);
+    // Flaskene dulter borti hverandre i stedet for å gå gjennom hverandre
+    const bs = this.bumpers;
+    for (let a = 0; a < bs.length; a++) {
+      for (let b = a + 1; b < bs.length; b++) {
+        const A = bs[a]!;
+        const B = bs[b]!;
+        const min = A.spec.radius! + B.spec.radius!;
+        const gap = _a.subVectors(B.tip, A.tip);
+        const dist = gap.length();
+        if (dist >= min || dist < 1e-6) continue;
+        gap.multiplyScalar(((min - dist) / dist) * 0.5);
+        B.push(gap, dt);
+        A.push(gap.negate(), dt);
+        A.orient();
+        B.orient();
+      }
+    }
+    this.skirtBob.update(dt, this.air, p.updraft, this.time);
+    this.shapeSkirt(p);
+  }
+
+  /** Skjørtet på tunikaen: svaier etter bevegelsen og legger seg utenpå lårene. */
+  private shapeSkirt(p: Pose): void {
+    const { mesh, rest, rings, segs } = this.model.skirt;
+    const j = this.model.joints;
+    const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const arr = pos.array as Float32Array;
+    const off = j.pelvis.worldToLocal(_a.copy(this.skirtBob.tip));
+    const ox = off.x;
+    const oz = off.z;
+    const caps: [THREE.Vector3, THREE.Vector3][] = [];
+    for (const thigh of [j.thighL, j.thighR]) {
+      const A = thigh.position.clone();
+      const Bv = new THREE.Vector3(0, -BODY.thigh, 0).applyQuaternion(thigh.quaternion).add(A);
+      caps.push([A, Bv]);
+    }
+    const breeze = p.updraft + Math.min(1, p.wind / 6) * 0.5;
+    const v = _b;
+    const ab = _c;
+    for (let k = 0; k < rings; k++) {
+      const t = k / (rings - 1);
+      const w = t * t;
+      for (let s = 0; s < segs; s++) {
+        const i = (k * segs + s) * 3;
+        const ang = (s / segs) * Math.PI * 2;
+        const flare = 1 + 0.14 * p.updraft * t + 0.03 * breeze * t * Math.sin(ang * 4 + this.time * 7.5) + 0.02 * breeze * t * Math.sin(ang * 7 - this.time * 5.1);
+        v.set(rest[i]! * flare + ox * w, rest[i + 1]! + Math.hypot(ox, oz) * 0.35 * w + 0.03 * p.updraft * t, rest[i + 2]! * flare + oz * w);
+        for (const [A, Bv] of caps) {
+          ab.subVectors(Bv, A);
+          const u = Math.min(1, Math.max(0, _d.subVectors(v, A).dot(ab) / ab.lengthSq()));
+          const r = 0.097 - 0.02 * u + 0.012;
+          _d.copy(A).addScaledVector(ab, u);
+          const dist = v.distanceTo(_d);
+          if (dist < r && dist > 1e-5) v.sub(_d).multiplyScalar(r / dist).add(_d);
+        }
+        arr[i] = v.x;
+        arr[i + 1] = v.y;
+        arr[i + 2] = v.z;
+      }
+    }
+    pos.needsUpdate = true;
+    mesh.geometry.computeVertexNormals();
+  }
+}
+
+const _colA = new THREE.Color();

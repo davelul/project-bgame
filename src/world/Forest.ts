@@ -2,8 +2,10 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { QualityPreset } from '../core/settings';
 import { Brook } from './Brook';
+import { Critters } from './Critters';
 import { Grass } from './Grass';
 import { MagicMotes } from './MagicMotes';
+import { Places } from './Places';
 import { Pond } from './Pond';
 import { Rocks } from './Rocks';
 import { Ruin } from './Ruin';
@@ -20,6 +22,8 @@ export class Forest {
   readonly grass: Grass;
   readonly pond: Pond;
   readonly brook: Brook;
+  readonly places: Places;
+  readonly critters: Critters;
   readonly ruin: Ruin;
   readonly undergrowth: Undergrowth;
   readonly motes: MagicMotes;
@@ -34,10 +38,12 @@ export class Forest {
     this.grass = new Grass(this.terrain);
     this.pond = new Pond((x, z) => this.terrain.heightAt(x, z));
     this.brook = new Brook((x, z) => this.terrain.heightAt(x, z));
+    this.places = new Places((x, z) => this.terrain.heightAt(x, z));
     this.ruin = new Ruin(this.terrain);
     this.undergrowth = new Undergrowth(this.terrain);
     this.motes = new MagicMotes();
-    scene.add(this.terrain.mesh, this.trees.group, this.trees.batch.group, this.trees.leaves.group, this.rocks.group, this.rocks.batch.group, this.grass.group, this.pond.group, this.brook.group, this.ruin.group, this.undergrowth.group, this.motes.points);
+    this.critters = new Critters((x, z) => this.terrain.heightAt(x, z));
+    scene.add(this.terrain.mesh, this.trees.group, this.trees.batch.group, this.trees.leaves.group, this.rocks.group, this.rocks.batch.group, this.grass.group, this.pond.group, this.brook.group, this.places.group, this.ruin.group, this.undergrowth.group, this.motes.points, this.critters.group);
   }
 
   createColliders(world: RAPIER.World, R: typeof RAPIER): void {
@@ -47,6 +53,8 @@ export class Forest {
     this.ruin.createColliders(world, R);
     this.brook.createColliders(world, R);
     for (const h of this.brook.colliderHandles) this.rocks.colliderHandles.add(h);
+    this.places.createColliders(world, R);
+    for (const h of this.places.stoneHandles) this.rocks.colliderHandles.add(h);
     // Ruinen er stein: samme fottrinn som på steinene
     for (const h of this.ruin.colliderHandles) this.rocks.colliderHandles.add(h);
   }
@@ -55,6 +63,7 @@ export class Forest {
     this.grass.setDensity(q.grassDensity);
     this.undergrowth.setDensity(Math.min(1, q.grassDensity * 1.4));
     this.motes.setDensity(q.moteDensity);
+    this.critters.setDensity(q.moteDensity);
   }
 
   private lastTime = 0;

@@ -6,6 +6,7 @@ import type { Explosion } from '../magic/blast';
 import type { DamageElement } from '../fx/damageMath';
 import { pullAccel, VOID } from '../magic/voidMath';
 import { blastDamage, inStroke, MONSTERS, type Vec3 } from './monsterMath';
+import { solidPaint } from '../world/painted/paint';
 import { rayHitsSphere, SpatialHash, SWARM, SWARM_KIND_LIST, SWARM_LIMITS, type SwarmKind } from './swarmMath';
 
 /** Det svermen trenger å vite om verden rundt seg. */
@@ -68,6 +69,11 @@ export class Swarm {
   private readonly yaw = new Float32Array(this.cap);
   private readonly color = new Uint8Array(this.cap);
   private readonly air = new Uint8Array(this.cap);
+  /** Hvor stor hver er (bare utseendet: noen er små, noen store). */
+  private readonly size = new Float32Array(this.cap).fill(1);
+  /** De som nettopp døde: de blir liggende et øyeblikk (slimet klaskes flatt, edderkopper velter på ryggen). */
+  private readonly corpses: { kind: number; x: number; y: number; z: number; yaw: number; color: number; size: number; phase: number; t: number }[] = [];
+  private readonly outlines: THREE.InstancedMesh[] = [];
   /** Indeksene som er i live, tett pakket, og hvor i listen hver indeks er. */
   private readonly active = new Int32Array(this.cap);
   private readonly slot = new Int32Array(this.cap).fill(-1);
@@ -94,7 +100,7 @@ export class Swarm {
     for (let i = this.cap - 1; i >= 0; i--) this.free.push(i);
     SWARM_KIND_LIST.forEach((k, ki) => {
       const geo = buildGeometry(k);
-      const anim = new THREE.InstancedBufferAttribute(new Float32Array(this.cap * 2), 2).setUsage(THREE.DynamicDrawUsage);
+      const anim = new THREE.InstancedBufferAttribute(new Float32Array(this.cap * 3), 3).setUsage(THREE.DynamicDrawUsage);
       geo.setAttribute('aAnim', anim);
       const mesh = new THREE.InstancedMesh(geo, swarmMaterial(k), this.cap);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -109,6 +115,14 @@ export class Swarm {
       this.anims[ki] = anim;
       this.colors[ki] = PALETTES[k].map((c) => new THREE.Color(c));
       this.group.add(mesh);
+      // Mørk kontur: samme form og samme plasser, tegnet vrengt og litt større
+      const outline = new THREE.InstancedMesh(geo, swarmOutline(k), this.cap);
+      outline.instanceMatrix = mesh.instanceMatrix;
+      outline.count = 0;
+      outline.frustumCulled = false;
+      outline.name = `swarm-${k}-outline`;
+      this.outlines[ki] = outline;
+      this.group.add(outline);
     });
     this.group.name = 'swarm';
   }
@@ -154,6 +168,7 @@ export class Swarm {
     this.yaw[i] = rng() * Math.PI * 2;
     this.color[i] = Math.floor(rng() * PALETTES[kind].length);
     this.air[i] = 0;
+    this.size[i] = SIZES[kind][0] + rng() * (SIZES[kind][1] - SIZES[kind][0]);
     this.slot[i] = this.count;
     this.active[this.count++] = i;
     return true;
@@ -163,7 +178,9 @@ export class Swarm {
   clear(): void {
     while (this.count) this.release(this.active[this.count - 1]!);
     this.defeated = 0;
+    this.corpses.length = 0;
     for (const m of this.meshes) m.count = 0;
+    for (const m of this.outlines) m.count = 0;
   }
 
   private release(i: number): void {
@@ -193,6 +210,8 @@ export class Swarm {
     const z = this.pz[i]!;
     this.defeated++;
     this.deathFx(kind, i, x, y, z);
+    if (this.corpses.length >= MAX_CORPSES) this.corpses.shift();
+    this.corpses.push({ kind: this.kind[i]!, x, y: this.py[i]!, z, yaw: this.yaw[i]!, color: this.color[i]!, size: this.size[i]!, phase: this.phase[i]!, t: 0 });
     this.sounds.die(kind, x, y, z);
     this.release(i);
     this.onDeath?.(kind, x, y, z);
@@ -214,7 +233,7 @@ export class Swarm {
         vz: Math.sin(a) * s,
         color: dark ? new THREE.Color('#2a2433') : base.clone().multiplyScalar(0.75 + Math.random() * 0.45),
         life: 0.45 + Math.random() * 0.5,
-        size: 0.08 + Math.random() * 0.1 + (kind === 'beetle' ? 0.05 : 0),
+        size: 0.08 + Math.random() * 0.1 + (kind === 'beetle' ? 0.05 : kind === 'slimeling' ? 0.07 : 0),
         gravity: 14,
       });
     }
@@ -505,6 +524,11 @@ export class Swarm {
     for (const i of gone) this.release(i);
     for (const i of dead) this.kill(i);
     this.sounds.update(dt, near, near > 0 ? nearSpiders / near : 0);
+    for (let c = this.corpses.length - 1; c >= 0; c--) {
+      const body = this.corpses[c]!;
+      body.t += dt;
+      if (body.t > CORPSE_LIFE[body.kind]!) this.corpses.splice(c, 1);
+    }
     this.draw();
   }
 
@@ -523,16 +547,19 @@ export class Swarm {
       let sy = 1;
       let lift = 0;
       if (k === 0) {
-        // Slimet hopper: strekker seg i lufta, flates ut når det lander
-        const hop = Math.abs(Math.sin(ph * 0.9));
-        lift = this.air[i] ? 0 : hop * 0.32;
-        sy = 0.78 + hop * 0.4;
-        sxz = 1.12 - hop * 0.18;
+        // Slimet hopper tungt: synker sammen, skyter opp, og klaskes flatt når det lander
+        const hop = slimeHop((ph * 0.9) / Math.PI);
+        lift = this.air[i] ? 0 : hop.lift;
+        sy = this.air[i] ? 1.15 : hop.sy;
+        sxz = 1 / Math.sqrt(sy);
       } else if (k === 1) {
-        lift = Math.abs(Math.sin(ph * 2)) * 0.025;
+        lift = Math.abs(Math.sin(ph * 1.7)) * 0.03;
       } else {
-        lift = Math.abs(Math.sin(ph * 1.5)) * 0.015;
+        lift = Math.abs(Math.sin(ph * 1.7)) * 0.02;
       }
+      const sz = this.size[i]!;
+      sxz *= sz;
+      sy *= sz;
       const yw = this.yaw[i]!;
       const cs = Math.cos(yw);
       const sn = Math.sin(yw);
@@ -559,11 +586,72 @@ export class Swarm {
       cols[k]![co] = col.r;
       cols[k]![co + 1] = col.g;
       cols[k]![co + 2] = col.b;
-      anims[k]![c * 2] = ph;
-      anims[k]![c * 2 + 1] = this.flash[i]!;
+      anims[k]![c * 3] = ph;
+      anims[k]![c * 3 + 1] = this.flash[i]!;
+      anims[k]![c * 3 + 2] = 0;
+    }
+    // De døde: slimet klaskes ut til en dam, de andre velter over på ryggen og krøller beina
+    for (const body of this.corpses) {
+      const k = body.kind;
+      if (n[k]! >= this.cap) continue;
+      const c = n[k]!++;
+      const life = CORPSE_LIFE[k]!;
+      const t = body.t;
+      const fade = 1 - smooth(life - 0.35, life, t);
+      let sx = body.size;
+      let sy = body.size;
+      let roll = 0;
+      let lift = 0;
+      let curl = 0;
+      if (k === 0) {
+        const splat = smooth(0, 0.14, t);
+        // Et lite sprett i dammen før den synker bort
+        const ring = Math.sin(Math.min(1, t / 0.5) * Math.PI * 3) * (1 - Math.min(1, t / 0.5)) * 0.08;
+        sy *= (1 - splat * 0.86 + ring) * fade;
+        sx *= (1 + splat * 0.9 - ring) * (0.4 + 0.6 * fade);
+      } else {
+        const flip = smooth(0, 0.32, t);
+        roll = flip * Math.PI;
+        lift = Math.sin(Math.min(1, t / 0.4) * Math.PI) * 0.4 * body.size + (1 - Math.cos(roll)) * 0.5 * BODY_HEIGHT[k]! * body.size;
+        curl = smooth(0.15, 0.6, t);
+        sx *= fade;
+        sy *= fade;
+      }
+      const cs = Math.cos(body.yaw);
+      const sn = Math.sin(body.yaw);
+      const cr = Math.cos(roll);
+      const sr = Math.sin(roll);
+      const m = mats[k]!;
+      const o = c * 16;
+      m[o] = cr * cs * sx;
+      m[o + 1] = sr * sx;
+      m[o + 2] = -cr * sn * sx;
+      m[o + 3] = 0;
+      m[o + 4] = -sr * cs * sy;
+      m[o + 5] = cr * sy;
+      m[o + 6] = sr * sn * sy;
+      m[o + 7] = 0;
+      m[o + 8] = sn * sx;
+      m[o + 9] = 0;
+      m[o + 10] = cs * sx;
+      m[o + 11] = 0;
+      m[o + 12] = body.x;
+      m[o + 13] = body.y + lift - 0.02;
+      m[o + 14] = body.z;
+      m[o + 15] = 1;
+      const col = this.colors[k]![body.color]!;
+      const co = c * 3;
+      cols[k]![co] = col.r;
+      cols[k]![co + 1] = col.g;
+      cols[k]![co + 2] = col.b;
+      // Beina spreller litt mens den velter
+      anims[k]![c * 3] = body.phase + Math.min(t, 0.5) * 9;
+      anims[k]![c * 3 + 1] = Math.max(0, 1 - t * 5);
+      anims[k]![c * 3 + 2] = curl;
     }
     this.meshes.forEach((mesh, k) => {
       mesh.count = n[k]!;
+      this.outlines[k]!.count = n[k]!;
       if (!n[k]) return;
       mesh.instanceMatrix.clearUpdateRanges();
       mesh.instanceMatrix.addUpdateRange(0, n[k]! * 16);
@@ -573,7 +661,7 @@ export class Swarm {
       mesh.instanceColor!.needsUpdate = true;
       const anim = this.anims[k]!;
       anim.clearUpdateRanges();
-      anim.addUpdateRange(0, n[k]! * 2);
+      anim.addUpdateRange(0, n[k]! * 3);
       anim.needsUpdate = true;
     });
   }
@@ -591,20 +679,63 @@ export class Swarm {
   }
 }
 
+// --- Bevegelse og død --------------------------------------------------------
+
+/** Hvor mye størrelsen varierer for hver type (minst, størst). */
+const SIZES: Record<SwarmKind, [number, number]> = { slimeling: [0.82, 1.25], spiderling: [0.7, 1.45], beetle: [0.9, 1.2] };
+/** Så lenge de døde blir liggende (s), per type. */
+const CORPSE_LIFE = [0.95, 1.7, 1.9];
+/** Høyden på kroppen (m), så den som velter havner oppå bakken. */
+const BODY_HEIGHT = [0.5, 0.42, 0.62];
+const MAX_CORPSES = 220;
+
+function smooth(a: number, b: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Ett slimhopp (`u` teller hopp, desimalen er hvor langt i hoppet): det
+ * synker sammen, skyter opp og strekker seg, og klaskes flatt i landingen
+ * før det dirrer seg på plass. Gir høyden over bakken og hvor høyt det er.
+ */
+export function slimeHop(u: number): { lift: number; sy: number } {
+  const f = u - Math.floor(u);
+  if (f < 0.16) {
+    // Tar sats
+    const k = smooth(0, 0.16, f);
+    return { lift: 0, sy: 1 - k * 0.3 };
+  }
+  if (f < 0.72) {
+    // I lufta: strukket på vei opp, rundere på toppen
+    const a = (f - 0.16) / 0.56;
+    const lift = Math.sin(a * Math.PI) * 0.46;
+    return { lift, sy: 0.7 + smooth(0, 0.25, a) * 0.62 - smooth(0.3, 1, a) * 0.22 };
+  }
+  // Landing: flat, så dirrer det seg tilbake
+  const a = (f - 0.72) / 0.28;
+  return { lift: 0, sy: 1 - 0.38 * Math.exp(-a * 5) * Math.cos(a * 11) };
+}
+
 // --- Modeller ---------------------------------------------------------------
 
-/** Gir en del farge, om den skal ta monsterets farge (`tint`), og hvilket bein den er (0 = kropp). */
-function part(geo: THREE.BufferGeometry, color: string, tint: number, leg = 0): THREE.BufferGeometry {
+/** Gir en del farge, om den skal ta monsterets farge (`tint`), hvilken beingruppe den er (0 = kropp) og hvor hofta er. */
+function part(geo: THREE.BufferGeometry, color: string, tint: number, leg = 0, hip?: THREE.Vector3): THREE.BufferGeometry {
   const g = geo.index ? geo.toNonIndexed() : geo;
   if (g !== geo) geo.dispose();
   g.deleteAttribute('uv');
   const n = g.getAttribute('position').count;
   const c = new THREE.Color(color);
   const colors = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) c.toArray(colors, i * 3);
+  const hips = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    c.toArray(colors, i * 3);
+    if (hip) hip.toArray(hips, i * 3);
+  }
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   g.setAttribute('aTint', new THREE.BufferAttribute(new Float32Array(n).fill(tint), 1));
   g.setAttribute('aPart', new THREE.BufferAttribute(new Float32Array(n).fill(leg), 1));
+  g.setAttribute('aHip', new THREE.BufferAttribute(hips, 3));
   return g;
 }
 
@@ -615,118 +746,189 @@ function sphere(r: number, w: number, h: number, x: number, y: number, z: number
   return g;
 }
 
-/** Et bein i to ledd fra kroppen og ut til bakken, på siden `side` (±1). */
-function leg(
-  parts: THREE.BufferGeometry[],
-  side: number,
-  forward: number,
-  hip: THREE.Vector3,
-  reach: number,
-  knee: number,
-  thick: number,
-  color: string,
-  index: number,
-): void {
+/**
+ * Et bein i tre ledd fra kroppen, opp i et kne og ned til en spiss fot, på
+ * siden `side` (±1). `group` (1 eller 2) er hvilke bein som går i takt.
+ */
+function leg(parts: THREE.BufferGeometry[], side: number, forward: number, hip: THREE.Vector3, reach: number, knee: number, thick: number, color: string, group: number): void {
   const out = new THREE.Vector3(side, 0, forward).normalize();
-  const kneeP = hip.clone().addScaledVector(out, reach * 0.5).setY(hip.y + knee);
-  const foot = hip.clone().addScaledVector(out, reach).setY(0.02);
-  for (const [a, b, t] of [[hip, kneeP, thick], [kneeP, foot, thick * 0.75]] as const) {
+  const kneeP = hip.clone().addScaledVector(out, reach * 0.42).setY(hip.y + knee);
+  const shin = hip.clone().addScaledVector(out, reach * 0.8).setY(hip.y * 0.45 + knee * 0.35);
+  const foot = hip.clone().addScaledVector(out, reach).setY(0.01);
+  const up = new THREE.Vector3(0, 1, 0);
+  for (const [a, b, t0, t1] of [[hip, kneeP, thick, thick * 0.8], [kneeP, shin, thick * 0.8, thick * 0.6], [shin, foot, thick * 0.6, thick * 0.18]] as const) {
     const len = a.distanceTo(b);
-    const g = new THREE.CylinderGeometry(t * 0.7, t, len, 4, 1);
+    const g = new THREE.CylinderGeometry(t1, t0, len, 6, 1);
     g.translate(0, len / 2, 0);
-    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()));
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, b.clone().sub(a).normalize()));
     g.translate(a.x, a.y, a.z);
-    parts.push(part(g, color, 0, index));
+    parts.push(part(g, color, 0, group, hip));
+    // Runde ledd
+    parts.push(part(sphere(t0 * 1.05, 6, 4, a.x, a.y, a.z), color, 0, group, hip));
   }
+}
+
+/** Slimkroppen: en rund dråpe som står bredt på bakken. */
+export function gumdrop(r: number): THREE.BufferGeometry {
+  const g = new THREE.SphereGeometry(r, 16, 12);
+  const pos = g.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    const k = y < 0 ? 1 + (-y / r) * 0.14 : 1 - Math.pow(y / r, 2) * 0.1;
+    pos.setXYZ(i, pos.getX(i) * k, y < 0 ? y * 0.35 : y, pos.getZ(i) * k);
+  }
+  g.translate(0, r * 0.35, 0);
+  g.computeVertexNormals();
+  return g;
 }
 
 function buildGeometry(kind: SwarmKind): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   if (kind === 'slimeling') {
-    // En rund, blank klatt med store øyne
-    parts.push(part(sphere(0.36, 9, 6, 0, 0.27, 0, 1, 0.78, 1), '#ffffff', 1));
-    parts.push(part(sphere(0.2, 6, 4, -0.08, 0.42, -0.04, 1, 0.5, 1), '#ffffff', 0.55));
+    // En blank, rund dråpe med et enkelt, blidt fjes og små drypp langs kanten
+    parts.push(part(gumdrop(0.36), '#ffffff', 1));
+    for (const [a, s] of [[2.2, 1], [3.5, 0.8], [4.6, 1.1], [5.6, 0.7], [0.9, 0.75]] as const) {
+      parts.push(part(sphere(0.075 * s, 8, 6, Math.sin(a) * 0.37, 0.05, Math.cos(a) * 0.37, 1, 0.8, 1), '#ffffff', 1));
+    }
+    // Lyst gjenskinn øverst, som på en såpeboble
+    parts.push(part(sphere(0.085, 8, 6, -0.13, 0.4, 0.17, 1, 0.55, 0.45), '#ffffff', 0.22));
+    parts.push(part(sphere(0.035, 6, 5, -0.04, 0.44, 0.15, 1, 0.6, 0.5), '#ffffff', 0.22));
     for (const s of [-1, 1]) {
-      parts.push(part(sphere(0.085, 6, 5, s * 0.13, 0.36, 0.26), '#ffffff', 0));
-      parts.push(part(sphere(0.045, 5, 4, s * 0.13, 0.36, 0.33), '#1d1b2a', 0));
+      parts.push(part(sphere(0.052, 8, 6, s * 0.12, 0.3, 0.262, 0.85, 1.25, 0.5), '#221a2c', 0));
+      parts.push(part(sphere(0.016, 6, 4, s * 0.12 - 0.014, 0.325, 0.29), '#ffffff', 0));
+      parts.push(part(sphere(0.04, 6, 4, s * 0.2, 0.215, 0.26, 1, 0.6, 0.35), '#ff9aa8', 0.35));
     }
-    parts.push(part(sphere(0.05, 5, 3, 0, 0.24, 0.33, 1.6, 0.6, 0.6), '#3a1d2a', 0));
+    // Smil
+    const smile = new THREE.TorusGeometry(0.055, 0.012, 5, 10, Math.PI);
+    smile.rotateZ(Math.PI);
+    smile.rotateX(-0.25);
+    smile.translate(0, 0.225, 0.325);
+    parts.push(part(smile, '#3a1d2a', 0));
   } else if (kind === 'spiderling') {
-    // Stor bakkropp, lite hode, åtte bein og glødende øyne
-    parts.push(part(sphere(0.22, 7, 5, 0, 0.26, -0.2, 1, 0.82, 1.15), '#ffffff', 1));
-    parts.push(part(sphere(0.12, 6, 4, 0, 0.32, -0.3, 0.9, 0.4, 0.9), '#ffd36e', 0.4));
-    parts.push(part(sphere(0.14, 6, 4, 0, 0.22, 0.08), '#8a8a96', 1));
-    for (const [s, y] of [[-1, 0.27], [1, 0.27], [-0.5, 0.31], [0.5, 0.31]] as const) {
-      parts.push(part(sphere(0.03, 4, 3, s * 0.07, y, 0.2), '#ffb43a', 0));
+    // Stor, rund bakkropp med mønster, lite hode med mange blanke øyne, og åtte lange bein
+    parts.push(part(sphere(0.23, 14, 10, 0, 0.27, -0.2, 1, 0.86, 1.15), '#ffffff', 1));
+    parts.push(part(sphere(0.1, 8, 6, 0, 0.4, -0.14, 0.9, 0.35, 0.8), '#ffd36e', 0.35));
+    parts.push(part(sphere(0.075, 8, 6, 0, 0.415, -0.3, 0.9, 0.35, 0.9), '#ffd36e', 0.35));
+    for (const s of [-1, 1]) parts.push(part(sphere(0.05, 6, 5, s * 0.13, 0.37, -0.25, 0.8, 0.4, 1), '#ffd36e', 0.35));
+    parts.push(part(sphere(0.05, 6, 5, 0, 0.2, -0.45, 1, 1, 1.2), '#2a2433', 0.3));
+    parts.push(part(sphere(0.15, 12, 8, 0, 0.22, 0.07, 1, 0.85, 1), '#8f8a9c', 1));
+    // Øyne: to store foran og fire små rundt, med glimt
+    for (const [x, y, r] of [[-0.055, 0.27, 0.042], [0.055, 0.27, 0.042], [-0.115, 0.3, 0.024], [0.115, 0.3, 0.024], [-0.03, 0.335, 0.02], [0.03, 0.335, 0.02]] as const) {
+      const z = 0.07 + Math.sqrt(Math.max(0, 0.15 * 0.15 - x * x - (y - 0.22) * (y - 0.22) * 1.3)) - 0.01;
+      parts.push(part(sphere(r, 8, 6, x, y, z), '#ffb43a', 0));
+      parts.push(part(sphere(r * 0.35, 5, 4, x - r * 0.3, y + r * 0.35, z + r * 0.75), '#fff6dc', 0));
     }
-    let idx = 1;
+    // Kjever
+    for (const s of [-1, 1]) {
+      const fang = new THREE.ConeGeometry(0.022, 0.09, 6);
+      fang.rotateX(Math.PI - 0.5);
+      fang.translate(s * 0.045, 0.14, 0.2);
+      parts.push(part(fang, '#2a2433', 0));
+    }
     for (const side of [-1, 1]) {
       for (let k = 0; k < 4; k++) {
-        const f = 0.7 - k * 0.47;
-        leg(parts, side, f, new THREE.Vector3(side * 0.08, 0.24, 0.1 - k * 0.07), 0.42, 0.16, 0.025, '#2a2433', idx++);
+        const f = 0.75 - k * 0.5;
+        const group = 1 + ((k + (side > 0 ? 1 : 0)) % 2);
+        leg(parts, side, f, new THREE.Vector3(side * 0.1, 0.22, 0.13 - k * 0.07), 0.5, 0.24, 0.03, '#2a2433', group);
       }
     }
   } else {
-    // Bille: blankt, kuplet skall med en stripe, hode med horn, seks bein
-    const shell = new THREE.SphereGeometry(0.5, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2);
-    shell.scale(0.82, 0.7, 1.05);
+    // Bille: blankt, kuplet skall med søm og prikker, hode med horn og følehorn, seks bein
+    const shell = new THREE.SphereGeometry(0.5, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+    shell.scale(0.82, 0.72, 1.05);
     shell.translate(0, 0.14, -0.05);
     parts.push(part(shell, '#ffffff', 1));
-    const seam = new THREE.BoxGeometry(0.035, 0.05, 0.95);
+    // Underside, så den er hel når den velter
+    parts.push(part(sphere(0.48, 12, 6, 0, 0.16, -0.05, 0.8, 0.22, 1.02), '#2a2433', 0));
+    const seam = new THREE.BoxGeometry(0.03, 0.04, 0.9);
     seam.translate(0, 0.49, -0.05);
     parts.push(part(seam, '#1f2230', 0));
-    parts.push(part(sphere(0.2, 6, 4, 0, 0.2, 0.5, 1, 0.8, 0.9), '#2a2433', 0));
-    const horn = new THREE.ConeGeometry(0.06, 0.28, 5);
-    horn.rotateX(-1.1);
-    horn.translate(0, 0.34, 0.68);
+    for (const s of [-1, 1]) {
+      for (const [z, y, x] of [[0.2, 0.44, 0.18], [-0.12, 0.44, 0.22], [-0.38, 0.33, 0.16]] as const) {
+        parts.push(part(sphere(0.06, 8, 5, s * x, y, z, 1, 0.3, 1), '#1f2230', 0.5));
+      }
+    }
+    parts.push(part(sphere(0.2, 10, 7, 0, 0.2, 0.5, 1, 0.8, 0.9), '#2a2433', 0));
+    // Horn i to ledd, bøyd oppover
+    const horn = new THREE.CylinderGeometry(0.035, 0.06, 0.22, 7);
+    horn.rotateX(1.15);
+    horn.translate(0, 0.3, 0.72);
     parts.push(part(horn, '#e8e0cc', 0));
-    for (const s of [-1, 1]) parts.push(part(sphere(0.04, 5, 3, s * 0.11, 0.27, 0.66), '#f6f2e0', 0));
-    let idx = 1;
+    const tip = new THREE.ConeGeometry(0.036, 0.16, 7);
+    tip.rotateX(0.45);
+    tip.translate(0, 0.41, 0.84);
+    parts.push(part(tip, '#e8e0cc', 0));
+    for (const s of [-1, 1]) {
+      parts.push(part(sphere(0.045, 8, 6, s * 0.11, 0.27, 0.65), '#f6f2e0', 0));
+      parts.push(part(sphere(0.02, 5, 4, s * 0.115, 0.275, 0.69), '#1d1b2a', 0));
+      const feeler = new THREE.CylinderGeometry(0.008, 0.012, 0.2, 4);
+      feeler.rotateX(0.9);
+      feeler.rotateY(s * 0.6);
+      feeler.translate(s * 0.14, 0.36, 0.66);
+      parts.push(part(feeler, '#22202c', 0));
+    }
+    let k2 = 0;
     for (const side of [-1, 1]) {
       for (let k = 0; k < 3; k++) {
-        leg(parts, side, 0.55 - k * 0.55, new THREE.Vector3(side * 0.28, 0.16, 0.25 - k * 0.25), 0.36, 0.12, 0.035, '#22202c', idx++);
+        const group = 1 + ((k2++ + (side > 0 ? 1 : 0)) % 2);
+        leg(parts, side, 0.55 - k * 0.55, new THREE.Vector3(side * 0.28, 0.17, 0.25 - k * 0.25), 0.36, 0.1, 0.04, '#22202c', group);
       }
     }
   }
   const geo = mergeGeometries(parts)!;
   for (const p of parts) p.dispose();
-  geo.computeVertexNormals();
   geo.computeBoundingSphere();
   return geo;
 }
 
-/** Vanlig lavpoly-materiale, med farge per monster, bein som går og hvitt blink når de blir truffet. */
-function swarmMaterial(kind: SwarmKind): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    flatShading: true,
-    roughness: kind === 'slimeling' ? 0.35 : kind === 'beetle' ? 0.45 : 0.75,
-    metalness: kind === 'beetle' ? 0.15 : 0,
-  });
-  const uLeg = { value: LEG_LIFT[kind] };
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uLeg = uLeg;
+/** Hvor høyt og hvor langt beina svinger (m, radianer). */
+const GAIT: Record<SwarmKind, [number, number]> = { slimeling: [0, 0], spiderling: [LEG_LIFT.spiderling * 1.3, 0.42], beetle: [LEG_LIFT.beetle, 0.32] };
+
+const SWARM_VERT_PARS = /* glsl */ `
+  attribute float aTint;
+  attribute float aPart;
+  attribute vec3 aHip;
+  attribute vec3 aAnim; // takt, blink ved treff, død (0–1)
+  uniform vec2 uGait;
+  varying float vFlash;
+`;
+
+/** Beina går (annethvert i takt, svinger frem i lufta og skyver bak langs bakken), og krøller seg når den dør. */
+const SWARM_VERT_ANIM = /* glsl */ `
+  if (aPart > 0.5) {
+    float alive = 1.0 - aAnim.z;
+    float t = aAnim.x * 1.7 + aPart * 3.14159 + aHip.z * 2.0;
+    vec3 rel = transformed - aHip;
+    float reach = length(rel.xz);
+    float swing = sin(t) * uGait.y * sign(aHip.x) * (0.35 + alive * 0.65);
+    float cs = cos(swing);
+    float sn = sin(swing);
+    rel.xz = vec2(rel.x * cs + rel.z * sn, -rel.x * sn + rel.z * cs);
+    rel.y += max(0.0, cos(t)) * uGait.x * smoothstep(0.0, 0.2, reach) * alive;
+    // Død: beina trekkes inn mot kroppen
+    rel.xz *= 1.0 - aAnim.z * 0.55;
+    rel.y *= 1.0 + aAnim.z * 0.35;
+    transformed = aHip + rel;
+  } else if (uGait.y < 0.001) {
+    // Slim: hele klatten skvulper litt
+    transformed.xz *= 1.0 + sin(aAnim.x * 2.3 + position.y * 9.0) * 0.035;
+  }
+  vFlash = aAnim.y;
+`;
+
+/** Malt materiale med farge per monster, bein som går og hvitt blink når de blir truffet. */
+function swarmMaterial(kind: SwarmKind): THREE.MeshLambertMaterial {
+  const look = kind === 'slimeling' ? { gloss: 1, rim: 0.55, wrap: 0.75, translucency: 0.5, shade: 0.6 } : kind === 'beetle' ? { gloss: 0.7, rim: 0.3, wrap: 0.45 } : { gloss: 0.25, rim: 0.4, wrap: 0.5 };
+  const mat = solidPaint('#ffffff', look, { vertexColors: true });
+  const uGait = { value: new THREE.Vector2(...GAIT[kind]) };
+  const paint = mat.onBeforeCompile;
+  const paintKey = mat.customProgramCacheKey();
+  mat.onBeforeCompile = (shader, renderer) => {
+    paint.call(mat, shader, renderer);
+    shader.uniforms.uGait = uGait;
     shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        attribute float aTint;
-        attribute float aPart;
-        attribute vec2 aAnim;
-        uniform float uLeg;
-        varying float vFlash;`,
-      )
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        if (aPart > 0.5) {
-          // Hvert bein løfter seg i sin egen takt
-          float t = aAnim.x * 1.7 + aPart * 2.4;
-          transformed.y += max(0.0, sin(t)) * uLeg * smoothstep(0.0, 0.3, transformed.y + 0.1);
-          transformed.z += cos(t) * uLeg * 0.7;
-        }
-        vFlash = aAnim.y;`,
-      )
+      .replace('#include <common>', `#include <common>\n${SWARM_VERT_PARS}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${SWARM_VERT_ANIM}`)
       .replace(
         '#include <color_vertex>',
         `vColor = vec4(1.0);
@@ -741,6 +943,21 @@ function swarmMaterial(kind: SwarmKind): THREE.MeshStandardMaterial {
       .replace('#include <common>', '#include <common>\nvarying float vFlash;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.93, 0.85) * vFlash * 0.9;');
   };
-  mat.customProgramCacheKey = () => `swarm-${kind}`;
+  mat.customProgramCacheKey = () => `swarm-${kind}-${paintKey}`;
+  return mat;
+}
+
+/** Den mørke konturen rundt hvert monster: samme bevegelser, tegnet vrengt og litt større. */
+function swarmOutline(kind: SwarmKind): THREE.MeshBasicMaterial {
+  const mat = new THREE.MeshBasicMaterial({ color: '#2b1d26', side: THREE.BackSide });
+  const uGait = { value: new THREE.Vector2(...GAIT[kind]) };
+  const thick = kind === 'beetle' ? 0.022 : 0.016;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uGait = uGait;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${SWARM_VERT_PARS}`)
+      .replace('#include <begin_vertex>', `vec3 transformed = position + normalize(normal) * ${thick.toFixed(4)};\n${SWARM_VERT_ANIM}`);
+  };
+  mat.customProgramCacheKey = () => `swarm-outline-${kind}`;
   return mat;
 }

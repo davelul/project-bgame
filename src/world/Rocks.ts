@@ -1,12 +1,14 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { createRng, range } from '../core/random';
-import { BROOK, isInBuilding, isOpenGround, WORLD } from './layout';
+import { BROOK, isInBuilding, isOpenGround, onStairs, WORLD } from './layout';
 import type { Terrain } from './Terrain';
 import { isInGorge, isInPond } from './terrainHeight';
 import { SectorBatch } from './SectorBatch';
+import { boulder, ROCK_PALETTE } from './painted/boulder';
+import { paintedMaterial } from './painted/paint';
 
-/** Steiner i lysningen og ved dammen, med mose på toppen av noen. */
+/** Runde, malte kampesteiner i lysningen, ved dammen og i skogen, med mose på oversiden. */
 export class Rocks {
   readonly group = new THREE.Group();
   /** Steinene tegnes samlet, rute for rute. En kuttet stein er skjult og tas ut. */
@@ -15,29 +17,16 @@ export class Rocks {
 
   constructor(terrain: Terrain) {
     const rng = createRng(WORLD.seed + 2);
-    const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 });
-    const stone = new THREE.Color('#9aa3b5');
-    const moss = new THREE.Color('#5fae55');
+    // Malt stein med mose i flekker på oversiden. Fargen brukes av bitene når steinen kuttes.
+    const material = paintedMaterial(
+      { palette: ROCK_PALETTE, wrap: 0.45, soft: 0.07, shade: 0.45, strokes: 0.35, strokes3d: true, moss: { color: '#6f9c38', amount: 1 } },
+      { color: '#9c9c96' },
+    );
 
-    const add = (x: number, z: number, size: number, mossy: boolean) => {
-      const geo = new THREE.DodecahedronGeometry(size, 0); // allerede uten indeks
+    const add = (x: number, z: number, size: number, _mossy: boolean) => {
+      // Runde kampesteiner: de store får finere form
+      const geo = boulder(rng, size, range(rng, 0.55, 0.8), size > 1.2 ? 3 : 2);
       const pos = geo.getAttribute('position');
-      // Gjør steinen flatere og ujevn
-      for (let i = 0; i < pos.count; i++) {
-        const k = 1 + (Math.sin(pos.getX(i) * 7.1 + pos.getZ(i) * 3.3) * 0.12);
-        pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) * 0.65 * k, pos.getZ(i) * k);
-      }
-      geo.computeVertexNormals();
-      const colors = new Float32Array(pos.count * 3);
-      const c = new THREE.Color();
-      for (let i = 0; i < pos.count; i += 3) {
-        const ny = geo.getAttribute('normal').getY(i);
-        c.copy(stone).offsetHSL(0, 0, range(rng, -0.06, 0.06));
-        if (mossy && ny > 0.6) c.lerp(moss, 0.85);
-        for (let k = 0; k < 3; k++) c.toArray(colors, (i + k) * 3);
-      }
-      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-
       const mesh = new THREE.Mesh(geo, material);
       const y = terrain.heightAt(x, z) + size * 0.15;
       mesh.position.set(x, y, z);
@@ -59,7 +48,7 @@ export class Rocks {
       const r = range(rng, 6, 26);
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
-      if (isInPond(x, z, 1.5) || isInBuilding(x, z, 2)) continue;
+      if (isInPond(x, z, 1.5) || isInBuilding(x, z, 2) || onStairs(x, z, 1.2) || isOpenGround(x, z, 1)) continue;
       add(x, z, range(rng, 0.5, 1.6), rng() < 0.6);
       placed++;
     }

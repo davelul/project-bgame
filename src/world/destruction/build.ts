@@ -4,30 +4,32 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
+import { solidPaint } from '../painted/paint';
 import type { PieceMaterial, PieceSpec } from './pieces';
 
-const std = (color: string, roughness = 0.9, extra: THREE.MeshStandardMaterialParameters = {}) =>
-  new THREE.MeshStandardMaterial({ color, flatShading: true, roughness, ...extra });
+/** Malt treverk og stein: ujevne penselstrøk som følger biten. */
+const paint = (color: string, strokes = 0.5, extra: THREE.MeshLambertMaterialParameters = {}, moss = 0) =>
+  solidPaint(color, { strokes, strokes3d: true, moss: moss ? { color: '#6f9c38', amount: moss } : undefined }, extra);
 
-export const MATERIALS: Record<PieceMaterial, THREE.MeshStandardMaterial> = {
-  wood: std('#a9713f', 0.85),
-  woodDark: std('#7d4f2a'),
-  woodLight: std('#c99055', 0.85),
-  stone: std('#9aa0a8', 0.95),
-  stoneDark: std('#767b84', 0.95),
-  metal: std('#5b5e6b', 0.45, { metalness: 0.6 }),
-  brass: std('#c9a24a', 0.4, { metalness: 0.7 }),
-  roof: std('#b5573f', 0.85),
-  roofDark: std('#8f4232', 0.85),
-  moss: std('#6f9a4c', 0.95),
-  mossDark: std('#557d3b', 0.95),
-  glass: std('#bfe3f2', 0.15, { transparent: true, opacity: 0.38, depthWrite: false }),
-  cloth: std('#b8443a', 0.95),
-  linen: std('#efe6d2', 0.95),
-  blue: std('#4a6fa5', 0.9),
-  green: std('#4f8f5a', 0.9),
-  ember: std('#ff8a3a', 0.8, { emissive: '#ff6a1a', emissiveIntensity: 1.6 }),
-  potion: std('#b07cff', 0.25, { emissive: '#7d3bff', emissiveIntensity: 0.6 }),
+export const MATERIALS: Record<PieceMaterial, THREE.MeshLambertMaterial> = {
+  wood: paint('#b07a48', 0.6),
+  woodDark: paint('#87593a', 0.6),
+  woodLight: paint('#d09a62', 0.5),
+  stone: paint('#a3a39c', 0.45, {}, 0.55),
+  stoneDark: paint('#83848a', 0.45, {}, 0.55),
+  metal: paint('#666a78', 0.2),
+  brass: paint('#d2aa52', 0.2),
+  roof: paint('#bd5f45', 0.5, {}, 0.5),
+  roofDark: paint('#96483a', 0.5, {}, 0.5),
+  moss: paint('#7aa652', 0.5),
+  mossDark: paint('#5d8742', 0.5),
+  glass: paint('#bfe3f2', 0, { transparent: true, opacity: 0.38, depthWrite: false }),
+  cloth: paint('#c04a40', 0.3),
+  linen: paint('#f1e8d4', 0.3),
+  blue: paint('#5078b0', 0.3),
+  green: paint('#559861', 0.3),
+  ember: paint('#ff8a3a', 0.2, { emissive: '#ff6a1a', emissiveIntensity: 1.6 }),
+  potion: paint('#b07cff', 0.1, { emissive: '#7d3bff', emissiveIntensity: 0.6 }),
 };
 
 /** Hvor tungt hvert materiale er (kg/m³). Litt lettere enn i virkeligheten, så bitene flyr fint. */
