@@ -38,4 +38,17 @@ describe('Cleaved', () => {
     for (let i = 0; i < 400; i++) c.update(1 / 60);
     expect(c.count).toBe(0);
   });
+
+  it('fjerner dispose-lyttere fra delte geometrier når halvdelene ryddes bort', () => {
+    const sharedGeo = new THREE.SphereGeometry(1);
+    const c = new Cleaved();
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(sharedGeo, new THREE.MeshLambertMaterial({ color: '#6fd36a' })));
+    c.split(g, new THREE.Vector3(0, 1, 0), 1, 'stone', new THREE.Color('#888888'), new THREE.Vector3());
+    c.clear();
+    // Ingen hengende lyttere på den delte geometrien
+    const listeners = (sharedGeo as unknown as { _listeners?: Record<string, unknown[]> })._listeners?.dispose ?? [];
+    expect(listeners).toHaveLength(0);
+    sharedGeo.dispose();
+  });
 });

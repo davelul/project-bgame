@@ -1040,3 +1040,10 @@ export function forestTrollModel(): TrollModel {
   template ??= new TrollModel(false, 0.015);
   return template.clone();
 }
+
+let mountainTemplate: TrollModel | null = null;
+/** Fjelltrollet (sjefen): formes én gang og kopieres ved senere runder. */
+export function mountainTrollModel(): TrollModel {
+  mountainTemplate ??= new TrollModel(true);
+  return mountainTemplate.clone();
+}

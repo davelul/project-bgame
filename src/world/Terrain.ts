@@ -9,6 +9,9 @@ import { paintedMaterial, type PaintPalette } from './painted/paint';
 /** Brukes ikke til fargene (de kommer fra hjørnene), men materialet trenger en palett. */
 const GROUND_PALETTE: PaintPalette = { shadow: '#2a5a3a', mid: '#4f9a45', light: '#78c850', highlight: '#b6e06a' };
 
+/** Antall ruter langs hver side (8×8 = 64 indekserte ruter som frustum- og tåke-culles). */
+const CHUNKS = 8;
+
 /** Fargene på bakken. */
 const GROUND = {
   grass: new THREE.Color('#78c850'),
@@ -22,24 +25,41 @@ const GROUND = {
   heath: new THREE.Color('#8a8f6a'),
 };
 
+interface TerrainChunk {
+  mesh: THREE.Mesh;
+  pos: THREE.BufferAttribute;
+  nor: THREE.BufferAttribute;
+  col: THREE.BufferAttribute;
+  cx: number;
+  cz: number;
+  radius: number;
+  colorDirty: boolean;
+}
+
 /**
- * Terreng basert på et høydekart. Høydene lagres i en tabell, slik at vi
- * senere kan grave kratere (meteor) ved å endre tabellen og bygge på nytt.
+ * Terreng basert på et høydekart, delt i 8×8 indekserte ruter for frustum- og
+ * tåke-culling og lavere verteksminne. Høydene lagres i en tabell, slik at vi
+ * kan grave kratere (meteor) ved å oppdatere bare rutene som ble truffet.
  */
 export class Terrain {
   readonly size: number;
   readonly segments: number;
   /** (segments+1)² høyder, rad for rad langs z, kolonne langs x. */
   readonly heights: Float32Array;
-  readonly mesh: THREE.Mesh;
+  readonly material: THREE.MeshLambertMaterial;
+  readonly group = new THREE.Group();
   readonly step: number;
   /** Fysikken til bakken (byttes ut når det graves et krater). */
   collider: RAPIER.Collider | null = null;
+  private readonly chunksPerSide = CHUNKS;
+  private readonly chunkSegs: number;
+  private readonly chunks: TerrainChunk[] = [];
 
   constructor() {
     this.size = WORLD.size;
     this.segments = WORLD.segments;
     this.step = this.size / this.segments;
+    this.chunkSegs = this.segments / this.chunksPerSide;
     const n = this.segments + 1;
     this.heights = new Float32Array(n * n);
     for (let iz = 0; iz < n; iz++) {
@@ -50,12 +70,9 @@ export class Terrain {
     }
     // Malt bakke: fargene ligger i hjørnene (så brann og kratere kan endre dem),
     // og lyset deles i myke fargetoner som på trærne og gresset.
-    this.mesh = new THREE.Mesh(
-      this.buildGeometry(),
-      paintedMaterial({ palette: GROUND_PALETTE, fromColor: true, patches: 0.3, wrap: 0.35, soft: 0.1, shade: 0.5, toneScale: 0.82 }, { vertexColors: true }),
-    );
-    this.mesh.receiveShadow = true;
-    this.mesh.name = 'terrain';
+    this.material = paintedMaterial({ palette: GROUND_PALETTE, fromColor: true, patches: 0.3, wrap: 0.35, soft: 0.1, shade: 0.5, toneScale: 0.82 }, { vertexColors: true });
+    this.group.name = 'terrain';
+    this.buildChunks();
   }
 
   gridToWorld(ix: number, iz: number): { x: number; z: number } {
@@ -86,6 +103,60 @@ export class Terrain {
     return h00 + (h11 - h01) * fx + (h01 - h00) * fz;
   }
 
+  /** Kaller `fn` for hver rute som eier rutenett-hjørnet `(ix, iz)` (1 inni ruter, 2–4 langs kanter). */
+  private forEachChunkVert(ix: number, iz: number, fn: (chunk: TerrainChunk, lv: number) => void): void {
+    const cs = this.chunkSegs;
+    const maxC = this.chunksPerSide - 1;
+    const cx0 = Math.max(0, Math.min(maxC, Math.floor((ix - 1) / cs)));
+    const cx1 = Math.max(0, Math.min(maxC, Math.floor(ix / cs)));
+    const cz0 = Math.max(0, Math.min(maxC, Math.floor((iz - 1) / cs)));
+    const cz1 = Math.max(0, Math.min(maxC, Math.floor(iz / cs)));
+    for (let cz = cz0; cz <= cz1; cz++) {
+      const lz = iz - cz * cs;
+      if (lz < 0 || lz > cs) continue;
+      for (let cx = cx0; cx <= cx1; cx++) {
+        const lx = ix - cx * cs;
+        if (lx < 0 || lx > cs) continue;
+        fn(this.chunks[cz * this.chunksPerSide + cx]!, lz * (cs + 1) + lx);
+      }
+    }
+  }
+
+  /** Leser fargen i rutenett-hjørnet `(ix, iz)` rett fra ruten. */
+  readGridColor(ix: number, iz: number, out: THREE.Color): THREE.Color {
+    const cs = this.chunkSegs;
+    const cx = Math.min(this.chunksPerSide - 1, Math.floor(ix / cs));
+    const cz = Math.min(this.chunksPerSide - 1, Math.floor(iz / cs));
+    const lx = ix - cx * cs;
+    const lz = iz - cz * cs;
+    const chunk = this.chunks[cz * this.chunksPerSide + cx]!;
+    return out.fromBufferAttribute(chunk.col, lz * (cs + 1) + lx);
+  }
+
+  /** Setter fargen i rutenett-hjørnet `(ix, iz)` på tvers av delte rutekanter. Kall `flushColors()` etterpå. */
+  setGridColor(ix: number, iz: number, r: number, g: number, b: number): void {
+    this.forEachChunkVert(ix, iz, (chunk, lv) => {
+      chunk.col.setXYZ(lv, r, g, b);
+      chunk.colorDirty = true;
+    });
+  }
+
+  /** Laster opp fargebufferen bare for rutene som faktisk endret farge. */
+  flushColors(): void {
+    for (const c of this.chunks) {
+      if (!c.colorDirty) continue;
+      c.col.needsUpdate = true;
+      c.colorDirty = false;
+    }
+  }
+
+  /** Skjuler terrengruter som er helt gjemt i tåka. */
+  cull(x: number, z: number, far: number): void {
+    for (const c of this.chunks) {
+      c.mesh.visible = Math.hypot(c.cx - x, c.cz - z) < far + c.radius;
+    }
+  }
+
   /**
    * Fargen bakken har i nærmeste hjørne av rutenettet, lest rett fra formen.
    * Rask, og tar med det brann og kratere har endret.
@@ -93,11 +164,7 @@ export class Terrain {
   vertexColor(x: number, z: number, out: THREE.Color): THREE.Color {
     const ix = Math.min(this.segments, Math.max(0, Math.round((x + this.size / 2) / this.step)));
     const iz = Math.min(this.segments, Math.max(0, Math.round((z + this.size / 2) / this.step)));
-    const cx = Math.min(this.segments - 1, ix);
-    const cz = Math.min(this.segments - 1, iz);
-    // Hjørnene i en rute ligger i rekkefølgen (0,0) (1,1) (1,0) (0,0) (0,1) (1,1)
-    const k = ix === cx ? (iz === cz ? 0 : 4) : iz === cz ? 2 : 1;
-    return out.fromBufferAttribute(this.mesh.geometry.getAttribute('color') as THREE.BufferAttribute, (cz * this.segments + cx) * 6 + k);
+    return this.readGridColor(ix, iz, out);
   }
 
   /** Fargen på bakken i et punkt (gresset bruker den samme, så det glir over i bakken). */
@@ -135,44 +202,74 @@ export class Terrain {
     return out;
   }
 
-  private buildGeometry(): THREE.BufferGeometry {
-    const positions: number[] = [];
-    const colors: number[] = [];
-    const normals: number[] = [];
-    const color = new THREE.Color();
-    const nrm = new THREE.Vector3();
-    // Farge og retning regnes ut i hvert hjørne, så bakken får myke overganger
-    const corner = (x: number, z: number, h: number) => {
-      positions.push(x, h, z);
-      this.colorAt(x, z, h, color);
-      colors.push(color.r, color.g, color.b);
-      this.normalAt(Math.round((x + this.size / 2) / this.step), Math.round((z + this.size / 2) / this.step), nrm);
-      normals.push(nrm.x, nrm.y, nrm.z);
-    };
-    const pushTri = (ax: number, az: number, bx: number, bz: number, cx: number, cz: number, ha: number, hb: number, hc: number) => {
-      corner(ax, az, ha);
-      corner(bx, bz, hb);
-      corner(cx, cz, hc);
-    };
-
-    for (let iz = 0; iz < this.segments; iz++) {
-      for (let ix = 0; ix < this.segments; ix++) {
-        const a = this.gridToWorld(ix, iz);
-        const b = this.gridToWorld(ix + 1, iz + 1);
-        const h00 = this.h(ix, iz);
-        const h10 = this.h(ix + 1, iz);
-        const h01 = this.h(ix, iz + 1);
-        const h11 = this.h(ix + 1, iz + 1);
-        // Mot klokka sett ovenfra, så normalen peker opp.
-        pushTri(a.x, a.z, b.x, b.z, b.x, a.z, h00, h11, h10);
-        pushTri(a.x, a.z, a.x, b.z, b.x, b.z, h00, h01, h11);
+  private buildChunks(): void {
+    const cs = this.chunkSegs;
+    const stride = cs + 1;
+    // Felles indeksbuffer for alle 64 rutene (diagonal fra (0,0) til (1,1), mot klokka sett ovenfra)
+    const idx = new Uint16Array(cs * cs * 6);
+    let io = 0;
+    for (let lz = 0; lz < cs; lz++) {
+      for (let lx = 0; lx < cs; lx++) {
+        const v00 = lz * stride + lx;
+        const v10 = v00 + 1;
+        const v01 = v00 + stride;
+        const v11 = v01 + 1;
+        idx[io++] = v00;
+        idx[io++] = v11;
+        idx[io++] = v10;
+        idx[io++] = v00;
+        idx[io++] = v01;
+        idx[io++] = v11;
       }
     }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-    return geo;
+    const sharedIndex = new THREE.BufferAttribute(idx, 1);
+    const color = new THREE.Color();
+    const nrm = new THREE.Vector3();
+
+    for (let cz = 0; cz < this.chunksPerSide; cz++) {
+      for (let cx = 0; cx < this.chunksPerSide; cx++) {
+        const vertCount = stride * stride;
+        const positions = new Float32Array(vertCount * 3);
+        const colors = new Float32Array(vertCount * 3);
+        const normals = new Float32Array(vertCount * 3);
+        for (let lz = 0; lz <= cs; lz++) {
+          const iz = cz * cs + lz;
+          for (let lx = 0; lx <= cs; lx++) {
+            const ix = cx * cs + lx;
+            const o = (lz * stride + lx) * 3;
+            const { x, z } = this.gridToWorld(ix, iz);
+            const h = this.h(ix, iz);
+            positions[o] = x;
+            positions[o + 1] = h;
+            positions[o + 2] = z;
+            this.colorAt(x, z, h, color);
+            colors[o] = color.r;
+            colors[o + 1] = color.g;
+            colors[o + 2] = color.b;
+            this.normalAt(ix, iz, nrm);
+            normals[o] = nrm.x;
+            normals[o + 1] = nrm.y;
+            normals[o + 2] = nrm.z;
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        const pos = new THREE.BufferAttribute(positions, 3);
+        const col = new THREE.BufferAttribute(colors, 3);
+        const nor = new THREE.BufferAttribute(normals, 3);
+        geo.setAttribute('position', pos);
+        geo.setAttribute('color', col);
+        geo.setAttribute('normal', nor);
+        geo.setIndex(sharedIndex);
+        geo.computeBoundingSphere();
+        const bs = geo.boundingSphere!;
+        const mesh = new THREE.Mesh(geo, this.material);
+        mesh.receiveShadow = true;
+        mesh.matrixAutoUpdate = false;
+        mesh.name = `terrain-${cx}-${cz}`;
+        this.group.add(mesh);
+        this.chunks.push({ mesh, pos, nor, col, cx: bs.center.x, cz: bs.center.z, radius: bs.radius, colorDirty: false });
+      }
+    }
   }
 
   /** Hvilken vei bakken vender i et punkt på rutenettet (jevnet ut mellom naborutene). */
@@ -205,9 +302,9 @@ export class Terrain {
 
   /**
    * Graver et krater med midten i (x, z): senker bakken i en skål og legger
-   * en jordvold rundt. Oppdaterer trekantene og fargene der det er gravd
-   * (men ikke fysikken; se `rebuildCollider`). Returnerer trekantene som er
-   * endret (indekser i geometrien).
+   * en jordvold rundt. Oppdaterer bare rutene der det er gravd (men ikke
+   * fysikken; se `rebuildCollider`). Returnerer rutenett-indeksene (`iz * (segments+1) + ix`)
+   * som ble endret.
    */
   dig(x: number, z: number, radius: number = CRATER.radius, depth: number = CRATER.depth, seed = Math.random() * 100): number[] {
     const n = this.segments + 1;
@@ -228,55 +325,53 @@ export class Terrain {
         if (delta !== 0) this.heights[iz * n + ix] += delta;
       }
     }
-    // Trekantene i rutene som er endret
-    const geo = this.mesh.geometry;
-    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-    const col = geo.getAttribute('color') as THREE.BufferAttribute;
-    const nor = geo.getAttribute('normal') as THREE.BufferAttribute;
     const nrm = new THREE.Vector3();
-    const faces: number[] = [];
+    const verts: number[] = [];
+    const dirtyChunks = new Set<TerrainChunk>();
     const inner = new THREE.Color('#4e3b2b');
     const outer = new THREE.Color('#86663f');
     const c = new THREE.Color();
     const mix = new THREE.Color();
-    for (let iz = Math.max(0, z0 - 1); iz < Math.min(this.segments, z1 + 1); iz++) {
-      for (let ix = Math.max(0, x0 - 1); ix < Math.min(this.segments, x1 + 1); ix++) {
-        const h00 = this.h(ix, iz);
-        const h10 = this.h(ix + 1, iz);
-        const h01 = this.h(ix, iz + 1);
-        const h11 = this.h(ix + 1, iz + 1);
-        const v = (iz * this.segments + ix) * 6;
-        // Samme rekkefølge som i buildGeometry
-        const ys = [h00, h11, h10, h00, h01, h11];
-        // Hjørnene i samme rekkefølge: (ix, iz) for hvert av de seks
-        const at = [[0, 0], [1, 1], [1, 0], [0, 0], [0, 1], [1, 1]] as const;
-        for (let k = 0; k < 6; k++) {
-          pos.setY(v + k, ys[k]);
-          this.normalAt(ix + at[k]![0], iz + at[k]![1], nrm);
-          nor.setXYZ(v + k, nrm.x, nrm.y, nrm.z);
-        }
-        for (let t = 0; t < 2; t++) {
-          const f = v / 3 + t;
-          const cx = (pos.getX(f * 3) + pos.getX(f * 3 + 1) + pos.getX(f * 3 + 2)) / 3;
-          const cz = (pos.getZ(f * 3) + pos.getZ(f * 3 + 1) + pos.getZ(f * 3 + 2)) / 3;
-          const d = Math.hypot(cx - x, cz - z);
-          const k = craterTint(d, radius);
-          faces.push(f);
-          if (k <= 0) continue;
+    const rx0 = Math.max(0, x0 - 1);
+    const rx1 = Math.min(this.segments, x1 + 1);
+    const rz0 = Math.max(0, z0 - 1);
+    const rz1 = Math.min(this.segments, z1 + 1);
+    for (let iz = rz0; iz <= rz1; iz++) {
+      for (let ix = rx0; ix <= rx1; ix++) {
+        const h = this.h(ix, iz);
+        this.normalAt(ix, iz, nrm);
+        const p = this.gridToWorld(ix, iz);
+        const d = Math.hypot(p.x - x, p.z - z);
+        const k = craterTint(d, radius);
+        let tinted = false;
+        if (k > 0) {
+          this.readGridColor(ix, iz, c);
           // Mørk, svidd jord i skåla, lysere jord på volden
           mix.copy(inner).lerp(outer, Math.min(1, Math.max(0, (d / radius - 0.5) * 1.4)));
           const jitter = 0.9 + Math.random() * 0.18;
-          for (let i = 0; i < 3; i++) {
-            c.fromBufferAttribute(col, f * 3 + i).lerp(mix, k);
-            col.setXYZ(f * 3 + i, c.r * jitter, c.g * jitter, c.b * jitter);
-          }
+          c.lerp(mix, k);
+          c.multiplyScalar(jitter);
+          tinted = true;
         }
+        verts.push(iz * n + ix);
+        this.forEachChunkVert(ix, iz, (chunk, lv) => {
+          chunk.pos.setY(lv, h);
+          chunk.nor.setXYZ(lv, nrm.x, nrm.y, nrm.z);
+          if (tinted) chunk.col.setXYZ(lv, c.r, c.g, c.b);
+          dirtyChunks.add(chunk);
+        });
       }
     }
-    pos.needsUpdate = true;
-    col.needsUpdate = true;
-    nor.needsUpdate = true;
-    geo.computeBoundingSphere();
-    return faces;
+    for (const chunk of dirtyChunks) {
+      chunk.pos.needsUpdate = true;
+      chunk.nor.needsUpdate = true;
+      chunk.col.needsUpdate = true;
+      chunk.mesh.geometry.computeBoundingSphere();
+      const bs = chunk.mesh.geometry.boundingSphere!;
+      chunk.cx = bs.center.x;
+      chunk.cz = bs.center.z;
+      chunk.radius = bs.radius;
+    }
+    return verts;
   }
 }

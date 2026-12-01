@@ -43,7 +43,7 @@ export class Forest {
     this.undergrowth = new Undergrowth(this.terrain);
     this.motes = new MagicMotes();
     this.critters = new Critters((x, z) => this.terrain.heightAt(x, z));
-    scene.add(this.terrain.mesh, this.trees.group, this.trees.batch.group, this.trees.leaves.group, this.rocks.group, this.rocks.batch.group, this.grass.group, this.pond.group, this.brook.group, this.places.group, this.ruin.group, this.undergrowth.group, this.motes.points, this.critters.group);
+    scene.add(this.terrain.group, this.trees.group, this.trees.batch.group, this.trees.leaves.group, this.rocks.group, this.rocks.batch.group, this.grass.group, this.pond.group, this.brook.group, this.places.group, this.ruin.group, this.undergrowth.group, this.motes.points, this.critters.group);
   }
 
   createColliders(world: RAPIER.World, R: typeof RAPIER): void {

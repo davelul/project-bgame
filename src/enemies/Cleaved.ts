@@ -53,6 +53,8 @@ interface Half {
   mats: THREE.Material[];
   /** Geometri monsteret selv kastet da det ble fjernet: den må kastes igjen når vi er ferdige. */
   geos: Set<THREE.BufferGeometry>;
+  /** Lyttere som må fjernes når halvdelen ryddes bort, så delte geometrier ikke lekker minne. */
+  disposers: { geo: THREE.BufferGeometry; fn: () => void }[];
 }
 
 interface Stain {
@@ -178,6 +180,7 @@ export class Cleaved {
         color: color.clone(),
         mats: [],
         geos: new Set(),
+        disposers: [],
       };
       half.vel.y += rnd(2, 4.5);
       if (!Number.isFinite(half.axis.x) || half.axis.lengthSq() < 0.01) half.axis.set(0, 0, 1);
@@ -238,6 +241,7 @@ export class Cleaved {
       const geo = mesh.geometry;
       const mark = () => half.geos.add(geo);
       geo.addEventListener('dispose', mark);
+      half.disposers.push({ geo, fn: mark });
     });
   }
 
@@ -309,6 +313,8 @@ export class Cleaved {
 
   private drop(h: Half): void {
     this.group.remove(h.root);
+    for (const { geo, fn } of h.disposers) geo.removeEventListener('dispose', fn);
+    h.disposers.length = 0;
     for (const m of h.mats) m.dispose();
     for (const g of h.geos) g.dispose();
   }
@@ -373,8 +379,14 @@ export class Cleaved {
     }
     this.rockMesh.count = this.rockLine.count = n;
     if (n > 0) {
+      this.rockMesh.instanceMatrix.clearUpdateRanges();
+      this.rockMesh.instanceMatrix.addUpdateRange(0, n * 16);
       this.rockMesh.instanceMatrix.needsUpdate = true;
-      if (this.rockMesh.instanceColor) this.rockMesh.instanceColor.needsUpdate = true;
+      if (this.rockMesh.instanceColor) {
+        this.rockMesh.instanceColor.clearUpdateRanges();
+        this.rockMesh.instanceColor.addUpdateRange(0, n * 3);
+        this.rockMesh.instanceColor.needsUpdate = true;
+      }
     }
     // Flekkene flyter litt ut, ligger, og trekker seg sammen til slutt
     let sn = 0;
@@ -393,8 +405,14 @@ export class Cleaved {
     }
     this.stainMesh.count = sn;
     if (sn > 0) {
+      this.stainMesh.instanceMatrix.clearUpdateRanges();
+      this.stainMesh.instanceMatrix.addUpdateRange(0, sn * 16);
       this.stainMesh.instanceMatrix.needsUpdate = true;
-      if (this.stainMesh.instanceColor) this.stainMesh.instanceColor.needsUpdate = true;
+      if (this.stainMesh.instanceColor) {
+        this.stainMesh.instanceColor.clearUpdateRanges();
+        this.stainMesh.instanceColor.addUpdateRange(0, sn * 3);
+        this.stainMesh.instanceColor.needsUpdate = true;
+      }
     }
     this.gore.update(dt);
   }

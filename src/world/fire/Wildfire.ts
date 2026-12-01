@@ -91,10 +91,9 @@ export class Wildfire {
   private readonly baseMatrices: Float32Array[] = [];
   private readonly baseColors: Float32Array[] = [];
   private readonly cellInstances = new Map<number, InstanceRef[]>();
-  // Bakketrekanter per rute
-  private readonly groundColors: THREE.BufferAttribute;
-  private readonly baseGround: Float32Array;
-  private readonly cellFaces = new Map<number, number[]>();
+  // Bakkehjørner per rute (indeks = iz * (segments + 1) + ix)
+  private readonly baseGround = new Map<number, [number, number, number]>();
+  private readonly cellVerts = new Map<number, number[]>();
   private readonly lights: THREE.PointLight[] = [];
   private playerBurnT = 0;
   private propBurnT = 0;
@@ -136,19 +135,26 @@ export class Wildfire {
       }
     });
 
-    // Bakken
-    const geo = forest.terrain.mesh.geometry;
-    this.groundColors = geo.getAttribute('color') as THREE.BufferAttribute;
-    this.baseGround = new Float32Array(this.groundColors.array as ArrayLike<number>);
-    const pos = geo.getAttribute('position');
-    for (let f = 0; f < pos.count / 3; f++) {
-      const x = (pos.getX(f * 3) + pos.getX(f * 3 + 1) + pos.getX(f * 3 + 2)) / 3;
-      const z = (pos.getZ(f * 3) + pos.getZ(f * 3 + 1) + pos.getZ(f * 3 + 2)) / 3;
-      const cell = this.grid.index(x, z);
-      if (cell < 0 || this.grid.fuel[cell] <= 0.05) continue;
-      let list = this.cellFaces.get(cell);
-      if (!list) this.cellFaces.set(cell, (list = []));
-      list.push(f);
+    // Bakken: bare hjørnene innenfor brann-rutenettet lagres
+    const terrain = forest.terrain;
+    const n = terrain.segments + 1;
+    const col = new THREE.Color();
+    const lo = (v: number) => Math.max(0, Math.floor((v + terrain.size / 2) / terrain.step));
+    const hi = (v: number) => Math.min(terrain.segments, Math.ceil((v + terrain.size / 2) / terrain.step));
+    const minI = lo(-(R + 2));
+    const maxI = hi(R + 2);
+    for (let iz = minI; iz <= maxI; iz++) {
+      for (let ix = minI; ix <= maxI; ix++) {
+        const { x, z } = terrain.gridToWorld(ix, iz);
+        const cell = this.grid.index(x, z);
+        if (cell < 0 || this.grid.fuel[cell]! <= 0.05) continue;
+        const v = iz * n + ix;
+        terrain.readGridColor(ix, iz, col);
+        this.baseGround.set(v, [col.r, col.g, col.b]);
+        let list = this.cellVerts.get(cell);
+        if (!list) this.cellVerts.set(cell, (list = []));
+        list.push(v);
+      }
     }
 
     // Trær (meshene ligger i samme rekkefølge som listen)
@@ -327,13 +333,19 @@ export class Wildfire {
   }
 
   /**
-   * Et krater er gravd: bakken har fått ny form og farge (`faces`), gresset
+   * Et krater er gravd: bakken har fått ny form og farge (`verts`), gresset
    * innenfor `reach` følger bakken, og i skåla (`clear`) er alt gress blåst
    * bort og ingenting kan brenne.
    */
-  groundChanged(faces: number[], x: number, z: number, clear: number, reach: number, heightAt: (x: number, z: number) => number): void {
-    const live = this.groundColors.array as Float32Array;
-    for (const f of faces) for (let k = f * 9; k < f * 9 + 9; k++) this.baseGround[k] = live[k];
+  groundChanged(verts: number[], x: number, z: number, clear: number, reach: number, heightAt: (x: number, z: number) => number): void {
+    const terrain = this.forest.terrain;
+    const n = terrain.segments + 1;
+    const col = new THREE.Color();
+    for (const v of verts) {
+      if (!this.baseGround.has(v)) continue;
+      terrain.readGridColor(v % n, Math.floor(v / n), col);
+      this.baseGround.set(v, [col.r, col.g, col.b]);
+    }
     const m4 = new THREE.Matrix4();
     const pos = new THREE.Vector3();
     const q = new THREE.Quaternion();
@@ -377,6 +389,8 @@ export class Wildfire {
     const q = new THREE.Quaternion();
     const s = new THREE.Vector3();
     const col = new THREE.Color();
+    const terrain = this.forest.terrain;
+    const n = terrain.segments + 1;
     let groundDirty = false;
     for (const cell of changes) {
       const c = this.grid.char(cell);
@@ -399,17 +413,13 @@ export class Wildfire {
           dirty.add(mi);
         }
       }
-      const faces = this.cellFaces.get(cell);
-      if (faces) {
-        const arr = this.groundColors.array as Float32Array;
-        for (const f of faces) {
-          for (let v = 0; v < 3; v++) {
-            const k = (f * 3 + v) * 3;
-            col.setRGB(this.baseGround[k], this.baseGround[k + 1], this.baseGround[k + 2]).lerp(CHAR_GROUND, c * 0.85);
-            arr[k] = col.r;
-            arr[k + 1] = col.g;
-            arr[k + 2] = col.b;
-          }
+      const verts = this.cellVerts.get(cell);
+      if (verts) {
+        for (const v of verts) {
+          const base = this.baseGround.get(v);
+          if (!base) continue;
+          col.setRGB(base[0], base[1], base[2]).lerp(CHAR_GROUND, c * 0.85);
+          terrain.setGridColor(v % n, Math.floor(v / n), col.r, col.g, col.b);
         }
         groundDirty = true;
       }
@@ -418,7 +428,7 @@ export class Wildfire {
       this.meshes[mi].instanceMatrix.needsUpdate = true;
       this.meshes[mi].instanceColor!.needsUpdate = true;
     }
-    if (groundDirty) this.groundColors.needsUpdate = true;
+    if (groundDirty) terrain.flushColors();
   }
 
   /** Tegne-steg: flammer, røyk, lys og lyd. */

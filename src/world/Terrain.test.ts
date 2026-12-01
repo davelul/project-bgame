@@ -1,4 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
+import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { BROOK, isOpenGround, nearestOnLine, PATH, WORLD } from './layout';
 import { Terrain } from './Terrain';
@@ -59,17 +60,23 @@ describe('krater i bakken', () => {
     const before = t.heightAt(x, z);
     const rimBefore = t.heightAt(x + 4.4, z);
     const far = t.heightAt(x + 20, z);
-    const faces = t.dig(x, z, 4.2, 1.7, 0);
-    expect(faces.length).toBeGreaterThan(0);
+    const verts = t.dig(x, z, 4.2, 1.7, 0);
+    expect(verts.length).toBeGreaterThan(0);
     expect(t.heightAt(x, z)).toBeLessThan(before - 1.2);
     expect(t.heightAt(x + 4.4, z)).toBeGreaterThan(rimBefore);
     expect(t.heightAt(x + 20, z)).toBe(far);
-    // Den synlige bakken er der høydene sier
-    const pos = t.mesh.geometry.getAttribute('position');
-    for (const f of faces.slice(0, 200)) {
-      for (let k = 0; k < 3; k++) {
-        const i = f * 3 + k;
-        expect(pos.getY(i)).toBeCloseTo(t.heightAt(pos.getX(i), pos.getZ(i)), 4);
+    // Den synlige bakken i rutene er der høydene sier
+    const n = t.segments + 1;
+    const checked = new Set(verts);
+    for (const child of t.group.children) {
+      const pos = (child as THREE.Mesh).geometry.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        const px = pos.getX(i);
+        const pz = pos.getZ(i);
+        const ix = Math.round((px + t.size / 2) / t.step);
+        const iz = Math.round((pz + t.size / 2) / t.step);
+        if (!checked.has(iz * n + ix)) continue;
+        expect(pos.getY(i)).toBeCloseTo(t.heightAt(px, pz), 4);
       }
     }
   });

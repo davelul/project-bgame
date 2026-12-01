@@ -205,7 +205,7 @@ async function main(): Promise<void> {
     gfx.sun,
     gfx.hemi,
     gfx.renderer,
-    forest.terrain.mesh,
+    forest.terrain,
     dust,
     (x, z) => forest.terrain.heightAt(x, z),
   );
@@ -1592,6 +1592,12 @@ async function main(): Promise<void> {
       }
     },
     render: (alpha, frameDt, realDt) => {
+      if (menuArt()?.covering) {
+        input.consumeMouse();
+        ambience.update(frameDt);
+        fps.update(realDt);
+        return;
+      }
       time += frameDt;
       hud.update(frameDt, health);
       const heldByTroll = grabbedBy?.mashToEscape ? grabbedBy : null;
@@ -1656,9 +1662,11 @@ async function main(): Promise<void> {
       cullT -= frameDt;
       if (cullT <= 0) {
         cullT = 0.25;
-        forest.trees.cull(gfx.camera.position.x, gfx.camera.position.z, (gfx.scene.fog as THREE.Fog).far * 0.85);
-        forest.grass.cull(gfx.camera.position.x, gfx.camera.position.z, (gfx.scene.fog as THREE.Fog).far * 0.85);
-        forest.undergrowth.bushes.cull(gfx.camera.position.x, gfx.camera.position.z, (gfx.scene.fog as THREE.Fog).far * 0.85);
+        const fogFar = (gfx.scene.fog as THREE.Fog).far;
+        forest.terrain.cull(gfx.camera.position.x, gfx.camera.position.z, fogFar);
+        forest.trees.cull(gfx.camera.position.x, gfx.camera.position.z, fogFar * 0.85);
+        forest.grass.cull(gfx.camera.position.x, gfx.camera.position.z, fogFar * 0.85);
+        forest.undergrowth.bushes.cull(gfx.camera.position.x, gfx.camera.position.z, fogFar * 0.85);
       }
       brookNear = nearestOnLine(feet.x, feet.z, BROOK.points);
       ambience.setBrook(brookNear.x, brookBed(brookNear.t) + BROOK.water, brookNear.z);

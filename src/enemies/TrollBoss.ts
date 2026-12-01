@@ -700,18 +700,9 @@ export class TrollBoss extends Monster {
     }
     this.rings[0]?.m.geometry.dispose();
     for (const r of this.rings) (r.m.material as THREE.Material).dispose();
-    // Modellen og steinhaugen er bygd for akkurat dette trollet
-    const seen = new Set<{ dispose(): void }>();
-    for (const top of [this.troll.group, this.troll.debris.group]) {
-      top.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (m.geometry) seen.add(m.geometry);
-        const mat = m.material as THREE.Material | THREE.Material[] | undefined;
-        if (Array.isArray(mat)) mat.forEach((x) => seen.add(x));
-        else if (mat) seen.add(mat);
-      });
-    }
-    for (const x of seen) x.dispose();
+    // Geometrien deles med malen (mountainTrollModel); bare materialene og steinhaugen er egne
+    this.troll.model.disposeMaterials();
+    this.troll.debris.dispose();
   }
 
   // --- Tegning ----------------------------------------------------------------
