@@ -24,6 +24,7 @@
 | **12. Aktiv AoE: Sol-katedral** | *(venter på bildekvote — full spec klar)* | *(beskrevet i spec + Lv 1–15 skalering)* | [spells/light-dark-spells-spec.md](./spells/light-dark-spells-spec.md) |
 | **Ikoner (alle 12 formler)** | [`../ikoner/preview.png`](../ikoner/preview.png) | — | [`../ikoner/README.md`](../ikoner/README.md) |
 | **Meny & Innlastingsbakgrunn** | [menu-background.jpg](./menu/menu-background.jpg) | *(Ken Burns + ildfluer + overgang til 3D)* | [menu/spec.md](./menu/spec.md) |
+| **Hytta i Skogen (Eksteriør & Interiør)** | [cottage-exterior.jpg](./buildings/cottage-exterior.jpg) | [cottage-interior.jpg](./buildings/cottage-interior.jpg) | [buildings/spec.md](./buildings/spec.md) |
 
 ---
 
