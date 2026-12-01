@@ -17,6 +17,14 @@ export const BODY = {
   eyeHeight: 1.62,
 };
 
+/** Bratteste bakke du kan gå opp (grader). */
+const MAX_SLOPE_DEG = 50;
+/**
+ * En flate med normal som peker mindre oppover enn dette, er en vegg (eller
+ * en for bratt skrent), ikke bakke.
+ */
+const WALL_NORMAL_Y = Math.cos((MAX_SLOPE_DEG * Math.PI) / 180);
+
 export interface PlayerInput {
   /** Ønsket retning i verden (lengde 0–1). */
   wishX: number;
@@ -65,7 +73,7 @@ export class PlayerController {
     this.controller.setUp({ x: 0, y: 1, z: 0 });
     this.controller.enableAutostep(0.45, 0.2, false);
     this.controller.enableSnapToGround(0.35);
-    this.controller.setMaxSlopeClimbAngle((50 * Math.PI) / 180);
+    this.controller.setMaxSlopeClimbAngle((MAX_SLOPE_DEG * Math.PI) / 180);
     // Du sklir aldri av deg selv i bakker: står du, så står du
     this.controller.setMinSlopeSlideAngle((89 * Math.PI) / 180);
     this.controller.setApplyImpulsesToDynamicBodies(true);
@@ -99,20 +107,31 @@ export class PlayerController {
     const wasGrounded = this.grounded;
     this.grounded = this.controller.computedGrounded();
 
-    // Traff vi noe? Juster farten til det vi faktisk fikk bevege oss.
-    if (dt > 0) {
-      // Bare når noe faktisk stoppet oss (en vegg, et tre). I en bakke flytter
-      // vi oss litt kortere bortover enn ønsket, og det skal ikke bremse farten.
-      const want = Math.hypot(desired.x, desired.z);
-      const got = Math.hypot(moved.x, moved.z);
-      const turned = want > 1e-6 ? (moved.x * desired.x + moved.z * desired.z) / (want * Math.max(got, 1e-6)) : 1;
-      if (!drifting && want > 1e-6 && (got < want * 0.6 || turned < 0.9)) {
-        this.velocity.x = moved.x / dt;
-        this.velocity.z = moved.z / dt;
+    // Traff vi en vegg (et tre, en stein, en for bratt skrent)? Da mister vi
+    // bare den delen av farten som går rett inn i den, og glir videre langs
+    // den. Bakken og bakker vi kan gå opp, bremser aldri farten: før ble
+    // farten satt til det vi faktisk flyttet oss, og i bratte bakker (der
+    // vi flytter oss kortere bortover) ble den da mindre og mindre, til vi
+    // nesten sto stille.
+    if (dt > 0 && !drifting) {
+      for (let n = 0; n < this.controller.numComputedCollisions(); n++) {
+        const hit = this.controller.computedCollision(n);
+        if (!hit) continue;
+        const nrm = hit.normal1;
+        if (nrm.y >= WALL_NORMAL_Y) continue;
+        const len = Math.hypot(nrm.x, nrm.z);
+        if (len < 1e-4) continue;
+        const nx = nrm.x / len;
+        const nz = nrm.z / len;
+        const into = this.velocity.x * nx + this.velocity.z * nz;
+        if (into < 0) {
+          this.velocity.x -= into * nx;
+          this.velocity.z -= into * nz;
+        }
       }
-      // Slo hodet i noe, eller landet
-      if (this.velocity.y > 0 && moved.y < desired.y - 1e-4) this.velocity.y = 0;
     }
+    // Slo hodet i noe
+    if (dt > 0 && this.velocity.y > 0 && moved.y < desired.y - 1e-4) this.velocity.y = 0;
     if (!wasGrounded && this.grounded) this.lastLandingSpeed = Math.max(0, -this.velocity.y);
 
     const t = this.body.translation();
