@@ -44,7 +44,8 @@ export function bakeMesh(mesh: THREE.Mesh, matrix: THREE.Matrix4 = mesh.matrixWo
   }
   g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
-  const base = mat.color && !mat.vertexColors ? mat.color : new THREE.Color(1, 1, 1);
+  // Slik Three tegner det: materialets farge ganget med fargen i hjørnene
+  const base = mat.color ?? new THREE.Color(1, 1, 1);
   const vc = flat.getAttribute('color');
   const colors = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {

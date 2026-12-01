@@ -8,6 +8,7 @@
  */
 import * as THREE from 'three';
 import type { Particles } from '../../fx/Particles';
+import { MATERIALS } from '../destruction/build';
 import type { Prop, Props } from '../Props';
 import { BUILDINGS, buildingYaw, type BuildingSite } from '../layout';
 import type { Terrain } from '../Terrain';
@@ -39,6 +40,11 @@ interface Lamp {
   seed: number;
 }
 
+interface Smoke {
+  at: THREE.Vector3;
+  part: Prop | undefined;
+}
+
 interface Fire {
   at: THREE.Vector3;
   hearth: Prop | undefined;
@@ -53,6 +59,7 @@ export interface Building {
 }
 
 const FLAME = ['#ffd27a', '#ff9a3a', '#ff6a1a'].map((c) => new THREE.Color(c));
+const SMOKE = new THREE.Color();
 
 export class Buildings {
   readonly group = new THREE.Group();
@@ -60,6 +67,8 @@ export class Buildings {
   readonly doors: Door[] = [];
   private readonly lamps: Lamp[] = [];
   private readonly fires: Fire[] = [];
+  private readonly chimneys: Smoke[] = [];
+  private smokeAcc = 0;
   /** Colliderne til tregulvene og steinmuren (så fottrinn høres riktige ut). */
   readonly woodFloors = new Set<number>();
   readonly stoneFloors = new Set<number>();
@@ -76,17 +85,20 @@ export class Buildings {
 
   constructor(
     private readonly props: Props,
-    terrain: Terrain,
+    terrain: Pick<Terrain, 'heightAt'>,
     private readonly flames: Particles,
+    /** Røyken fra pipa (malte, myke dotter). */
+    private readonly smoke?: Particles,
+    sites: BuildingSite[] = BUILDINGS,
   ) {
     this.group.name = 'buildings';
-    for (const site of BUILDINGS) this.build(site, terrain);
+    for (const site of sites) this.build(site, terrain);
     this.hint = document.createElement('div');
     this.hint.className = 'area-hint use-hint hidden';
     document.body.append(this.hint);
   }
 
-  private build(site: BuildingSite, terrain: Terrain): void {
+  private build(site: BuildingSite, terrain: Pick<Terrain, 'heightAt'>): void {
     const yaw = buildingYaw(site);
     const rot = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     const toWorld = (v: THREE.Vector3) => v.clone().applyQuaternion(rot).add(new THREE.Vector3(site.x, 0, site.z));
@@ -104,7 +116,11 @@ export class Buildings {
     const floorY = hi + 0.28;
     const doorGround = toWorld(new THREE.Vector3(0, 0, site.depth / 2 + 0.5));
     const step = floorY - terrain.heightAt(doorGround.x, doorGround.z);
-    const plan = planBuilding(site.type, site.width, site.depth, floorY - lo, step, buildingSeed(site.x, site.z));
+    const ground = (x: number, z: number) => {
+      const p = toWorld(new THREE.Vector3(x, 0, z));
+      return terrain.heightAt(p.x, p.z) - floorY;
+    };
+    const plan = planBuilding(site.type, site.width, site.depth, floorY - lo, step, buildingSeed(site.x, site.z), ground);
     const origin = new THREE.Vector3(site.x, floorY, site.z);
 
     const parts = new Map<string, Prop>();
@@ -119,6 +135,7 @@ export class Buildings {
         size: part.size,
         body: part.body,
         colliders: null,
+        outline: true,
       });
       parts.set(part.id, prop);
       if (part.kind === 'floor') for (const c of prop.colliders) this.woodFloors.add(c.handle);
@@ -155,7 +172,16 @@ export class Buildings {
       this.lamps.push({ light, prop, local, intensity: l.intensity, flicker: l.flicker, seed: Math.random() * 100 });
     }
     for (const f of plan.fires) this.fires.push({ at: f.clone().applyQuaternion(rot).add(origin), hearth: parts.get('hearth') });
+    for (const c of plan.smoke) this.chimneys.push({ at: c.at.clone().applyQuaternion(rot).add(origin), part: parts.get(c.part) });
     this.list.push({ site, plan, parts, floorY });
+  }
+
+  /**
+   * Hvor sterkt vinduene gløder innenfra (lampelyset). Svakt om dagen,
+   * sterkere i skumringen. Felles for alle hyttene.
+   */
+  setGlow(k: number): void {
+    MATERIALS.glassWarm.emissiveIntensity = k;
   }
 
   /** Bruk-tasten: åpner eller lukker døra du står ved. */
@@ -210,6 +236,22 @@ export class Buildings {
           vx: (Math.random() - 0.5) * 0.15, vy: 0.5 + Math.random() * 0.5, vz: (Math.random() - 0.5) * 0.15,
           color: FLAME[Math.floor(Math.random() * FLAME.length)], life: 0.35 + Math.random() * 0.3, size: 0.12 + Math.random() * 0.14, gravity: -0.8, drag: 1.5,
         });
+      }
+    }
+    // Rolig røyk fra pipa: myke dotter som vokser og driver med vinden
+    if (this.smoke) {
+      this.smokeAcc += dt * 3.2;
+      while (this.smokeAcc >= 1) {
+        this.smokeAcc -= 1;
+        for (const c of this.chimneys) {
+          if (c.part?.broken || c.part?.body.isDynamic()) continue;
+          const g = 0.58 + Math.random() * 0.12;
+          this.smoke.spawn({
+            x: c.at.x + (Math.random() - 0.5) * 0.15, y: c.at.y, z: c.at.z + (Math.random() - 0.5) * 0.15,
+            vx: 0.18 + (Math.random() - 0.5) * 0.12, vy: 0.55 + Math.random() * 0.3, vz: 0.08 + (Math.random() - 0.5) * 0.12,
+            color: SMOKE.setRGB(g, g * 0.99, g * 0.97), life: 4 + Math.random() * 2, size: 0.55 + Math.random() * 0.45, gravity: -0.04, drag: 0.25,
+          });
+        }
       }
     }
     // Nærmeste dør du kan bruke

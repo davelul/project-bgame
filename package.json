@@ -15,6 +15,7 @@
     "spells": "vite --open /spells.html",
     "trollboss": "vite --open /trollboss.html",
     "menu": "vite --open /menu.html",
+    "cottage": "vite --open /cottage.html",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
