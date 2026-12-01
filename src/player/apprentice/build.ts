@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
  * rør langs en bue, og en samler som slår sammen alt som sitter på samme
  * ledd til få tegnekall.
  */
-const ramp = new THREE.DataTexture(new Uint8Array([92, 168, 255]), 3, 1, THREE.RedFormat);
+export const ramp = new THREE.DataTexture(new Uint8Array([92, 168, 255]), 3, 1, THREE.RedFormat);
 ramp.minFilter = THREE.NearestFilter;
 ramp.magFilter = THREE.NearestFilter;
 ramp.needsUpdate = true;

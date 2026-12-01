@@ -40,7 +40,7 @@ function basis(x: THREE.Vector3, y: THREE.Vector3, z: THREE.Vector3, out: THREE.
  * med kneet/albuen bøyd mot `pole`. Setter leddenes rotasjon, og gir
  * verdensrotasjonen til det nederste beinet i `outLower`.
  */
-function solveLimb(upper: THREE.Object3D, lower: THREE.Object3D, S: THREE.Vector3, T: THREE.Vector3, a: number, b: number, pole: THREE.Vector3, leg: boolean, outLower: THREE.Quaternion): void {
+export function solveLimb(upper: THREE.Object3D, lower: THREE.Object3D, S: THREE.Vector3, T: THREE.Vector3, a: number, b: number, pole: THREE.Vector3, leg: boolean, outLower: THREE.Quaternion): void {
   const dir = _a.subVectors(T, S);
   const d = Math.min(Math.max(dir.length(), Math.abs(a - b) + 0.002), (a + b) * 0.9985);
   dir.normalize();
