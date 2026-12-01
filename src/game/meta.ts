@@ -23,6 +23,7 @@ export type TalentId =
   | 'cut'
   | 'meteor'
   | 'void'
+  | 'eclipse'
   | 'blastArea'
   | 'haste'
   | 'doubleCast'
@@ -86,6 +87,7 @@ export const TALENTS: readonly TalentDef[] = tune('talents', 'TALENTS', [
   { id: 'meteor', branch: 'kraft', tier: 2, name: 'Meteor', text: 'Meteor can show up on the level-up cards', max: 1, spell: 'meteor' },
   { id: 'doubleCast', branch: 'kraft', tier: 2, name: 'Double Cast', text: 'Force Blast and Fireball fire one extra from the start', max: 1 },
   { id: 'void', branch: 'kraft', tier: 3, name: 'Black Hole', text: 'Black Hole can show up on the level-up cards', max: 1, spell: 'void' },
+  { id: 'eclipse', branch: 'kraft', tier: 3, name: 'Eclipse', text: 'Eclipse (ultimate) can show up on the level-up cards', max: 1, spell: 'eclipse' },
   { id: 'archmage', branch: 'kraft', tier: 3, name: 'Archmage', text: 'New spells you learn get a free upgrade', max: 1 },
   // Utholdenhet
   { id: 'shield', branch: 'utholdenhet', tier: 0, name: 'Shield', text: 'Shield can show up on the level-up cards', max: 1, spell: 'shield' },

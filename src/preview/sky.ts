@@ -11,6 +11,8 @@ export function createPaintedSky(sunDirection: THREE.Vector3): THREE.Mesh {
     fog: false,
     uniforms: {
       uTime: { value: 0 },
+      /** Formørkelse (Eclipse): himmelen blir dyp indigo med stjerner midt på dagen. */
+      uDark: { value: 0 },
       sunDir: { value: sunDirection.clone().normalize() },
     },
     vertexShader: /* glsl */ `
@@ -23,6 +25,7 @@ export function createPaintedSky(sunDirection: THREE.Vector3): THREE.Mesh {
     `,
     fragmentShader: /* glsl */ `
       uniform float uTime;
+      uniform float uDark;
       uniform vec3 sunDir;
       varying vec3 vDir;
 
@@ -92,6 +95,17 @@ export function createPaintedSky(sunDirection: THREE.Vector3): THREE.Mesh {
           col = mix(col, mix(vec3(0.62, 0.72, 0.88), vec3(1.0, 0.99, 0.96), lit2), small);
         }
         if (dir.y < 0.0) col = mix(col, vec3(0.62, 0.80, 0.70), smoothstep(0.0, -0.2, dir.y));
+        if (uDark > 0.001) {
+          // Formørkelses-skumring: skyene blir mørke silhuetter med fiolett kant, og stjernene kommer fram
+          float lum = dot(col, vec3(0.3, 0.5, 0.2));
+          vec3 night = mix(vec3(0.16, 0.13, 0.34), vec3(0.04, 0.04, 0.13), smoothstep(0.0, 0.7, h)) + vec3(0.2, 0.14, 0.4) * smoothstep(0.55, 1.0, lum) * 0.6;
+          vec2 g = vec2(atan(dir.z, dir.x) * 70.0, asin(clamp(dir.y, -1.0, 1.0)) * 110.0);
+          vec2 cell = floor(g);
+          float r = hash(vec3(cell, 1.0));
+          float star = step(0.94, r) * smoothstep(0.1, 0.0, length(fract(g) - 0.5)) * smoothstep(0.08, 0.4, dir.y) * (0.6 + 0.4 * sin(uTime * 3.0 + r * 50.0));
+          night += vec3(1.0, 0.95, 0.88) * star;
+          col = mix(col, night, uDark);
+        }
         gl_FragColor = vec4(col, 1.0);
       }
     `,

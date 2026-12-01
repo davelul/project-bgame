@@ -17,6 +17,7 @@ const SPELL_TEXT: Record<SpellId, string> = {
   cut: 'Draw a line, and everything it crosses is cut in two',
   meteor: 'Call down a meteor from the sky where you aim',
   void: 'A black hole that sucks in everything around it',
+  eclipse: 'Ultimate: eclipse the sun and drop a planet that wipes out every monster on the map',
 };
 
 const STAT_ICONS: Record<StatId, string> = {

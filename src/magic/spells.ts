@@ -1,9 +1,9 @@
 /**
- * Trylleformlene og hvilken som er valgt. Tastene 1–7 velger, venstreklikk
+ * Trylleformlene og hvilken som er valgt. Tastene 1–8 velger, venstreklikk
  * kaster den valgte. Formler som ikke er laget ennå vises, men kan ikke velges.
  */
 import { tune } from '../balance/tune';
-export type SpellId = 'force' | 'fire' | 'shield' | 'teleport' | 'cut' | 'meteor' | 'void';
+export type SpellId = 'force' | 'fire' | 'shield' | 'teleport' | 'cut' | 'meteor' | 'void' | 'eclipse';
 
 export interface SpellInfo {
   id: SpellId;
@@ -22,6 +22,7 @@ export const SPELLS: SpellInfo[] = tune('spells', 'SPELLS', [
   { id: 'cut', name: 'Dimension Cut', ready: true, cooldown: 30 },
   { id: 'meteor', name: 'Meteor', ready: true, cooldown: 6 },
   { id: 'void', name: 'Black Hole', ready: true, cooldown: 10 },
+  { id: 'eclipse', name: 'Eclipse', ready: true, cooldown: 90 },
 ]);
 
 export class SpellBook {

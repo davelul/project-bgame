@@ -5,6 +5,8 @@
  * Apprentice.ts finner leddvinklene ut fra dette, så føttene står støtt i
  * bakken og hendene faktisk griper rundt staven.
  */
+import { ECLIPSE_T, liftAt } from '../../magic/eclipseMath';
+
 export type Vec = [number, number, number];
 
 export interface Pose {
@@ -665,7 +667,7 @@ export const CLIPS: Record<ClipName, Clip> = {
 // --- Kjappe kast i spillet ------------------------------------------------------
 
 /** Formlene kastes midt i løpet: da legges bare overkroppen fra trylle-stillingen oppå gangen. */
-export type CastKind = 'thrust' | 'raise' | 'claw' | 'slam' | 'snap' | 'cut' | 'charge' | 'fire' | 'cutAim' | 'cleave';
+export type CastKind = 'thrust' | 'raise' | 'claw' | 'slam' | 'snap' | 'cut' | 'charge' | 'fire' | 'cutAim' | 'cleave' | 'eclipse';
 
 /** Når kraftstøtet forlater staven (s etter at kastet startet). */
 export const THRUST_RELEASE = 0.08;
@@ -839,6 +841,63 @@ function cleave(c: number, roll: number): Pose {
   return p;
 }
 
+/**
+ * Ultimaten Eclipse (tidslinja i magic/eclipseMath): han løfter seg fra
+ * bakken med staven rett til værs som et fyrtårn, mens venstre hånd stiger
+ * sakte og høytidelig fra hofta og opp mot himmelen. Fingrene krøller seg
+ * til en klo som dirrer av kraft mens planeten samles. Så slår han hånden
+ * og staven skarpt ned, og holder til kloden har truffet, før han daler ned.
+ */
+function eclipse(c: number, time: number): Pose {
+  const T = ECLIPSE_T;
+  const base = hover(c, time);
+  const lift = liftAt(c) + 0.05 * Math.sin(time * 1.7) * Math.min(1, c);
+  const reach = ease((c - 0.2) / (T.release - 0.5));
+  const claw = ease((c - T.gatherFrom) / (T.gatherTo - T.gatherFrom));
+  const shake = claw * (Math.sin(time * 43) * 0.012 + Math.sin(time * 31 + 1) * 0.009);
+  const fingers = FINGERS.open.map((v, i) => lerp(v, FINGERS.claw[i]!, claw * 0.85));
+  const up = make(base, {
+    lift,
+    spine: [0.1 + 0.06 * reach, -0.12, 0.02],
+    head: [0.3 + 0.12 * reach, -0.1, 0],
+    ...lance([0.3 + shake * 0.5, 1.62 + 0.28 * ease(c / 1.4), -0.08], [0.06, 1, -0.06], 0.7),
+    elbowR: [0.9, -0.1, 0.4],
+    handL: [lerp(-0.26, -0.16, reach) + shake, lerp(-0.34, 0.6, reach) + shake * 0.7, lerp(-0.28, -0.24, reach)],
+    handRotL: [lerp(-0.25, -1.4, reach), lerp(1.5, 0.3, reach), 0],
+    elbowL: [-0.8, lerp(-0.8, 0.1, reach), 0.4],
+    gripL: 0,
+    fingersL: fingers,
+    glow: Math.min(1, 0.6 + 0.4 * ease(c / 2)),
+    gold: 1,
+    spark: claw * 0.7,
+    updraft: 1,
+  });
+  if (c < T.release) return up;
+  // Slaget: hånden og staven skarpt ned mot bakken der kloden skal treffe
+  const down = make(up, {
+    lift,
+    spine: [-0.32, -0.05, 0],
+    head: [0.08, 0, 0],
+    ...lance([0.32, 1.22, -0.5], [0.06, -0.25, -1], 0.9),
+    elbowR: [0.9, -0.3, 0.3],
+    handL: [-0.1, -0.08, -0.62],
+    handRotL: [-0.2, 0.2, 0],
+    elbowL: [-0.9, -0.3, 0.3],
+    fingersL: FINGERS.open,
+    glow: 1,
+    spark: 0,
+    trail: 1,
+    wind: 6,
+  });
+  const k = (c - T.release) / 0.16;
+  if (k < 1) return blend(up, down, snapOut(k));
+  // Holder slaget, så faller armene rolig mens han daler ned
+  const rest = make(base, { lift, glow: 0.4, gold: 1, updraft: 1 - ease((c - T.landFrom) / (T.end - T.landFrom)) });
+  const settle = ease((c - T.impact - 0.4) / 1.2);
+  const held = make(down, { lift, trail: 1 - ease((c - T.release - 0.16) / 0.3), wind: 0 });
+  return blend(held, rest, settle);
+}
+
 const UPPER: (keyof Pose)[] = ['spine', 'head', 'handL', 'handR', 'handRotL', 'handRotR', 'elbowL', 'elbowR', 'gripL', 'gripR', 'tL', 'tR', 'staffPos', 'staffDir', 'fingersL', 'fingersR', 'glow', 'gold', 'spark', 'trail'];
 /** Kast med den ledige venstrehånden: staven bæres som før. */
 const LEFT: (keyof Pose)[] = ['head', 'handL', 'handRotL', 'elbowL', 'gripL', 'fingersL', 'glow', 'gold', 'spark'];
@@ -868,6 +927,7 @@ const CASTS: Record<CastKind, Cast> = {
   cutAim: { keys: UPPER, pose: (time, _c, level) => cutAim(level, time), weight: (c) => ease(c / 0.14), duration: Infinity },
   cleave: { keys: UPPER, pose: (_time, c, level) => cleave(c, level), weight: (c) => (c < CLEAVE_T.hold ? 1 : 1 - ease((c - CLEAVE_T.hold) / (CLEAVE_T.end - CLEAVE_T.hold))), duration: CLEAVE_T.end },
   fire: { keys: WITH_WIND, pose: (time, c) => fire(c, time), weight: (c) => (c < 0.6 ? 1 : 1 - ease((c - 0.6) / 0.34)), duration: 0.94 },
+  eclipse: { keys: Object.keys(STAND) as (keyof Pose)[], pose: (time, c) => eclipse(c, time), weight: (c) => ease(c / 0.3) * (1 - ease((c - ECLIPSE_T.end + 0.45) / 0.45)), duration: ECLIPSE_T.end },
 };
 
 /** Hvor lenge et kast varer (s). */

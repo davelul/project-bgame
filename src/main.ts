@@ -66,7 +66,7 @@ import { WorldCutter } from './world/cut/WorldCutter';
 import { CutMagic } from './magic/CutMagic';
 import { WeatherState, WIND } from './world/weather/weather';
 import { WeatherFx } from './world/weather/WeatherFx';
-import { moodAt, sunDirectionFor } from './world/mood';
+import { ECLIPSE_MOOD, mixMood, moodAt, sunDirectionFor } from './world/mood';
 import { paintUniforms } from './world/painted/paint';
 import { pushWithWind } from './world/weather/windPush';
 import { createRng } from './core/random';
@@ -93,6 +93,10 @@ import type { PieceMaterial } from './world/destruction/pieces';
 import { CutEffects } from './magic/CutEffects';
 import { CUT, strokeDistance, strokeWedge } from './magic/cutMath';
 import { CutSounds } from './audio/CutSounds';
+import { Eclipse } from './magic/Eclipse';
+import { EclipseFx, type EclipseSource } from './magic/EclipseFx';
+import { ECLIPSE, ECLIPSE_T, type EclipseCam, type EclipseScreen } from './magic/eclipseMath';
+import { EclipseSounds } from './audio/EclipseSounds';
 import { ExpSounds } from './audio/ExpSounds';
 import { ExpOrbs, type OrbWorld } from './game/ExpOrbs';
 import { Slime } from './enemies/Slime';
@@ -350,7 +354,8 @@ async function main(): Promise<void> {
   const FAINT = { fadeOut: 3.2, dark: 4.0, respawn: 4.2, text: [3.5, 4.9], fadeIn: 4.9, done: 5.7 } as const;
   let lastHurtSound = -1;
   function hurt(amount: number, from?: THREE.Vector3, e: Explosion = FORCE_EXPLOSION): void {
-    if (testGod) return;
+    // Den gylne auraen under Eclipse: ingenting biter
+    if (testGod || eclipse.immune) return;
     // Hard hud: mindre skade fra alt (bare i overlevelse)
     const lost = health.damage(amount * bonus.damageTaken);
     if (lost <= 0) return;
@@ -380,6 +385,7 @@ async function main(): Promise<void> {
     shield.lower(true);
     area.cancel();
     cutMagic.cancel();
+    stopEclipse();
     healthSounds.faint();
     ragdoll = new Ragdoll(physics.world, R, wizard.group, wizard.bones, player.velocity);
     wizard.limp = true;
@@ -498,7 +504,7 @@ async function main(): Promise<void> {
   shield.onLower = () => spells.setCooldown(shieldIndex, SHIELD.recharge * rechargeMul(build, 'shield') * bonus.cooldownMul);
 
   function selectSpell(i: number): void {
-    if (i === spells.selected) return;
+    if (i === spells.selected || eclipse.active) return;
     if (spells.select(i)) {
       ui.play('select');
       if (SPELLS[i].id !== 'teleport') area.cancel();
@@ -523,6 +529,8 @@ async function main(): Promise<void> {
 
   /** Begynner å merke av et kutt (settes lenger ned, der kuttemagien lages). */
   let beginCut = (): void => {};
+  /** Begynner å kanalisere Eclipse (settes lenger ned). */
+  let beginEclipse = (): void => {};
 
   /** Kaster den valgte trylleformelen mot siktet. */
   function castSpell(): void {
@@ -589,6 +597,10 @@ async function main(): Promise<void> {
       case 'cut':
         // Hold og sveip siktet over det som skal kuttes (selve kuttet skjer når knappen slippes, se frame-løkka)
         beginCut();
+        break;
+      case 'eclipse':
+        // Hold knappen for å kanalisere (resten skjer i frame-løkka, se updateEclipse)
+        beginEclipse();
         break;
       case 'shield':
         // Klikk igjen for å ta det ned
@@ -780,14 +792,14 @@ async function main(): Promise<void> {
       slowMul = Math.min(slowMul, f);
     },
     knockPlayer: (x, z) => {
-      if (shield.active) return;
+      if (shield.active || eclipse.active) return;
       knock.set(x, 0, z);
     },
     get playerMaxHp() {
       return health.max;
     },
     grabPlayer: (by, at) => {
-      if (grabbedBy || shield.active || faintT >= 0 || health.dead) return false;
+      if (grabbedBy || shield.active || eclipse.active || faintT >= 0 || health.dead) return false;
       grabbedBy = by;
       grabStruggle = () => by.struggle();
       grabAt.set(at.x, at.y, at.z);
@@ -964,7 +976,7 @@ async function main(): Promise<void> {
     orbs.pickupRadius = EXP.pickupRadius * magnetMul(build) * bonus.magnetMul;
   }
   function openCards(): void {
-    if (!state.go('choosing')) return;
+    if (eclipse.active || !state.go('choosing')) return;
     area.cancel();
     cutMagic.cancel();
     wheel.show(false);
@@ -1189,6 +1201,7 @@ async function main(): Promise<void> {
   }
   function leaveResults(): void {
     releaseGrab();
+    stopEclipse();
     results.hide();
     if (faintT >= 0) wakeUp();
     health.reset();
@@ -1340,6 +1353,167 @@ async function main(): Promise<void> {
       if (report.points.length) cutMid.divideScalar(report.points.length);
       cutSounds.slice(cutMid.x, cutMid.y, cutMid.z, Math.min(1, report.cut / 3), report.stone);
     }
+  }
+  // Ultimaten Eclipse: hold knappen og kanaliser. Sola formørkes, skogen rives opp og samles til
+  // en planet, og nedslaget tar alle vanlige monstre på kartet. Sjefer mister en stor del av livet.
+  const eclipse = new Eclipse();
+  const eclipseFx = new EclipseFx((x, z) => forest.terrain.heightAt(x, z));
+  gfx.scene.add(eclipseFx.group);
+  const eclipseSounds = new EclipseSounds(audio);
+  const eclipseIndex = SPELLS.findIndex((s) => s.id === 'eclipse');
+  const eclipseHit = new Set<Monster>();
+  const eclipseTarget = new THREE.Vector3();
+  const eclipseChest = new THREE.Vector3();
+  const eclipseCam: EclipseCam = { weight: 0, pitch: 0, back: 4.2, fov: 0 };
+  const eclipseScreen: EclipseScreen = { sun: 0, lens: 0, lines: 0, duo: 0, invert: 0, flash: 0, aberr: 0 };
+  /** Hvor formørket det er (0–1), til stemningen. */
+  let eclipseDark = 0;
+  const earth = [new THREE.Color('#6b4a30'), new THREE.Color('#8a6a48'), new THREE.Color('#4a3a2c')];
+  eclipseFx.cb = {
+    // Ekte trær rives opp med rot: borte resten av runden
+    uproot: (s) => {
+      if (s.kind === 'tree' && s.index !== undefined) forest.trees.uproot(s.index, physics.world, R);
+    },
+    dust: (x, y, z, size) => {
+      const n = Math.round(8 + size * 16);
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const sp = 1 + Math.random() * 3.5;
+        dust.spawn({ x, y: y + 0.2, z, vx: Math.cos(a) * sp, vy: 2 + Math.random() * 5, vz: Math.sin(a) * sp, color: earth[i % 3]!.clone(), life: 0.7 + Math.random() * 0.7, size: 0.18 + Math.random() * 0.25 * (0.5 + size), gravity: 9 });
+      }
+    },
+  };
+  eclipseFx.onThud = (at) => eclipseSounds.thud(at.x, at.y, at.z, Math.random() < 0.3);
+  /** Det som kan rives opp: de nærmeste trærne i skogen, og jord og kampestein fra bakken rundt deg. */
+  function eclipseSources(): EclipseSource[] {
+    const out: EclipseSource[] = [];
+    const t = forest.trees;
+    const feet = player.feet;
+    const near: { i: number; d: number }[] = [];
+    t.trees.forEach((info, i) => {
+      // (Kjempetreet med døra blir stående)
+      if (!t.colliders[i] || info.height < 2 || info.height > 48) return;
+      const d = Math.hypot(info.x - feet.x, info.z - feet.z);
+      if (d < ECLIPSE.gatherRadius && d > 3) near.push({ i, d });
+    });
+    near.sort((a, b) => a.d - b.d);
+    for (const { i } of near.slice(0, ECLIPSE.maxTrees)) {
+      const info = t.trees[i]!;
+      out.push({ kind: 'tree', x: info.x, y: t.groundY[i] ?? forest.terrain.heightAt(info.x, info.z), z: info.z, size: info.height, index: i });
+    }
+    for (let i = 0; i < 46; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = 5 + Math.random() * (ECLIPSE.gatherRadius - 5);
+      const x = feet.x + Math.cos(a) * d;
+      const z = feet.z + Math.sin(a) * d;
+      if (water.depthAt(x, z) > 0.05) continue;
+      out.push({ kind: 'rock', x, y: forest.terrain.heightAt(x, z), z, size: 0.45 + Math.random() * Math.random() * 1.4 });
+    }
+    return out;
+  }
+  beginEclipse = () => {
+    if (!eclipse.begin()) return;
+    // Planeten slippes der du sikter, men aldri nærmere eller lenger unna enn grensene
+    aimNow();
+    rig.forward(eclipseTarget);
+    const reach = Math.hypot(aimTo.x - player.feet.x, aimTo.z - player.feet.z);
+    const dist = Math.min(ECLIPSE.farthest, Math.max(ECLIPSE.nearest, reach > 85 ? ECLIPSE.farthest : reach));
+    eclipseTarget.multiplyScalar(dist).add(player.feet);
+    eclipseTarget.y = forest.terrain.heightAt(eclipseTarget.x, eclipseTarget.z);
+    eclipseHit.clear();
+    gfx.camera.getWorldPosition(aimFrom);
+    eclipseFx.start(player.feet, eclipseTarget, aimFrom, eclipseSources());
+    spells.trigger(eclipseIndex);
+    wizard.turnTo(rig.yaw);
+    wizard.who.cast('eclipse');
+    eclipseSounds.begin();
+    area.cancel();
+  };
+  /** Avbryter alt med en gang (besvimt, ny runde). */
+  function stopEclipse(): void {
+    if (!eclipse.active) return;
+    eclipse.reset();
+    eclipseFx.reset();
+    eclipseSounds.breakOff();
+    wizard.who.stopCast();
+  }
+  /**
+   * Hver ramme, med ekte tid (`dt`) og verdens tid (`worldDt`): følger
+   * knappen, gjør det som skal skje i hvert slag på tidslinja, og styrer
+   * kameraet, himmelen og skjermbildet.
+   */
+  function updateEclipse(dt: number, worldDt: number, playing: boolean, show: boolean): void {
+    if (eclipse.channeling && playing && (!input.held('attack') || wheel.open || faintT >= 0)) {
+      // Sluppet før planeten var samlet: formelen brytes
+      eclipse.letGo();
+      eclipseFx.breakOff();
+      eclipseSounds.breakOff();
+      wizard.who.stopCast();
+      spells.setCooldown(eclipseIndex, ECLIPSE.breakCooldown);
+    }
+    const beat = playing ? eclipse.tick(dt) : null;
+    if (beat === 'release') eclipseSounds.release();
+    else if (beat === 'impact') eclipseImpact();
+    // Sjokkbølgen tar monstrene etter hvert som den når dem, og til slutt alle på kartet
+    if ((eclipse.phase === 'auto' || beat === 'done') && eclipse.t >= ECLIPSE_T.impact) {
+      const r = eclipse.t >= ECLIPSE_T.waveEnd || beat === 'done' ? Infinity : eclipseFx.waveRadius;
+      const tx = eclipseTarget.x;
+      const tz = eclipseTarget.z;
+      eclipseFx.vapor(monsters.eclipse(tx, tz, r, ECLIPSE.bossShare, eclipseHit));
+      eclipseFx.vapor(swarm.eclipse(tx, tz, r));
+    }
+    eclipse.update(show, spells.current.id === 'eclipse', spells.ready(eclipseIndex));
+    if (eclipse.active) {
+      // Han snur seg mot der planeten skal treffe
+      wizard.turnTo(Math.atan2(-(eclipseTarget.x - player.feet.x), -(eclipseTarget.z - player.feet.z)));
+      rig.shake(eclipse.shake);
+    }
+    wizard.group.updateMatrixWorld(true);
+    wizard.who.model.joints.spine.getWorldPosition(eclipseChest);
+    eclipseFx.update(eclipse.active ? eclipse.t : ECLIPSE_T.end + 5, worldDt, gfx.camera, eclipseChest);
+    // Kameraet: tilter opp mot den svarte sola, og følger planeten ned
+    eclipse.cam(eclipseCam);
+    const c = rig.cine;
+    c.weight = eclipseCam.weight;
+    c.pitch = eclipseCam.pitch;
+    c.back = eclipseCam.back;
+    c.fov = eclipseCam.fov;
+    c.rise = eclipse.active ? Math.max(0, wizard.who.model.root.position.y) : 0;
+    // Skjermbildet og formørkelsen
+    eclipse.screen(eclipseScreen);
+    eclipseDark = eclipse.active ? eclipseScreen.sun : Math.max(0, eclipseDark - dt);
+    const look = gfx.post.eclipse;
+    look.on = show && (eclipse.active || eclipseDark > 0.001);
+    if (look.on) {
+      look.lens = eclipseScreen.lens;
+      look.lines = eclipseScreen.lines;
+      look.duo = eclipseScreen.duo;
+      look.invert = eclipseScreen.invert;
+      look.flash = eclipseScreen.flash;
+      look.aberr = eclipseScreen.aberr;
+      look.time += dt;
+      gfx.camera.updateMatrixWorld();
+      look.aim(gfx.camera, eclipseFx.sunAt, eclipseFx.sunRadius, eclipseFx.centre);
+    }
+    if (playing) loop.timeScale *= eclipse.timeScale;
+  }
+  /** Planeten treffer: krater, alt løst kastes ut, og blitsen. */
+  function eclipseImpact(): void {
+    const p = eclipseTarget;
+    const terrain = forest.terrain;
+    const faces = terrain.dig(p.x, p.z, ECLIPSE.craterRadius, ECLIPSE.craterRadius * 0.4);
+    terrain.rebuildCollider(physics.world, R);
+    const reach = ECLIPSE.craterRadius * CRATER.reach * 1.2;
+    wildfire.groundChanged(faces, p.x, p.z, ECLIPSE.craterRadius * 0.85, reach, (x, z) => terrain.heightAt(x, z));
+    forest.grass.reshape(p.x, p.z, ECLIPSE.craterRadius * 0.85, reach, (x, z) => terrain.heightAt(x, z));
+    biteQ.setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6));
+    worldCutter.cut(p.clone().setY(p.y + 1), ECLIPSE.craterRadius * 0.8, biteQ);
+    const blastAt = p.clone().setY(p.y + 1.5);
+    const e: Explosion = { radius: 40, strength: 26, lift: 1.2, damage: 0, damageReach: 0, selfDamage: 0, selfReach: 0 };
+    pushBodies(physics, blastAt, e);
+    destruction.blast(blastAt, { ...e, damage: 400, damageReach: 24 });
+    eclipseSounds.impact();
+    rig.kick(10);
   }
   // Meteor: faller fra himmelen, river opp alt rundt seg og graver et krater
   const meteor = new Meteor(physics, fireFlames, fireSmoke, dust, new MeteorSounds(audio), player.collider, (x, z) => forest.terrain.heightAt(x, z));
@@ -1493,8 +1667,10 @@ async function main(): Promise<void> {
       if (webbed && tugged) monsters.webs.struggle();
       // I hånda til The Troll: hvert trykk vrir deg litt løsere
       if (grabbedBy?.mashToEscape && tugged) grabStruggle?.();
-      const f = awake ? (input.held('forward') ? 1 : 0) - (input.held('back') ? 1 : 0) : 0;
-      const s = awake ? (input.held('right') ? 1 : 0) - (input.held('left') ? 1 : 0) : 0;
+      // Under Eclipse svever han, og kan ikke gå
+      const steer = awake && !eclipse.active;
+      const f = steer ? (input.held('forward') ? 1 : 0) - (input.held('back') ? 1 : 0) : 0;
+      const s = steer ? (input.held('right') ? 1 : 0) - (input.held('left') ? 1 : 0) : 0;
       const wish = new THREE.Vector3().addScaledVector(fwd, grabbedBy ? 0 : f).addScaledVector(right, grabbedBy ? 0 : s);
       if (wish.lengthSq() > 1) wish.normalize();
       // Vannet bremser deg ikke, men du plasker og lager ringer når du vasser
@@ -1524,8 +1700,8 @@ async function main(): Promise<void> {
           wishX: wish.x,
           wishZ: wish.z,
           sprint: input.held('sprint'),
-          jumpPressed: awake && !grabbedBy && !webbed && input.pressed('jump'),
-          jumpHeld: awake && !grabbedBy && !webbed && input.held('jump'),
+          jumpPressed: steer && !grabbedBy && !webbed && input.pressed('jump'),
+          jumpHeld: steer && !grabbedBy && !webbed && input.held('jump'),
         },
         dt,
       );
@@ -1702,6 +1878,7 @@ async function main(): Promise<void> {
       fireball.update(frameDt, alpha);
       updateCut(realDt, playing, drawOk);
       cutFx.update(frameDt);
+      updateEclipse(realDt, frameDt, playing, drawOk);
       // Ringen som viser hvor meteoren treffer
       const meteorAim = playing && faintT < 0 && !wheel.open && spells.current.id === 'meteor';
       if (meteorAim) {
@@ -1753,6 +1930,11 @@ async function main(): Promise<void> {
       if (playing) lightning.update(frameDt, wp.storm, player.feet, strikeCandidates, (x, z) => forest.terrain.heightAt(x, z));
       // Stemningen følger rundetiden: dag, gyllen kveld og skumring. Sandkassa har alltid dag.
       const mood = moodAt(moodPreview ?? (survival.active ? survival.time : null), weatherFx.mood);
+      // Eclipse: sola formørkes, og dagen blir til trolsk indigo-skumring med stjerner
+      if (eclipseDark > 0.001) {
+        ECLIPSE_MOOD.elevation = mood.elevation;
+        mixMood(mood, ECLIPSE_MOOD, eclipseDark, mood);
+      }
       sunDirectionFor(mood.elevation, gfx.sunDirection);
       skySun.copy(gfx.sunDirection);
       waterUniforms.uSunDir.value.copy(gfx.sunDirection);
@@ -1793,7 +1975,7 @@ async function main(): Promise<void> {
         expSounds.update(frameDt);
         leveling.update(frameDt);
         // Nytt nivå: valgkortene kommer et lite øyeblikk etter «Nivå N!»
-        if (survival.active && cardsWaiting() && faintT < 0 && !health.dead && !wheel.open && !cutMagic.active) {
+        if (survival.active && cardsWaiting() && faintT < 0 && !health.dead && !wheel.open && !cutMagic.active && !eclipse.active) {
           cardDelay += frameDt;
           if (cardDelay > 0.45) {
             cardDelay = 0;
@@ -1853,7 +2035,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, setMood: (seconds: number | null) => (moodPreview = seconds), ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, eclipse, eclipseFx, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, setMood: (seconds: number | null) => (moodPreview = seconds), ready: true };
 }
 
 main().catch((err) => {
