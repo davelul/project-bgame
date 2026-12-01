@@ -31,13 +31,14 @@ import { solidPaint } from '../world/painted/paint';
 import { DEATH } from './forestTroll/ForestTroll';
 import { Monster, type MonsterWorld } from './Monster';
 import { plain, tint } from './spiderBoss/shapes';
-import { CHUNK, PUFF, Strokes } from './spiderBoss/strokes';
+import { arcGeometry, CHUNK, PUFF, Strokes, sweepMaterial } from './spiderBoss/strokes';
 import { MOUNTAIN_PACE, MountainTroll, type BossAct } from './trollBoss/MountainTroll';
 import type { TrollHazards } from './TrollHazards';
 import { angleTo, pickTrollAttack, pickTrollMelee, spikeLine, swipeHits, TROLL_BOSS, type TrollAttack, type TrollMelee } from './trollBossMath';
 
 const B = TROLL_BOSS;
 const UP = new THREE.Vector3(0, 1, 0);
+const FWD = new THREE.Vector3(0, 0, 1);
 const DUST = new THREE.Color('#c9b894');
 const DUST_EDGE = new THREE.Color('#6b5a40');
 const SOIL = new THREE.Color('#6d5438');
@@ -118,6 +119,11 @@ export class TrollBoss extends Monster {
   private readonly pivot = new THREE.Group();
   /** Tegnet støv, jord og steinsprut (ett tegnekall). */
   private readonly strokes = new Strokes(360);
+  /** Penselstrøkene etter klubba i feieslaget, og lydringene fra brølet. */
+  private readonly sweeps: { m: THREE.Mesh; mat: THREE.ShaderMaterial; t: number }[] = [];
+  private readonly rings: { m: THREE.Mesh; t: number }[] = [];
+  private readonly ringDir = new THREE.Vector3();
+  private readonly ringFrom = new THREE.Vector3();
 
   private x: number;
   private z: number;
@@ -173,6 +179,24 @@ export class TrollBoss extends Monster {
     this.root.add(this.pivot);
     this.troll.groundY = at.y;
     this.fx.add(this.troll.debris.group, this.strokes.mesh);
+    for (const [radius, thick, core, edge] of [[7.6, 0.2, '#fffbe8', '#d8c9a0'], [6.3, 0.26, '#f3ead0', '#b9a67e']] as const) {
+      const mat = sweepMaterial(core, edge, radius);
+      const m = new THREE.Mesh(arcGeometry(2.9, thick, 36), mat);
+      m.scale.setScalar(radius);
+      m.visible = false;
+      m.frustumCulled = false;
+      m.renderOrder = 4;
+      this.fx.add(m);
+      this.sweeps.push({ m, mat, t: -1 });
+    }
+    const ringGeo = new THREE.TorusGeometry(1, 0.028, 6, 56);
+    for (let i = 0; i < 3; i++) {
+      const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#fffbe8', transparent: true, depthWrite: false }));
+      m.visible = false;
+      m.frustumCulled = false;
+      this.fx.add(m);
+      this.rings.push({ m, t: -2 });
+    }
 
     this.fx.name = 'troll-boss-fx';
     this.root.name = 'troll-boss';
@@ -325,6 +349,7 @@ export class TrollBoss extends Monster {
           this.struck = true;
           const h = this.handPos(1);
           this.sounds.whoosh(h.x, h.y, h.z);
+          this.sweep();
           if (w.playerAlive && swipeHits(px - this.x, pz - this.z, this.yaw) && w.player.y - w.groundAt(px, pz) < 2.5) {
             w.hurtPlayer(B.swipeDamage * maxHp, this.hitFrom.set(this.x, w.player.y + 1, this.z));
             // Slenges til siden (i retningen slaget går: fra hans høyre mot venstre)
@@ -470,6 +495,7 @@ export class TrollBoss extends Monster {
           this.struck = true;
           const c = this.centre();
           this.sounds.roar(c.x, c.y + 2, c.z);
+          this.bellow();
           w.shake(0.7, px, pz);
         }
         if (!this.released && this.t >= 0.8) {
@@ -505,6 +531,10 @@ export class TrollBoss extends Monster {
             const ember = this.rng() < 0.4;
             this.strokes.spawn({ x: this.x + Math.cos(a) * 2.2, y: this.ground + 2 + this.rng() * 4.5, z: this.z + Math.sin(a) * 2.2, vx: Math.cos(a) * 2.5, vy: 2 + this.rng() * 3, vz: Math.sin(a) * 2.5, gravity: ember ? 5 : 16, life: 0.8 + this.rng() * 0.4, size: ember ? 0.16 + this.rng() * 0.12 : 0.24 + this.rng() * 0.24, color: ember ? EMBER : ROCK, edge: ember ? EMBER_EDGE : ROCK_EDGE, shape: CHUNK, rot: this.rng() * 6, spin: (this.rng() - 0.5) * 12 });
           }
+        }
+        if (!this.released && this.t >= 1.5) {
+          this.released = true;
+          this.bellow();
         }
         if (this.t >= B.rageBlend) {
           this.roarT = 0;
@@ -547,7 +577,27 @@ export class TrollBoss extends Monster {
     this.sounds.step(fx, gy, fz, this.rage);
     w.shake(this.rage ? 0.25 : 0.12, fx, fz);
     this.burst(w, fx, fz, this.rage ? 0.7 : 0.4);
-    if (this.rage) this.hazards.wave(fx, fz, 0.8, B.quakeMax, B.quakeDamage, 0.3);
+    if (this.rage) this.hazards.wave(fx, fz, 0.8, B.quakeMax, B.quakeDamage, 0.3, true);
+  }
+
+  /** Feieslaget: to brede penselstrøk følger klubba rundt, fra høyre mot venstre. */
+  private sweep(): void {
+    this.yawQ.setFromAxisAngle(UP, this.yaw);
+    this.sweeps.forEach((s, i) => {
+      s.t = 0;
+      s.m.position.set(this.x, this.ground + 1.5 + i * 0.5, this.z);
+      s.m.quaternion.copy(this.yawQ);
+      s.mat.uniforms.uSeed!.value = this.rng() * 20;
+    });
+  }
+
+  /** Brølet: lydringer som vokser ut fra gapet. */
+  private bellow(): void {
+    const head = this.troll.model.joints.head;
+    head.updateWorldMatrix(true, false);
+    head.getWorldPosition(this.ringFrom);
+    this.ringDir.set(Math.sin(this.yaw), 0.3, Math.cos(this.yaw)).normalize();
+    this.rings.forEach((r, i) => (r.t = -i * 0.16 - 1e-3));
   }
 
   /** Tegnede støvskyer som ruller utover bakken, og jord og stein som sprutes opp. `power` 1 = klubbeslaget. */
@@ -644,6 +694,12 @@ export class TrollBoss extends Monster {
   dispose(): void {
     super.dispose();
     this.strokes.dispose();
+    for (const s of this.sweeps) {
+      s.m.geometry.dispose();
+      s.mat.dispose();
+    }
+    this.rings[0]?.m.geometry.dispose();
+    for (const r of this.rings) (r.m.material as THREE.Material).dispose();
     // Modellen og steinhaugen er bygd for akkurat dette trollet
     const seen = new Set<{ dispose(): void }>();
     for (const top of [this.troll.group, this.troll.debris.group]) {
@@ -671,5 +727,27 @@ export class TrollBoss extends Monster {
     this.root.updateWorldMatrix(true, false);
     troll.update(dt);
     this.strokes.update(dt);
+    for (const s of this.sweeps) {
+      if (s.t < 0) continue;
+      s.t += dt / 0.34;
+      s.m.visible = s.t < 1;
+      s.mat.uniforms.uT!.value = s.t;
+      s.mat.uniforms.uAlpha!.value = Math.min(1, (1 - s.t) * 2.5);
+      if (s.t >= 1) s.t = -1;
+    }
+    for (const r of this.rings) {
+      // Negativ tid mellom −1 og 0 = venter på tur, −2 = ferdig
+      if (r.t <= -1.5) continue;
+      r.t += dt / (r.t < 0 ? 1 : 0.75);
+      const k = r.t;
+      r.m.visible = k >= 0 && k < 1;
+      if (k >= 1) r.t = -2;
+      if (!r.m.visible) continue;
+      const e = 1 - (1 - k) ** 2;
+      r.m.position.copy(this.ringFrom).addScaledVector(this.ringDir, 1.5 + e * 7);
+      r.m.quaternion.setFromUnitVectors(FWD, this.ringDir);
+      r.m.scale.setScalar(1 + e * 7);
+      (r.m.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - k) ** 1.2;
+    }
   }
 }
