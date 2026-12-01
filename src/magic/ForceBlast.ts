@@ -1,16 +1,21 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { MagicSounds } from '../audio/MagicSounds';
-import type { Particles } from '../fx/Particles';
+import { DROP, PUFF, Strokes } from '../enemies/spiderBoss/strokes';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
+import { glowTexture, starTexture } from '../player/apprentice/textures';
 import { BLAST, Cooldown, FORCE_EXPLOSION, type Explosion } from './blast';
+import { domeMaterial, Glints, orbMaterial, tailGeometry, tailMaterial, waveGeometry, waveMaterial } from './paintFx';
 import { SPELLS } from './spells';
 import { pushBodies } from './push';
 import type { Deflector } from './shieldMath';
 
 /**
- * Kraftstøtet: en glødende kule som flyr fra staven dit siktet peker og
- * smeller med en trykkbølge som blåser løse ting unna.
+ * Kraftstøtet: lærlingens raske, rene grunnformel. En iskald hvit kule med
+ * cyan kant og to skråstilte vindringer flyr fra staven dit siktet peker,
+ * med et kort energibånd og små stjernegnister etter seg, og smeller i en
+ * malt, bølgete trykkbølge, en kort gjennomsiktig kuppel og en støvsky som
+ * ruller utover.
  */
 interface Projectile {
   pos: THREE.Vector3;
@@ -18,18 +23,38 @@ interface Projectile {
   dir: THREE.Vector3;
   traveled: number;
   mesh: THREE.Group;
+  tail: THREE.Mesh;
+  rings: THREE.Mesh[];
+  spin: number;
+  live: boolean;
 }
 
 interface Shockwave {
   ring: THREE.Mesh;
-  flash: THREE.Mesh;
+  dome: THREE.Mesh;
   age: number;
+  live: boolean;
 }
 
-const ORB_CORE = new THREE.MeshBasicMaterial({ color: '#eafdff' });
-const ORB_GLOW = new THREE.MeshBasicMaterial({ color: '#7ad8ff', transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false });
-const SPARK_COLORS = ['#bff6ff', '#7ad8ff', '#c9a6ff', '#ffffff'].map((c) => new THREE.Color(c));
-const DUST_COLOR = new THREE.Color('#b9a58a');
+const ICE = new THREE.Color('#f0feff');
+const CYAN = new THREE.Color('#7ad8ff');
+const LAVENDER = new THREE.Color('#b8a6ff');
+const DEEP = new THREE.Color('#3f8fd0');
+const GLINT_COLORS = [ICE, CYAN, LAVENDER, ICE];
+const DUST = new THREE.Color('#d9c9a8');
+const DUST_EDGE = new THREE.Color('#8a765a');
+const UP = new THREE.Vector3(0, 1, 0);
+/** Så lenge varer trykkbølgen og kuppelen (s). */
+const WAVE_LIFE = 0.42;
+const DOME_LIFE = 0.18;
+const MAX_SHOTS = 16;
+const MAX_WAVES = 8;
+const _v = new THREE.Vector3();
+const _t1 = new THREE.Vector3();
+const _t2 = new THREE.Vector3();
+const _point = new THREE.Vector3();
+const _n = new THREE.Vector3();
+const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 export class ForceBlast {
   readonly group = new THREE.Group();
@@ -38,8 +63,9 @@ export class ForceBlast {
   explosion: Explosion = { ...FORCE_EXPLOSION };
   /** Kalles når kraftstøtet smeller (for f.eks. knusing senere). */
   onImpact?: (point: THREE.Vector3) => void;
-  private projectiles: Projectile[] = [];
-  private waves: Shockwave[] = [];
+  private readonly projectiles: Projectile[] = [];
+  private readonly waves: Shockwave[] = [];
+  // Lysene står rett i scenen, så LightPool henter dem inn og deler plassene (se render/LightPool)
   private readonly flashLight = new THREE.PointLight('#9be7ff', 0, 14, 1.6);
   private readonly orbLight = new THREE.PointLight('#8fdcff', 0, 6, 1.8);
   /** Skjold som prosjektilene preller av. */
@@ -48,38 +74,104 @@ export class ForceBlast {
   targets?: { hitDistance(pos: THREE.Vector3, dir: THREE.Vector3, max: number): number | null };
   private readonly R: typeof RAPIER;
   private readonly ray: RAPIER.Ray;
-  private readonly ringGeo = new THREE.RingGeometry(0.85, 1, 40);
-  private readonly flashGeo = new THREE.IcosahedronGeometry(1, 2);
-  private readonly orbCoreGeo = new THREE.IcosahedronGeometry(0.11, 1);
-  private readonly orbGlowGeo = new THREE.IcosahedronGeometry(0.26, 1);
+  /** Stjernegnister, og tegnet støv og sprut. */
+  private readonly glints = new Glints(500, starTexture());
+  private readonly strokes = new Strokes(220);
+  private readonly tailMat = tailMaterial(ICE, CYAN, LAVENDER, 0.1);
+  private readonly ringMats = [waveMaterial(CYAN, ICE, 3), waveMaterial(LAVENDER, ICE, 8)];
+  private readonly muzzle: THREE.Sprite | null = null;
+  private muzzleT = 1;
+  private time = 0;
 
   constructor(
     private readonly physics: PhysicsWorld,
-    private readonly sparks: Particles,
-    private readonly dust: Particles,
     private readonly sounds: MagicSounds,
     private readonly exclude: RAPIER.Collider,
   ) {
     this.R = physics.rapier;
     this.ray = new this.R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
     this.group.name = 'force-blast';
-    this.group.add(this.flashLight, this.orbLight);
+    this.group.add(this.flashLight, this.orbLight, this.strokes.mesh, this.glints.mesh);
+
+    // Kulene lages én gang og brukes om igjen
+    const coreGeo = new THREE.SphereGeometry(0.11, 12, 8);
+    const coreMat = orbMaterial(ICE, CYAN, 0.5);
+    const ringGeo = waveGeometry(0.6, 40);
+    const tailGeo = tailGeometry(2, 14, 0.5);
+    const glow = glowTexture();
+    const haloMat = glow ? new THREE.SpriteMaterial({ map: glow, color: CYAN, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.55, toneMapped: false }) : null;
+    for (const m of this.ringMats) m.uniforms.uT!.value = 0.12;
+    for (let i = 0; i < MAX_SHOTS; i++) {
+      const mesh = new THREE.Group();
+      mesh.add(new THREE.Mesh(coreGeo, coreMat));
+      if (haloMat) {
+        const halo = new THREE.Sprite(haloMat);
+        halo.scale.setScalar(0.62);
+        mesh.add(halo);
+      }
+      // To tynne vindringer på skrå rundt kula
+      const rings = this.ringMats.map((mat, k) => {
+        const holder = new THREE.Group();
+        holder.rotation.set(k === 0 ? 1.15 : -0.9, 0, k === 0 ? 0.5 : -0.7);
+        const ring = new THREE.Mesh(ringGeo, mat);
+        ring.scale.setScalar(k === 0 ? 0.3 : 0.25);
+        holder.add(ring);
+        mesh.add(holder);
+        return ring;
+      });
+      const tail = new THREE.Mesh(tailGeo, this.tailMat);
+      tail.renderOrder = 3;
+      mesh.add(tail);
+      mesh.visible = false;
+      this.group.add(mesh);
+      this.projectiles.push({ pos: new THREE.Vector3(), prev: new THREE.Vector3(), dir: new THREE.Vector3(), traveled: 0, mesh, tail, rings, spin: 0, live: false });
+    }
+    // Trykkbølgene: en malt ring langs flaten og en kuppel som blinker til
+    const waveGeo = waveGeometry(0.45, 72);
+    const domeGeo = new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+    for (let i = 0; i < MAX_WAVES; i++) {
+      const ring = new THREE.Mesh(waveGeo, waveMaterial(ICE, CYAN, 1 + i * 2.7));
+      const dome = new THREE.Mesh(domeGeo, domeMaterial('#bdf3ff'));
+      ring.visible = dome.visible = false;
+      ring.renderOrder = dome.renderOrder = 3;
+      this.group.add(ring, dome);
+      this.waves.push({ ring, dome, age: 0, live: false });
+    }
+    const star = starTexture();
+    if (star) {
+      this.muzzle = new THREE.Sprite(new THREE.SpriteMaterial({ map: star, color: '#dffcff', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0, toneMapped: false }));
+      this.muzzle.renderOrder = 5;
+      this.group.add(this.muzzle);
+    }
   }
 
   /** Skyter fra `from` mot `to`. Returnerer false hvis den ikke er klar. `free` = ikke sjekk ventetiden (styres utenfra). */
   fire(from: THREE.Vector3, to: THREE.Vector3, free = false): boolean {
     if (!free && !this.cooldown.trigger()) return false;
-    const dir = to.clone().sub(from);
-    if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
-    dir.normalize();
-    const mesh = new THREE.Group();
-    mesh.add(new THREE.Mesh(this.orbCoreGeo, ORB_CORE), new THREE.Mesh(this.orbGlowGeo, ORB_GLOW));
-    mesh.position.copy(from);
-    this.group.add(mesh);
-    this.projectiles.push({ pos: from.clone(), prev: from.clone(), dir, traveled: 0, mesh });
+    const p = this.projectiles.find((q) => !q.live);
+    if (!p) return false;
+    p.dir.copy(to).sub(from);
+    if (p.dir.lengthSq() < 1e-6) p.dir.set(0, 0, -1);
+    p.dir.normalize();
+    p.pos.copy(from);
+    p.prev.copy(from);
+    p.traveled = 0;
+    p.spin = Math.random() * 6;
+    p.live = true;
+    p.mesh.position.copy(from);
+    p.mesh.lookAt(_v.copy(from).add(p.dir));
+    p.mesh.visible = true;
+    p.tail.scale.set(0.17, 0.17, 0.01);
     this.sounds.cast();
-    // Liten gnistsky ved staven
-    for (let i = 0; i < 10; i++) this.spark(from, 1.5, 0.35);
+    // Skarp firetakket stjerneblits og sprakende gnister ved krystallen
+    if (this.muzzle) {
+      this.muzzle.position.copy(from).addScaledVector(p.dir, 0.12);
+      this.muzzleT = 0;
+    }
+    for (let i = 0; i < 12; i++) {
+      _v.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(rnd(0.8, 2.6)).addScaledVector(p.dir, 2.2);
+      this.glint(from, _v, rnd(0.2, 0.4), rnd(0.07, 0.13));
+    }
     return true;
   }
 
@@ -88,7 +180,8 @@ export class ForceBlast {
     this.cooldown.update(dt);
     const world = this.physics.world;
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
-      const p = this.projectiles[i];
+      const p = this.projectiles[i]!;
+      if (!p.live) continue;
       p.prev.copy(p.pos);
       const step = BLAST.speed * dt;
       this.ray.origin = { x: p.pos.x, y: p.pos.y, z: p.pos.z };
@@ -104,13 +197,13 @@ export class ForceBlast {
       // Treffer et monster i svermen før noe annet?
       const swarmT = this.targets?.hitDistance(p.pos, p.dir, hit ? hit.timeOfImpact : step) ?? null;
       if (swarmT !== null) {
-        this.explode(p.pos.clone().addScaledVector(p.dir, swarmT), p.dir.clone().negate());
+        this.explode(_point.copy(p.pos).addScaledVector(p.dir, swarmT), _n.copy(p.dir).negate());
         this.remove(i);
         continue;
       }
       if (hit) {
-        const point = p.pos.clone().addScaledVector(p.dir, hit.timeOfImpact);
-        const n = new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z);
+        const point = _point.copy(p.pos).addScaledVector(p.dir, hit.timeOfImpact);
+        const n = _n.set(hit.normal.x, hit.normal.y, hit.normal.z);
         // Ekstra dytt i fartsretningen på det som ble truffet direkte
         const body = hit.collider.parent();
         if (body && body.isDynamic()) {
@@ -124,81 +217,95 @@ export class ForceBlast {
       p.pos.addScaledVector(p.dir, step);
       p.traveled += step;
       if (p.traveled > BLAST.range) {
-        // Løser seg opp i glitter
-        for (let k = 0; k < 16; k++) this.spark(p.pos, 2, 0.5);
+        // Løser seg opp i stjerneglitter
+        for (let k = 0; k < 12; k++) this.glint(p.pos, _v.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(1.6), rnd(0.25, 0.5), rnd(0.08, 0.14));
         this.remove(i);
       }
     }
   }
 
   private remove(i: number): void {
-    const p = this.projectiles[i];
-    this.group.remove(p.mesh);
-    this.projectiles.splice(i, 1);
+    const p = this.projectiles[i]!;
+    p.live = false;
+    p.mesh.visible = false;
+  }
+
+  private glint(at: THREE.Vector3, v: THREE.Vector3, life: number, size: number): void {
+    this.glints.spawn({ x: at.x, y: at.y, z: at.z, vx: v.x, vy: v.y, vz: v.z, drag: 2.5, life, size, color: GLINT_COLORS[Math.floor(Math.random() * GLINT_COLORS.length)]!, spin: rnd(-3, 3) });
   }
 
   private explode(point: THREE.Vector3, normal: THREE.Vector3): void {
     pushBodies(this.physics, point, this.explosion);
-
     this.sounds.impact(point.x, point.y, point.z);
     this.onImpact?.(point);
 
-    // Lysglimt, trykkbølge-ring, gnister og støv
     this.flashLight.position.copy(point).addScaledVector(normal, 0.4);
     this.flashLight.intensity = 60;
-    const ring = new THREE.Mesh(
-      this.ringGeo,
-      new THREE.MeshBasicMaterial({ color: '#bdf3ff', transparent: true, opacity: 0.9, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
-    );
-    ring.position.copy(point).addScaledVector(normal, 0.05);
-    ring.lookAt(point.clone().add(normal));
-    const flash = new THREE.Mesh(
-      this.flashGeo,
-      new THREE.MeshBasicMaterial({ color: '#e8fbff', transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }),
-    );
-    flash.position.copy(point);
-    this.group.add(ring, flash);
-    this.waves.push({ ring, flash, age: 0 });
+    // Malt trykkbølge langs flaten, og en kort kuppel over
+    let w = this.waves.find((q) => !q.live);
+    if (!w) w = this.waves.reduce((a, b) => (a.age > b.age ? a : b));
+    w.live = true;
+    w.age = 0;
+    w.ring.position.copy(point).addScaledVector(normal, 0.06);
+    w.ring.quaternion.setFromUnitVectors(UP, normal);
+    w.ring.rotateY(Math.random() * 6.28);
+    w.dome.position.copy(point);
+    w.dome.quaternion.copy(w.ring.quaternion);
+    w.ring.visible = w.dome.visible = true;
 
-    for (let i = 0; i < 70; i++) this.spark(point, 7, 0.7, normal);
-    for (let i = 0; i < 22; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const s = 1 + Math.random() * 2.5;
-      this.dust.spawn({
-        x: point.x, y: point.y + 0.1, z: point.z,
-        vx: Math.cos(a) * s, vy: 0.5 + Math.random() * 1.2, vz: Math.sin(a) * s,
-        color: DUST_COLOR, life: 0.9 + Math.random() * 0.8, size: 0.5 + Math.random() * 0.5, gravity: -0.2, drag: 2.2,
-      });
+    // To retninger langs flaten
+    _t1.set(normal.y, normal.z, normal.x).addScaledVector(normal, -(normal.y * normal.x + normal.z * normal.y + normal.x * normal.z)).normalize();
+    _t2.crossVectors(normal, _t1);
+    const r = this.explosion.radius;
+    // Støvskyer som ruller utover langs flaten
+    const puffs = 10;
+    const start = Math.random() * 6.28;
+    for (let i = 0; i < puffs; i++) {
+      const a = start + (i / puffs) * Math.PI * 2 + rnd(-0.25, 0.25);
+      const sp = r * rnd(0.9, 1.5);
+      _v.copy(_t1).multiplyScalar(Math.cos(a)).addScaledVector(_t2, Math.sin(a));
+      this.strokes.spawn({ x: point.x + _v.x * 0.3 + normal.x * 0.2, y: point.y + _v.y * 0.3 + normal.y * 0.2, z: point.z + _v.z * 0.3 + normal.z * 0.2, vx: _v.x * sp + normal.x * 0.5, vy: _v.y * sp + normal.y * 0.5, vz: _v.z * sp + normal.z * 0.5, drag: 3.4, life: rnd(0.5, 0.8), size: rnd(0.3, 0.45), grow: rnd(0.7, 1.05), color: DUST, edge: DUST_EDGE, shape: PUFF, rot: rnd(-0.6, 0.6), erode: true });
+    }
+    // Skarpe, iskalde sprut ut fra treffet
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * 6.28;
+      const lift = rnd(0.15, 1.1);
+      const sp = rnd(5, 11);
+      _v.copy(_t1).multiplyScalar(Math.cos(a)).addScaledVector(_t2, Math.sin(a)).addScaledVector(normal, lift).normalize().multiplyScalar(sp);
+      this.strokes.spawn({ x: point.x, y: point.y, z: point.z, vx: _v.x, vy: _v.y, vz: _v.z, drag: 4.5, life: rnd(0.18, 0.32), size: rnd(0.16, 0.26), color: i % 3 === 0 ? CYAN : ICE, edge: DEEP, shape: DROP, stretch: 2.6 });
+    }
+    for (let i = 0; i < 18; i++) {
+      _v.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize();
+      if (_v.dot(normal) < 0) _v.reflect(normal);
+      _v.multiplyScalar(rnd(1.5, 6));
+      this.glint(point, _v, rnd(0.3, 0.7), rnd(0.1, 0.2));
     }
   }
 
-  private spark(at: THREE.Vector3, speed: number, life: number, normal?: THREE.Vector3): void {
-    const v = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
-    if (normal && v.dot(normal) < 0) v.reflect(normal);
-    v.multiplyScalar(speed * (0.3 + Math.random() * 0.7));
-    this.sparks.spawn({
-      x: at.x, y: at.y, z: at.z, vx: v.x, vy: v.y, vz: v.z,
-      color: SPARK_COLORS[Math.floor(Math.random() * SPARK_COLORS.length)],
-      life: life * (0.5 + Math.random()), size: 0.06 + Math.random() * 0.08, gravity: 5, drag: 1.5,
-    });
-  }
-
-  /** Tegne-steg: myk bevegelse av kulene, glødende hale, ringer som vokser. */
+  /** Tegne-steg: myk bevegelse av kulene, haler og gnister, ringer som vokser. */
   update(dt: number, alpha: number): void {
+    this.time += dt;
+    this.tailMat.uniforms.uTime!.value = this.time;
+    this.ringMats[0]!.uniforms.uSpin!.value = this.time * 1.7;
+    this.ringMats[1]!.uniforms.uSpin!.value = -this.time * 2.3;
     let newest: THREE.Vector3 | null = null;
     for (const p of this.projectiles) {
+      if (!p.live) continue;
       p.mesh.position.lerpVectors(p.prev, p.pos, alpha);
-      p.mesh.rotation.y += dt * 8;
+      p.spin += dt * 9;
+      p.rings[0]!.parent!.rotation.y = p.spin;
+      p.rings[1]!.parent!.rotation.y = -p.spin * 1.3;
+      // Energibåndet vokser ut bak kula de første meterne
+      p.tail.scale.z = Math.min(1.15, Math.max(0.01, p.traveled));
       newest = p.mesh.position;
-      // Hale av glitter
-      for (let k = 0; k < 3; k++) {
-        this.sparks.spawn({
-          x: p.mesh.position.x + (Math.random() - 0.5) * 0.1,
-          y: p.mesh.position.y + (Math.random() - 0.5) * 0.1,
-          z: p.mesh.position.z + (Math.random() - 0.5) * 0.1,
-          vx: (Math.random() - 0.5) * 0.6, vy: (Math.random() - 0.5) * 0.6, vz: (Math.random() - 0.5) * 0.6,
-          color: SPARK_COLORS[k % SPARK_COLORS.length], life: 0.35, size: 0.09, drag: 2,
-        });
+      // Små stjernegnister som driver av i lufta
+      if (Math.random() < dt * 40) {
+        _v.set(rnd(-0.5, 0.5), rnd(-0.5, 0.5), rnd(-0.5, 0.5)).addScaledVector(p.dir, 3);
+        _point.copy(p.mesh.position).addScaledVector(p.dir, -0.2);
+        _point.x += rnd(-0.1, 0.1);
+        _point.y += rnd(-0.1, 0.1);
+        _point.z += rnd(-0.1, 0.1);
+        this.glint(_point, _v, rnd(0.25, 0.45), rnd(0.07, 0.13));
       }
     }
     if (newest) {
@@ -209,27 +316,42 @@ export class ForceBlast {
     this.flashLight.intensity *= Math.exp(-dt * 12);
     if (this.flashLight.intensity < 0.05) this.flashLight.intensity = 0;
 
-    for (let i = this.waves.length - 1; i >= 0; i--) {
-      const w = this.waves[i];
+    if (this.muzzle) {
+      if (this.muzzleT < 1) {
+        this.muzzleT += dt / 0.16;
+        const k = Math.min(1, this.muzzleT);
+        const pop = Math.sin(Math.PI * Math.pow(k, 0.4));
+        this.muzzle.scale.setScalar(0.15 + pop * 0.85);
+        this.muzzle.material.opacity = pop;
+        this.muzzle.material.rotation = 0.3 + k * 0.5;
+      } else this.muzzle.material.opacity = 0;
+    }
+
+    for (const w of this.waves) {
+      if (!w.live) continue;
       w.age += dt;
-      const t = w.age / 0.4;
-      const ringMat = w.ring.material as THREE.MeshBasicMaterial;
-      const flashMat = w.flash.material as THREE.MeshBasicMaterial;
-      const r = this.explosion.radius * (1 - Math.pow(1 - Math.min(1, t), 3));
+      const t = Math.min(1, w.age / WAVE_LIFE);
+      const r = this.explosion.radius * 0.7 * (1 - Math.pow(1 - t, 3));
       w.ring.scale.setScalar(Math.max(0.01, r));
-      ringMat.opacity = 0.9 * (1 - t);
-      w.flash.scale.setScalar(0.3 + Math.min(1, t * 3) * 0.9);
-      flashMat.opacity = 0.8 * Math.max(0, 1 - t * 3);
+      const ringMat = w.ring.material as THREE.ShaderMaterial;
+      ringMat.uniforms.uT!.value = t;
+      ringMat.uniforms.uAlpha!.value = 0.85 * (1 - t * t * t);
+      const d = Math.min(1, w.age / DOME_LIFE);
+      w.dome.visible = d < 1;
+      w.dome.scale.setScalar(Math.max(0.01, this.explosion.radius * 0.5 * (0.35 + 0.65 * (1 - Math.pow(1 - d, 2)))));
+      (w.dome.material as THREE.ShaderMaterial).uniforms.uAlpha!.value = 0.85 * (1 - d);
       if (t >= 1) {
-        this.group.remove(w.ring, w.flash);
-        ringMat.dispose();
-        flashMat.dispose();
-        this.waves.splice(i, 1);
+        w.live = false;
+        w.ring.visible = w.dome.visible = false;
       }
     }
+    this.strokes.update(dt);
+    this.glints.update(dt);
   }
 
   get activeProjectiles(): number {
-    return this.projectiles.length;
+    let n = 0;
+    for (const p of this.projectiles) if (p.live) n++;
+    return n;
   }
 }

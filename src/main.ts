@@ -17,6 +17,7 @@ import { PhysicsWorld } from './physics/PhysicsWorld';
 import { CameraRig } from './player/CameraRig';
 import { BODY, PlayerController } from './player/PlayerController';
 import { Viewmodel } from './player/Viewmodel';
+import { THRUST_RELEASE } from './player/apprentice/poses';
 import { Wizard } from './player/Wizard';
 import { Renderer } from './render/Renderer';
 import { Particles } from './fx/Particles';
@@ -433,7 +434,7 @@ async function main(): Promise<void> {
 
   // --- Magi: kraftstøt på venstreklikk -------------------------------------
   const magicSounds = new MagicSounds(audio);
-  const blast = new ForceBlast(physics, sparks, dust, magicSounds, player.collider);
+  const blast = new ForceBlast(physics, magicSounds, player.collider);
   gfx.scene.add(blast.group);
   const aimRay = new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 });
   const aimFrom = new THREE.Vector3();
@@ -495,6 +496,21 @@ async function main(): Promise<void> {
     }
   }
 
+  /** Sikter rett frem fra midten av skjermen (der siktet er), og finner tuppen av staven. */
+  function aimNow(): void {
+    gfx.camera.getWorldPosition(aimFrom);
+    gfx.camera.getWorldDirection(aimDir);
+    aimRay.origin = { x: aimFrom.x, y: aimFrom.y, z: aimFrom.z };
+    aimRay.dir = { x: aimDir.x, y: aimDir.y, z: aimDir.z };
+    const hit = physics.world.castRay(aimRay, 90, true, undefined, undefined, player.collider);
+    aimTo.copy(aimFrom).addScaledVector(aimDir, hit ? hit.timeOfImpact : 90);
+    if (rig.bodyVisibility < 0.35) viewmodel.tipWorld(tip);
+    else wizard.tipWorld(tip);
+  }
+  /** Kraftstøt som er kastet, men ikke har forlatt staven ennå: tid igjen (s) og hvor mange. */
+  let forceWait = 0;
+  let forceShots = 0;
+
   /** Kaster den valgte trylleformelen mot siktet. */
   function castSpell(): void {
     // Slukt: hver formel du kaster gir ham vondt i magen (og teleport virker ikke derfra)
@@ -504,21 +520,15 @@ async function main(): Promise<void> {
       if (spells.current.id === 'teleport') return;
     }
     if (!spells.ready()) return;
-    // Sikte: rett frem fra midten av skjermen (der siktet er)
-    gfx.camera.getWorldPosition(aimFrom);
-    gfx.camera.getWorldDirection(aimDir);
-    aimRay.origin = { x: aimFrom.x, y: aimFrom.y, z: aimFrom.z };
-    aimRay.dir = { x: aimDir.x, y: aimDir.y, z: aimDir.z };
-    const hit = physics.world.castRay(aimRay, 90, true, undefined, undefined, player.collider);
-    aimTo.copy(aimFrom).addScaledVector(aimDir, hit ? hit.timeOfImpact : 90);
-    const firstPerson = rig.bodyVisibility < 0.35;
-    if (firstPerson) viewmodel.tipWorld(tip);
-    else wizard.tipWorld(tip);
+    aimNow();
     let cast = false;
     switch (spells.current.id) {
       case 'force':
-        // Flere støt i en vifte når formelen er oppgradert
-        cast = fan(projectiles(build, 'force') + bonus.extraCast, (to) => blast.fire(tip, to, true));
+        // Støtet forlater staven et øyeblikk etter klikket, midt i stavstøtet.
+        // Flere støt i en vifte når formelen er oppgradert.
+        forceShots = projectiles(build, 'force') + bonus.extraCast;
+        forceWait = THRUST_RELEASE;
+        cast = true;
         break;
       case 'fire':
         cast = fan(projectiles(build, 'fire') + bonus.extraCast, (to) => {
@@ -1591,6 +1601,13 @@ async function main(): Promise<void> {
       brookNear = nearestOnLine(feet.x, feet.z, BROOK.points);
       ambience.setBrook(brookNear.x, brookBed(brookNear.t) + BROOK.water, brookNear.z);
       ambience.setListener(feet.x, feet.z);
+      if (forceWait > 0) {
+        forceWait -= frameDt;
+        if (forceWait <= 0) {
+          aimNow();
+          fan(forceShots, (to) => blast.fire(tip, to, true));
+        }
+      }
       blast.update(frameDt, alpha);
       fireball.update(frameDt, alpha);
       // Ringen som viser hvor meteoren treffer
