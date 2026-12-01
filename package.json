@@ -11,6 +11,7 @@
     "troll": "vite --open /troll.html",
     "king": "vite --open /king.html",
     "spider": "vite --open /spider.html",
+    "trollboss": "vite --open /trollboss.html",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",

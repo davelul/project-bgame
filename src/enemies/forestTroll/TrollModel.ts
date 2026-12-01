@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { createRng, range, type Rng } from '../../core/random';
 import { lineMaterial, ramp, Sculpt, tube, v3 } from '../../player/apprentice/build';
 import { clay, field, sculpt, type Clay } from '../../player/apprentice/sdf';
+import { boulder } from '../../world/painted/boulder';
 
 /**
  * Det eldgamle skogstrollet, formet etter konseptkunsten: lutrygget og tungt,
@@ -26,6 +27,8 @@ export const TROLL_BODY = {
   /** Hvor mye større enn modellen trollet er i verden (ca. 2,3 × spilleren). */
   scale: 2.6,
 };
+/** Fjelltrollet (sjefen) er samme modell i fjellskala: ca. 3,7 × spilleren. */
+export const MOUNTAIN_SCALE = 4.3;
 
 export interface TrollJoints {
   pelvis: THREE.Bone;
@@ -53,6 +56,10 @@ export interface TrollJoints {
 export interface StoneUniforms {
   petrify: { value: number };
   crack: { value: number };
+  /** Sprekkene gløder som smeltet rav (fjelltrollet i fase to). */
+  glow: { value: number };
+  /** Blink når trollet blir truffet (0–1). */
+  flash: { value: number };
 }
 
 const OUTLINE = '#2b2620';
@@ -88,6 +95,8 @@ const sstep = (a: number, b: number, v: number) => {
 const GLSL = /* glsl */ `
 uniform float uPetrify;
 uniform float uCrack;
+uniform float uGlow;
+uniform float uFlash;
 float trollHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float trollNoise(vec3 x) {
   vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -114,6 +123,8 @@ function stoneable<T extends THREE.MeshToonMaterial>(m: T, u: StoneUniforms, bod
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uPetrify = u.petrify;
     sh.uniforms.uCrack = u.crack;
+    sh.uniforms.uGlow = u.glow;
+    sh.uniforms.uFlash = u.flash;
     if (body) {
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nattribute float aSpread;\nattribute float aMoss;\nattribute float aShade;\nvarying float vSpread;\nvarying float vMoss;\nvarying float vShade;\nvarying vec3 vRest;')
@@ -141,23 +152,28 @@ function stoneable<T extends THREE.MeshToonMaterial>(m: T, u: StoneUniforms, bod
         vec3 dusty = vec3(0.27, 0.3, 0.24) * (0.8 + 0.3 * tn) * (0.4 + 0.6 * vShade);
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(granite, dusty, mossy * 0.75), stoneAmt);
         float crackAmt = 0.0;
+        vec3 trollGlow = vec3(0.0);
         if (uCrack > 0.0) {
           vec3 cell = trollCells(vRest * 5.2 + tn * 0.35);
           // Sprekkene starter i overkroppen og sprer seg utover
           float order = cell.z * 0.35 + (1.0 - vSpread) * 0.55;
           float reveal = smoothstep(order - 0.04, order + 0.1, uCrack * 1.05);
           crackAmt = (1.0 - smoothstep(0.015 + 0.03 * uCrack, 0.04 + 0.07 * uCrack, cell.y - cell.x)) * reveal;
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.055, 0.05, 0.045), crackAmt);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.055, 0.05, 0.045), vec3(1.0, 0.34, 0.04), min(1.0, uGlow)), crackAmt);
+          // Glødende sprekker: oransje, med gul kjerne innerst
+          float core = 1.0 - smoothstep(0.0, 0.035, cell.y - cell.x);
+          trollGlow = (vec3(1.0, 0.3, 0.03) + vec3(0.35, 0.4, 0.08) * core) * crackAmt * uGlow;
         }`
       : /* glsl */ `
         float stoneAmt = smoothstep(0.4, 1.0, uPetrify);
         float lum = dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.33, 0.34) * (0.6 + 1.2 * lum), stoneAmt);
-        float crackAmt = 0.0;`;
+        float crackAmt = 0.0;
+        vec3 trollGlow = vec3(0.0);`;
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\n${body ? 'varying float vSpread;\nvarying float vMoss;\nvarying float vShade;\nvarying vec3 vRest;\n' : ''}${GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${chunk}`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = totalEmissiveRadiance * (1.0 - stoneAmt) + vec3(1.0, 0.5, 0.18) * crackAmt * 0.035;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = totalEmissiveRadiance * (1.0 - stoneAmt) + vec3(1.0, 0.5, 0.18) * crackAmt * 0.035 + trollGlow + diffuseColor.rgb * uFlash * 0.9;');
   };
   m.customProgramCacheKey = () => (body ? 'forest-troll-body' : 'forest-troll-part');
   return m;
@@ -166,7 +182,7 @@ function stoneable<T extends THREE.MeshToonMaterial>(m: T, u: StoneUniforms, bod
 export class TrollModel {
   readonly root = new THREE.Group();
   readonly joints: TrollJoints;
-  readonly uniforms: StoneUniforms = { petrify: { value: 0 }, crack: { value: 0 } };
+  readonly uniforms: StoneUniforms = { petrify: { value: 0 }, crack: { value: 0 }, glow: { value: 0 }, flash: { value: 0 } };
   /** Øynene: gløder i rav, og slukner når trollet dør. */
   readonly eyeMaterial = new THREE.MeshBasicMaterial({ color: '#ffc93a', toneMapped: false });
   readonly eyeGlow: THREE.Sprite[] = [];
@@ -180,8 +196,16 @@ export class TrollModel {
   readonly volume: { bone: THREE.Bone; at: THREE.Vector3; size: number; kind: 'rock' | 'moss' | 'cap' }[] = [];
   /** Skuldrene, i brystets rom: herfra drysser grus før det sprekker. */
   readonly shoulders: THREE.Vector3[] = [v3(-0.42, 0.3, 0), v3(0.42, 0.3, 0), v3(0.05, 0.46, 0.14)];
+  /** Bare fjelltrollet: klubba i høyre hånd, det han river opp og holder i venstre, og furuene på ryggen (svaier). */
+  readonly club = new THREE.Group();
+  /** Rotklumpen ytterst på klubba (det som treffer). */
+  readonly clubHead = new THREE.Object3D();
+  readonly heldRock = new THREE.Group();
+  readonly heldTree = new THREE.Group();
+  readonly pines: THREE.Group[] = [];
 
-  constructor() {
+  /** `mountain`: det eldgamle fjelltrollet i stedet for skogstrollet (samme kropp, men fjellrygg, furuer, rotskjegg og klubbe). */
+  constructor(readonly mountain = false) {
     const B = TROLL_BODY;
     const u = this.uniforms;
     const mat = (color: string, o: { emissive?: string; emissiveIntensity?: number; side?: THREE.Side } = {}) =>
@@ -307,6 +331,17 @@ export class TrollModel {
       clay(jaw, one(jaw), [0, -0.075, -0.11], [0, -0.085, -0.1], 0.055, 0.05, 0.02),
     );
 
+    if (this.mountain) {
+      list.push(
+        // Fjellryggen: en høy, bred pukkel og enda tyngre skuldre
+        clay(chest, one(chest), [-0.2, 0.3, 0.1], [0.2, 0.32, 0.14], 0.25, 0.27, 0.08),
+        clay(chest, one(chest), [-0.02, 0.4, 0.06], [0.06, 0.42, 0.16], 0.2, 0.2, 0.07),
+        clay(chest, one(chest), [-0.34, 0.27, 0.0], [-0.46, 0.22, 0.0], 0.19, 0.18, 0.07),
+        clay(chest, one(chest), [0.34, 0.27, 0.0], [0.46, 0.22, 0.0], 0.19, 0.18, 0.07),
+        // Bredere kjeve til de store hoggtennene
+        clay(jaw, one(jaw), [-0.09, -0.03, -0.12], [0.09, -0.03, -0.12], 0.055, 0.055, 0.012),
+      );
+    }
     const geo = sculpt(list, 0.011);
     this.weather(geo, list);
     const skeleton = new THREE.Skeleton(bones);
@@ -351,6 +386,7 @@ export class TrollModel {
     this.buildFace(attach, mat, skin, head, jaw, W);
     this.buildHair(attach, mat, skin, head, jaw, W, rng);
     this.buildGrowth(attach, mat, skin, W, rng);
+    if (this.mountain) this.buildMountain(sc, mat, skin, W, rng);
     sc.finish();
 
     // Tilbake til nøytral stilling
@@ -400,9 +436,11 @@ export class TrollModel {
     const hands = [j.fingersL.getWorldPosition(v3()), j.fingersR.getWorldPosition(v3())];
     const headAt = j.head.getWorldPosition(v3());
     const nose = j.head.localToWorld(v3(0, -0.04, -0.2));
-    const stoneA = new THREE.Color('#77726a');
-    const stoneB = new THREE.Color('#a9a498');
-    const stoneWarm = new THREE.Color('#94846d');
+    const mt = this.mountain;
+    // Fjelltrollet er grågrønn naturstein, skogstrollet varmere gråbrunt
+    const stoneA = new THREE.Color(mt ? '#6c7362' : '#77726a');
+    const stoneB = new THREE.Color(mt ? '#a2a892' : '#a9a498');
+    const stoneWarm = new THREE.Color(mt ? '#8d8a70' : '#94846d');
     const barkA = new THREE.Color('#6d543b');
     const barkB = new THREE.Color('#4a3828');
     const hairCol = new THREE.Color('#4b3625');
@@ -428,6 +466,7 @@ export class TrollModel {
       const blotch = noise3(p.x * 5.3 + 2, p.y * 5.3 + 8, p.z * 5.3 + 4);
       let m = sstep(0.42, 0.62, nn.y * 0.8 + (blotch - 0.5) * 1.1 + high * 0.22 - 0.05) * (0.3 + 0.7 * high) + back * 0.8 * sstep(0.45, 0.6, blotch);
       m = Math.max(m, patch * 0.9);
+      if (mt) m = Math.max(m, high * sstep(0.1, 0.5, nn.y + (blotch - 0.5) * 0.8) * 0.95);
       m = Math.min(1, m) * (1 - face) * (1 - bark * 0.5);
       // Overflaten: store klumper, fine rifter, furer i barken, og mosen ligger litt utenpå
       const d = f * 0.024 + (fine - 0.5) * 0.009 + bark * (groove - 0.5) * 0.016 + m * (0.01 + 0.012 * fine) - (1 - open) * 0.006;
@@ -439,7 +478,8 @@ export class TrollModel {
       // Nesa er litt rosa, og håret gror rett ut av skallen
       c.lerp(pink, 0.4 * (1 - sstep(0.03, 0.07, p.distanceTo(nose))));
       const local = j.head.worldToLocal(_p.copy(p));
-      const scalp = (1 - sstep(0.16, 0.2, local.length())) * sstep(0.03, 0.09, local.y + local.z * 0.9 - Math.abs(local.x) * 0.1);
+      // Fjelltrollet har mose og stein på skallen i stedet for hår
+      const scalp = mt ? 0 : (1 - sstep(0.16, 0.2, local.length())) * sstep(0.03, 0.09, local.y + local.z * 0.9 - Math.abs(local.x) * 0.1);
       c.lerp(hairCol, scalp);
       shade[i] = 0.36 + 0.64 * sstep(0.25, 0.9, open);
       color.set([c.r, c.g, c.b], i * 3);
@@ -465,7 +505,9 @@ export class TrollModel {
   ): void {
     const socket = mat('#1f1813');
     const tusk = mat('#e8dcba');
-    const brow = mat('#3b2a1d');
+    const brow = mat(this.mountain ? '#5e564a' : '#3b2a1d');
+    // Fjelltrollet har to kraftige, buede hoggtenner
+    const big = this.mountain ? 1.75 : 1;
     for (const s of [-1, 1]) {
       // Små, dyptliggende øyne i mørke øyehuler under brynene
       const at = skin(W(head, s * 0.06, 0.006, -0.4), v3(0, 0, 1));
@@ -486,8 +528,8 @@ export class TrollModel {
       }
       // To butte hoggtenner opp fra underkjeven
       const base = W(jaw, s * 0.058, -0.012, -0.158);
-      const pts = [base, base.clone().add(v3(s * 0.006, 0.03, -0.008)), base.clone().add(v3(s * 0.012, 0.06, 0.002))];
-      attach(jaw, tube(new THREE.CatmullRomCurve3(pts).getPoints(8), (t) => 0.0165 * (1 - t * 0.6), 8), tusk, 0.002);
+      const pts = [base.clone().add(v3(0, -0.012 * (big - 1), 0)), base.clone().add(v3(s * 0.006 * big, 0.03 * big, -0.008 * big)), base.clone().add(v3(s * 0.016 * big, 0.06 * big, 0.004 * big))];
+      attach(jaw, tube(new THREE.CatmullRomCurve3(pts).getPoints(8), (t) => 0.0165 * big * 0.9 * (1 - t * 0.72), 8), tusk, 0.002);
     }
     // Munnen: en mørk strek der underleppa møter overleppa
     {
@@ -521,7 +563,9 @@ export class TrollModel {
     W: (b: THREE.Object3D, x: number, y: number, z: number) => THREE.Vector3,
     rng: Rng,
   ): void {
-    const tones = [mat('#4b3625'), mat('#5f4a37'), mat('#3b2a1d'), mat('#7a6a56')];
+    const mt = this.mountain;
+    // Fjelltrollets hår og skjegg er forvitret gråbrunt, som gamle røtter
+    const tones = mt ? [mat('#7a7265'), mat('#5e564a'), mat('#6a6256'), mat('#8f887a')] : [mat('#4b3625'), mat('#5f4a37'), mat('#3b2a1d'), mat('#7a6a56')];
     head.add(this.mane);
     jaw.add(this.beard);
     this.beard.position.set(0, -0.06, -0.08);
@@ -545,30 +589,33 @@ export class TrollModel {
     };
     const hc = W(head, 0, 0.03, 0.02);
     // Manken: fra issen og ned langs sidene og nakken
-    for (let i = 0; i < 30; i++) {
-      const th = range(rng, 0.75, Math.PI * 2 - 0.75);
-      const ph = range(rng, 0.15, 1.35);
+    for (let i = 0; i < (mt ? 12 : 30); i++) {
+      // Fjelltrollet har bare lokker i nakken og bak ørene
+      const th = mt ? range(rng, Math.PI - 1.5, Math.PI + 1.5) : range(rng, 0.75, Math.PI * 2 - 0.75);
+      const ph = mt ? range(rng, 0.05, 0.55) : range(rng, 0.15, 1.35);
       const dir = v3(Math.sin(th) * Math.cos(ph), Math.sin(ph), -Math.cos(th) * Math.cos(ph));
       const root = hc.clone().add(v3(dir.x * 0.145, dir.y * 0.135, dir.z * 0.15));
       const behind = dir.z > 0.2;
       lock(behind ? this.mane : head, root, v3(dir.x, 0.15, dir.z).normalize(), range(rng, 0.2, behind ? 0.42 : 0.34), range(rng, 0.02, 0.03));
     }
     // Pannelugg: korte, ville tjafser over brynene
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < (mt ? 0 : 7); i++) {
       const x = range(rng, -0.11, 0.11);
       lock(head, skin(W(head, x, 0.105 - Math.abs(x) * 0.25, -0.4), v3(0, 0, 1)).p, v3(x * 4, 0.5, -1).normalize(), range(rng, 0.06, 0.1), range(rng, 0.016, 0.022), 0.01);
     }
     // Skjegget: fra kinnene og haka, lengst på midten
-    for (let i = 0; i < 20; i++) {
-      const a = range(rng, -1, 1);
-      const root = W(jaw, a * 0.11, -0.07 - (1 - Math.abs(a)) * 0.03 + range(rng, -0.02, 0.02), -0.1 - (1 - a * a) * 0.05 + range(rng, 0, 0.04));
-      lock(this.beard, root, v3(a * 0.5, 0, -1).normalize(), range(rng, 0.14, 0.2) + (1 - Math.abs(a)) * 0.2, range(rng, 0.018, 0.028), 0.018);
+    for (let i = 0; i < (mt ? 22 : 20); i++) {
+      const a = mt ? (i / 21) * 2 - 1 + range(rng, -0.04, 0.04) : range(rng, -1, 1);
+      const root = W(jaw, a * (mt ? 0.125 : 0.11), -0.07 - (1 - Math.abs(a)) * 0.03 + range(rng, -0.02, 0.02), -0.1 - (1 - a * a) * 0.05 + range(rng, 0, 0.04));
+      // Fjelltrollets skjegg er tykke rotlokker som henger helt ned på magen
+      if (mt) lock(this.beard, root, v3(a * 0.45, 0, -1).normalize(), range(rng, 0.2, 0.3) + (1 - Math.abs(a)) * 0.36, range(rng, 0.024, 0.038), 0.022);
+      else lock(this.beard, root, v3(a * 0.5, 0, -1).normalize(), range(rng, 0.14, 0.2) + (1 - Math.abs(a)) * 0.2, range(rng, 0.018, 0.028), 0.018);
     }
     // Bart som henger ned på hver side av munnen
     for (const s of [-1, 1]) for (let i = 0; i < 2; i++) lock(head, W(head, s * (0.04 + i * 0.03), -0.085, -0.165 + i * 0.02), v3(s * 0.9, 0, -0.5).normalize(), 0.13 + i * 0.05, 0.02, 0.01);
     // Kvister i håret
     const twig = mat('#3a2a1c');
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < (mt ? 0 : 4); i++) {
       const th = range(rng, -1.2, 1.2) + (i % 2 ? Math.PI : 0);
       const root = hc.clone().add(v3(Math.sin(th) * 0.08, 0.13, -Math.cos(th) * 0.06));
       const tip = root.clone().add(v3(Math.sin(th) * range(rng, 0.05, 0.09), range(rng, 0.04, 0.07), range(rng, -0.04, 0.04)));
@@ -643,6 +690,26 @@ export class TrollModel {
 
     const chest = j.chest;
     const from = (b: THREE.Object3D, x: number, y: number, z: number, dx: number, dy: number, dz: number) => skin(W(b, x, y, z).add(v3(dx, dy, dz).multiplyScalar(0.5)), v3(-dx, -dy, -dz));
+    if (this.mountain) {
+      // Fjelltrollet: lagvise kjuker på skuldrene og armene, bregner i mosen og ranker over ryggen
+      for (const [x, y, z, r] of [[-0.58, 0.2, -0.04, 0.1], [-0.6, 0.13, 0.0, 0.085], [-0.57, 0.06, -0.06, 0.07], [0.6, 0.16, 0.02, 0.085], [0.58, 0.09, -0.02, 0.07]] as const) shelf(chest, from(chest, x * 0.6, y, z, x, 0.1, -0.1), r);
+      for (const [y, r] of [[-0.12, 0.085], [-0.19, 0.07], [-0.25, 0.058]] as const) shelf(j.shoulderR, from(j.shoulderR, 0, y, 0, 1, 0, -0.2), r);
+      for (const [y, r] of [[-0.08, 0.08], [-0.15, 0.066], [-0.21, 0.054]] as const) shelf(j.elbowL, from(j.elbowL, 0, y, 0, -1, 0, -0.25), r);
+      for (const [x, y, z, a] of [[-0.4, 0.3, 0.1, 2.6], [0.38, 0.3, 0.12, 0.4], [-0.16, 0.42, 0.28, 3.6], [0.2, 0.4, 0.3, 1.0]] as const) {
+        const at = from(chest, x, y, z, x * 0.5, 1, 0.4);
+        for (let i = 0; i < 3; i++) frond(chest, at, v3(Math.cos(a + (i - 1) * 0.8), 0, Math.sin(a + (i - 1) * 0.8)), range(rng, 0.1, 0.15));
+      }
+      for (const [x0, x1, y0, y1] of [[-0.34, 0.28, 0.3, -0.12], [0.34, -0.16, 0.26, -0.06], [0.06, 0.18, 0.34, 0.02], [-0.1, -0.3, 0.3, -0.02]] as const) {
+        const pts: THREE.Vector3[] = [];
+        for (let i = 0; i <= 7; i++) {
+          const t = i / 7;
+          const at = from(chest, x0 + (x1 - x0) * t + 0.05 * Math.sin(t * 7), y0 + (y1 - y0) * t, 0.12, 0, 0.35, 1);
+          pts.push(at.p.addScaledVector(at.n, 0.006));
+        }
+        attach(chest, tube(new THREE.CatmullRomCurve3(pts).getPoints(28), (t) => 0.009 * (1 - 0.6 * t), 5), vine, 0.0018);
+      }
+      return;
+    }
     // Lysende hattesopper på venstre skulder, og noen på venstre underarm
     for (const [x, z, h, r] of [[-0.38, 0.0, 0.17, 0.062], [-0.3, 0.06, 0.12, 0.048], [-0.44, 0.05, 0.1, 0.042], [-0.34, -0.06, 0.075, 0.034], [-0.27, -0.02, 0.055, 0.028]] as const) {
       mushroom(chest, from(chest, x, 0.3, z, 0, 1, 0), h, r, glowCap);
@@ -677,6 +744,194 @@ export class TrollModel {
         pts.push(at.p.addScaledVector(at.n, 0.006));
       }
       attach(chest, tube(new THREE.CatmullRomCurve3(pts).getPoints(28), (t) => 0.008 * (1 - 0.6 * t), 5), vine, 0.0018);
+    }
+  }
+
+  /** Fjelltrollets eget: kampesteiner og furuer på ryggen, furuklubba, og det han river opp av bakken. */
+  private buildMountain(
+    sc: Sculpt,
+    mat: (color: string, o?: { emissive?: string; emissiveIntensity?: number; side?: THREE.Side }) => THREE.MeshToonMaterial,
+    skin: (from: THREE.Vector3, dir: THREE.Vector3) => { p: THREE.Vector3; n: THREE.Vector3 },
+    W: (b: THREE.Object3D, x: number, y: number, z: number) => THREE.Vector3,
+    rng: Rng,
+  ): void {
+    const j = this.joints;
+    const chest = j.chest;
+    const rocks = [mat('#8d8f8c'), mat('#74777a'), mat('#9c9a90')];
+    const mossTop = [mat('#466e2d'), mat('#5c8a38')];
+    const bark = mat('#6a4f38');
+    const barkDark = mat('#4a3626');
+    const needle = [mat('#3a7a44'), mat('#4f9448')];
+    const soil = mat('#57412e');
+    const here = (b: THREE.Object3D, g: THREE.BufferGeometry) => {
+      b.updateWorldMatrix(true, false);
+      return g.applyMatrix4(b.matrixWorld.clone().invert());
+    };
+
+    // Fjellryggen: kampesteiner som er vokst inn i skuldrene og pukkelen, med en topp i midten
+    const ridge: [number, number, number, number, number][] = [
+      [0.02, 0.5, 0.12, 0.2, 1.55],
+      [-0.2, 0.44, 0.08, 0.125, 0.95],
+      [0.23, 0.44, 0.1, 0.12, 0.9],
+      [-0.1, 0.4, 0.26, 0.12, 0.85],
+      [0.15, 0.36, 0.29, 0.115, 0.85],
+      [-0.4, 0.34, 0.02, 0.1, 0.8],
+      [0.42, 0.33, 0.04, 0.095, 0.8],
+      [0.02, 0.24, 0.36, 0.11, 0.9],
+      [-0.3, 0.36, 0.2, 0.085, 0.8],
+      [0.32, 0.34, 0.22, 0.08, 0.8],
+    ];
+    sc.line = OUTLINE;
+    ridge.forEach(([x, y, z, r, squash], i) => {
+      const at = skin(W(chest, x, y + 0.5, z + 0.12), v3(0, -1, -0.25));
+      const g = boulder(rng, r, squash, 2);
+      g.rotateY(rng() * 6.28);
+      g.translate(at.p.x + at.n.x * r * 0.3, at.p.y + at.n.y * r * 0.3, at.p.z + at.n.z * r * 0.3);
+      sc.add(chest, here(chest, g), rocks[i % rocks.length]!, 0, 0, 0, 0.0036);
+      // Mose som ligger som en pute på noen av dem
+      if (i % 3 !== 0) {
+        const m = boulder(rng, r * 0.72, 0.36, 2);
+        m.translate(at.p.x + at.n.x * r * 0.3 + range(rng, -0.02, 0.02), at.p.y + at.n.y * r * 0.3 + r * squash * 0.55, at.p.z + at.n.z * r * 0.3 + range(rng, -0.02, 0.03));
+        sc.add(chest, here(chest, m), mossTop[i % 2]!, 0, 0, 0, 0.003);
+      }
+    });
+    // Et par steiner og en mosepute på skallen
+    for (const [x, z, r] of [[-0.05, 0.05, 0.07], [0.07, 0.07, 0.055]] as const) {
+      const at = skin(W(j.head, x, 0.4, z), v3(0, -1, 0));
+      const g = boulder(rng, r, 0.8, 2);
+      g.translate(at.p.x, at.p.y + r * 0.2, at.p.z);
+      sc.add(j.head, here(j.head, g), rocks[1]!, 0, 0, 0, 0.003);
+    }
+
+    /** Et lag bar: en bred, hengende krans med ujevn kant. */
+    const tier = (r: number, h: number, seed: number): THREE.BufferGeometry => {
+      const g = new THREE.LatheGeometry([[0.001, h], [r * 0.34, h * 0.52], [r * 0.72, h * 0.12], [r, -r * 0.16], [r * 0.5, -r * 0.02], [0.001, 0.02]].map(([x, y]) => new THREE.Vector2(x!, y!)), 26);
+      const pos = g.getAttribute('position');
+      const p = v3();
+      for (let i = 0; i < pos.count; i++) {
+        p.fromBufferAttribute(pos, i);
+        const rad = Math.hypot(p.x, p.z);
+        if (rad < 1e-4) continue;
+        const a = Math.atan2(p.z, p.x);
+        // Greinene stikker ut som fliker, og tuppene henger
+        const lobe = 0.5 + 0.34 * Math.sin(a * 5 + seed) * Math.sin(a * 2 + seed * 1.7) + 0.16 * Math.sin(a * 13 + seed * 3.1);
+        const out = rad / r;
+        const k = 1 + (lobe - 0.4) * 0.62 * out;
+        pos.setXYZ(i, p.x * k, p.y - out * out * lobe * r * 0.22, p.z * k);
+      }
+      g.computeVertexNormals();
+      return g;
+    };
+    /** En krokete liten furu som vokser ut av ryggen. Bygges i sitt eget rom, så den kan svaie. */
+    const pine = (x: number, y: number, z: number, h: number, leanX: number, leanZ: number) => {
+      const at = skin(W(chest, x, y + 0.5, z + 0.1), v3(0, -1, -0.2));
+      const g = new THREE.Group();
+      chest.add(g);
+      g.position.copy(chest.worldToLocal(at.p.clone()));
+      const top = v3(leanX * h, h, leanZ * h);
+      const trunk = new THREE.CatmullRomCurve3([v3(0, -0.04, 0), v3(leanX * h * 0.75, h * 0.3, leanZ * h * 0.75), v3(leanX * h * 1.05, h * 0.68, leanZ * h * 1.05), top]);
+      sc.line = OUTLINE_BROWN;
+      sc.add(g, tube(trunk.getPoints(10), (t) => h * 0.055 * (1 - t * 0.8), 6), bark, 0, 0, 0, 0.003);
+      // En bar grein nede på stammen
+      const b0 = trunk.getPoint(0.22);
+      sc.add(g, tube([b0, b0.clone().add(v3(-leanX * 0.5 * h - 0.04, 0.03, -leanZ * 0.5 * h + 0.03)), b0.clone().add(v3(-leanX * 0.8 * h - 0.09, 0.02, -leanZ * 0.8 * h + 0.05))], (t) => h * 0.022 * (1 - t * 0.7), 5), barkDark, 0, 0, 0, 0.002);
+      const tiers = 7;
+      sc.line = '#16301f';
+      for (let i = 0; i < tiers; i++) {
+        const t = 0.34 + (i / (tiers - 1)) * 0.62;
+        const c = trunk.getPoint(t);
+        const r = h * (0.4 * Math.pow(1 - t, 0.8) + 0.045) * range(rng, 0.82, 1.15);
+        const tg = tier(r, h * 0.2, rng() * 6.28);
+        tg.rotateX(range(rng, -0.12, 0.12));
+        tg.rotateY(rng() * 6.28);
+        tg.translate(c.x, c.y, c.z);
+        sc.add(g, tg, needle[i % 2]!, 0, 0, 0, 0.003);
+      }
+      this.pines.push(g);
+    };
+    pine(-0.36, 0.34, 0.1, 0.5, -0.22, 0.05);
+    pine(0.34, 0.36, 0.14, 0.62, 0.2, 0.08);
+    pine(0.08, 0.42, 0.3, 0.44, 0.1, 0.25);
+    pine(-0.14, 0.36, 0.32, 0.34, -0.2, 0.3);
+
+    // Klubba: en hel furu rykket opp med rota. Grepet er i origo, rotklumpen (det som treffer) ytterst på −y.
+    {
+      const c = this.club;
+      j.handR.add(c);
+      c.position.set(0, -0.12, -0.015);
+      const L = 0.92;
+      const spine = new THREE.CatmullRomCurve3([v3(0, 0.3, 0), v3(0.012, 0.08, 0.008), v3(-0.012, -0.3, -0.01), v3(0.014, -0.66, 0.012), v3(0, -L, 0)]);
+      sc.line = OUTLINE_BROWN;
+      sc.add(c, tube(spine.getPoints(18), (t) => 0.034 + 0.03 * t + 0.006 * Math.sin(t * 23), 8), bark, 0, 0, 0, 0.0036);
+      // Avbrukne greinstumper langs stammen
+      for (const [t, a] of [[0.35, 0.6], [0.5, 3.4], [0.63, 1.9], [0.22, 4.6]] as const) {
+        const b = spine.getPoint(t);
+        const d = v3(Math.cos(a), -0.25, Math.sin(a)).normalize();
+        sc.add(c, tube([b, b.clone().addScaledVector(d, 0.06), b.clone().addScaledVector(d, 0.1).add(v3(0, -0.02, 0))], (u) => 0.016 * (1 - u * 0.6), 5), barkDark, 0, 0, 0, 0.0026);
+      }
+      // Rotklumpen: jord og småstein, med vridde røtter som spriker ut
+      const ball = boulder(rng, 0.155, 0.9, 2);
+      ball.translate(0, -L - 0.07, 0);
+      this.clubHead.position.set(0, -L - 0.07, 0);
+      c.add(this.clubHead);
+      sc.add(c, ball, soil, 0, 0, 0, 0.004);
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * 6.28 + 0.4;
+        const st = boulder(rng, range(rng, 0.03, 0.05), 0.8, 1);
+        st.translate(Math.cos(a) * 0.12, -L - 0.07 + range(rng, -0.09, 0.07), Math.sin(a) * 0.12);
+        sc.add(c, st, rocks[i % 3]!, 0, 0, 0, 0.0026);
+      }
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * 6.28 + range(rng, -0.2, 0.2);
+        const dn = range(rng, -0.1, 0.16);
+        const r0 = v3(Math.cos(a) * 0.07, -L + 0.06, Math.sin(a) * 0.07);
+        const r1 = v3(Math.cos(a) * 0.19, -L - 0.02 - dn * 0.4, Math.sin(a) * 0.19);
+        const r2 = v3(Math.cos(a + 0.4) * 0.27, -L - 0.08 - dn, Math.sin(a + 0.4) * 0.27);
+        const r3 = v3(Math.cos(a + 0.9) * 0.33, -L - 0.05 - dn * 1.6, Math.sin(a + 0.9) * 0.33);
+        sc.add(c, tube(new THREE.CatmullRomCurve3([r0, r1, r2, r3]).getPoints(10), (t) => 0.026 * (1 - t * 0.85), 5), i % 2 ? bark : barkDark, 0, 0, 0, 0.0028);
+      }
+      // Litt bar igjen over grepet
+      sc.line = '#16301f';
+      for (let i = 0; i < 2; i++) {
+        const tg = tier(0.11 - i * 0.03, 0.12, i * 2.1);
+        tg.translate(0, 0.16 + i * 0.07, 0);
+        sc.add(c, tg, needle[i]!, 0, 0, 0, 0.003);
+      }
+    }
+
+    // Det han river opp og holder i venstre neve før han kaster: en mosegrodd kampestein eller en hel furu
+    {
+      const r = 1.1 / MOUNTAIN_SCALE;
+      j.handL.add(this.heldRock, this.heldTree);
+      this.heldRock.position.set(0, -0.16 - r * 0.6, -0.02);
+      sc.line = OUTLINE;
+      sc.add(this.heldRock, boulder(rng, r, 0.9, 3), rocks[0]!, 0, 0, 0, 0.004);
+      const m = boulder(rng, r * 0.7, 0.4, 2);
+      m.translate(0.03, r * 0.55, 0.02);
+      sc.add(this.heldRock, m, mossTop[0]!, 0, 0, 0, 0.003);
+      this.heldRock.visible = false;
+
+      const len = 9 / MOUNTAIN_SCALE;
+      const rad = 0.45 / MOUNTAIN_SCALE;
+      const t = this.heldTree;
+      t.position.set(0, -0.15, 0);
+      // Stammen ligger på tvers i neven (langs z), med røttene bak og greinene foran
+      const pts = [v3(0, 0, len * 0.5), v3(0.01, 0.01, len * 0.15), v3(-0.01, 0, -len * 0.2), v3(0, 0, -len * 0.5)];
+      sc.line = OUTLINE_BROWN;
+      sc.add(t, tube(new THREE.CatmullRomCurve3(pts).getPoints(14), (u) => rad * (1.1 - 0.45 * u), 8), bark, 0, 0, 0, 0.0036);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * 6.28;
+        const r0 = v3(Math.cos(a) * rad * 0.6, Math.sin(a) * rad * 0.6, len * 0.5);
+        sc.add(t, tube([r0, r0.clone().add(v3(Math.cos(a) * 0.12, Math.sin(a) * 0.12, 0.06)), r0.clone().add(v3(Math.cos(a + 0.5) * 0.22, Math.sin(a + 0.5) * 0.22, 0.04))], (u) => 0.022 * (1 - u * 0.8), 5), barkDark, 0, 0, 0, 0.0026);
+      }
+      sc.line = '#16301f';
+      for (let i = 0; i < 4; i++) {
+        const tg = tier(0.3 - i * 0.055, 0.3, i * 1.3);
+        tg.rotateX(-Math.PI / 2);
+        tg.translate(0, 0, -len * (0.02 + i * 0.13));
+        sc.add(t, tg, needle[i % 2]!, 0, 0, 0, 0.003);
+      }
+      t.visible = false;
     }
   }
 }
