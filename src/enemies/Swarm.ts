@@ -5,6 +5,7 @@ import type { Particles } from '../fx/Particles';
 import type { Explosion } from '../magic/blast';
 import type { DamageElement } from '../fx/damageMath';
 import { strokeDistance } from '../magic/cutMath';
+import { segmentPointDistanceSq } from '../magic/solarBeamMath';
 import { pullAccel, VOID } from '../magic/voidMath';
 import { blastDamage, inStroke, MONSTERS, type Vec3 } from './monsterMath';
 import { curve, tube } from '../player/apprentice/build';
@@ -367,6 +368,42 @@ export class Swarm {
       this.air[i] = 1;
     }
     for (const i of hit) if (this.hp[i]! <= 0) this.kill(i);
+  }
+
+  /** Solstråle: skader og dytter alle sverm-monstre som strålen (`from → to`) skjærer gjennom. */
+  beam(from: THREE.Vector3, to: THREE.Vector3, radius: number, damage: number, push: number, mods?: BlastModifiers): number {
+    const mx = (from.x + to.x) * 0.5;
+    const mz = (from.z + to.z) * 0.5;
+    const dxB = to.x - from.x;
+    const dzB = to.z - from.z;
+    const hLen = Math.hypot(dxB, dzB) || 1;
+    const dirX = dxB / hLen;
+    const dirZ = dzB / hLen;
+    const queryR = hLen * 0.5 + radius + 1.2;
+    const hit: number[] = [];
+    this.hash.query(mx, mz, queryR, (i) => {
+      if (this.slot[i]! >= 0) hit.push(i);
+    });
+    const critChance = mods?.critChance ?? 0;
+    const critMul = mods?.critMul ?? 1.75;
+    let struck = 0;
+    for (const i of hit) {
+      const s = this.spec(i);
+      const cy = this.centreY(i);
+      const reach = radius + s.radius;
+      const seg = segmentPointDistanceSq(this.px[i]!, cy, this.pz[i]!, from.x, from.y, from.z, to.x, to.y, to.z);
+      if (seg.distSq > reach * reach) continue;
+      let dmg = damage;
+      const isCrit = dmg > 0 && critChance > 0 && Math.random() < critChance;
+      if (isCrit) dmg *= critMul;
+      this.damage(i, dmg, isCrit ? 'crit' : 'solar');
+      const k = push * s.knock;
+      this.vx[i]! += dirX * k;
+      this.vz[i]! += dirZ * k;
+      struck++;
+    }
+    for (const i of hit) if (this.hp[i]! <= 0) this.kill(i);
+    return struck;
   }
 
   /** Bremser alle sverm-monstre innenfor `radius` meter fra (`x`, `z`) i `seconds` sekunder. */

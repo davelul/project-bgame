@@ -46,6 +46,9 @@ describe('permanente nivåer og opplåsinger', () => {
     const g2 = awardRun(m, 0, [1]);
     expect(g2.unlockedSpells).toEqual(['teleport']);
     expect(metaBonus(m).spells).toContain('teleport');
+    const g3 = awardRun(m, 0, [2]);
+    expect(g3.unlockedSpells).toEqual(['solarBeam']);
+    expect(metaBonus(m).spells).toContain('solarBeam');
   });
 });
 

@@ -6,7 +6,7 @@
  * gul for lyn, lilla for det svarte hullet og hvit for ren kraft (kraftstøt,
  * kutt, skjold).
  */
-export type DamageElement = 'physical' | 'fire' | 'ice' | 'lightning' | 'void' | 'crit' | 'slime';
+export type DamageElement = 'physical' | 'fire' | 'ice' | 'lightning' | 'void' | 'crit' | 'slime' | 'solar';
 
 export const ELEMENT_COLORS: Record<DamageElement, string> = {
   physical: '#ffffff',
@@ -16,6 +16,7 @@ export const ELEMENT_COLORS: Record<DamageElement, string> = {
   void: '#b36bff',
   crit: '#ffdf3b',
   slime: '#78f06a',
+  solar: '#ffd84d',
 };
 
 export const DAMAGE_NUMBERS = {

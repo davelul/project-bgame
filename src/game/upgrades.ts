@@ -49,6 +49,7 @@ export type UpgradeKind =
 export const SPELL_UPGRADES: Record<SpellId, readonly UpgradeKind[]> = {
   force: ['damage', 'area', 'count', 'cooldown'],
   fire: ['damage', 'area', 'count', 'cooldown', 'charge'],
+  solarBeam: ['damage', 'area', 'duration', 'cooldown'],
   shield: ['strength', 'pulse', 'area', 'cooldown'],
   teleport: ['range', 'damage', 'area', 'cooldown', 'charges'],
   slimePulse: ['damage', 'area', 'cooldown'],
@@ -470,7 +471,14 @@ export function upgradeText(id: SpellId, kind: UpgradeKind, rarity: Rarity = 'co
   if (kind === 'charges') return '+1 Blink charge';
   if (kind === 'strength') return `+${pct(v)}% Shield HP`;
   if (kind === 'damage') return id === 'teleport' ? `+${pct(v)}% rift implosion damage` : `+${pct(v)}% damage`;
-  if (kind === 'area') return id === 'shield' ? `+${pct(v)}% bigger Shatter Nova` : id === 'teleport' ? `+${pct(v)}% bigger rift radius` : `+${pct(v)}% bigger blast & AoE`;
+  if (kind === 'area')
+    return id === 'shield'
+      ? `+${pct(v)}% bigger Shatter Nova`
+      : id === 'teleport'
+        ? `+${pct(v)}% bigger rift radius`
+        : id === 'solarBeam'
+          ? `+${pct(v)}% wider & longer beam`
+          : `+${pct(v)}% bigger blast & AoE`;
   if (kind === 'cooldown') return `${pct(v)}% shorter cooldown`;
   if (kind === 'charge') return `${pct(v)}% faster charge time`;
   if (kind === 'duration') return `Lasts ${pct(v)}% longer`;

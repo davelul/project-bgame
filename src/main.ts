@@ -27,6 +27,9 @@ import { HealthSounds } from './audio/HealthSounds';
 import { FireSounds } from './audio/FireSounds';
 import { Fireball } from './magic/Fireball';
 import { FireCast } from './magic/FireCast';
+import { SolarBeam } from './magic/SolarBeam';
+import { SOLAR_BEAM, solarCooldown } from './magic/solarBeamMath';
+import { SolarBeamSounds } from './audio/SolarBeamSounds';
 import { Shield } from './magic/Shield';
 import { Teleport } from './magic/Teleport';
 import { AreaTeleport } from './magic/AreaTeleport';
@@ -338,6 +341,7 @@ async function main(): Promise<void> {
       teleportAiming = false;
       teleportCanceled = true;
       teleport.showMarker(null);
+      stopSolarBeam();
     }
     if (to !== 'playing' && to !== 'intro') input.unlock();
   });
@@ -411,6 +415,7 @@ async function main(): Promise<void> {
     // I overlevelses-modus er runden over: vis hvor lenge du holdt ut
     hud.setFaintText(survival.active ? '' : 'You fainted …');
     shield.lower(true, true);
+    stopSolarBeam(true);
     teleportAiming = false;
     teleportCanceled = true;
     teleport.showMarker(null);
@@ -519,6 +524,36 @@ async function main(): Promise<void> {
   gfx.scene.add(fireCast.group);
   const palm = new THREE.Vector3();
   const fireTip = new THREE.Vector3();
+  // Solstråle (Solar Beam — Boss 3 / The Troll): kanalisert, sveipbar solstråle
+  const solarBeam = new SolarBeam(physics, new SolarBeamSounds(audio), sparks, player.collider);
+  gfx.scene.add(solarBeam.group);
+  const solarIndex = SPELLS.findIndex((s) => s.id === 'solarBeam');
+  solarBeam.onIgnite = () => {
+    rig.kick(SOLAR_BEAM.fovKick);
+    rig.shake(0.28);
+  };
+  solarBeam.onTick = (from, to, radius, dmg, push) => {
+    const mods = blastMods();
+    swarm.beam(from, to, radius, dmg, push, mods);
+    monsters.beam(from, to, radius, dmg, push, mods);
+  };
+  solarBeam.onImpact = (point, radius, dmg) => {
+    destruction.blast(point, { radius, strength: 4, lift: 0.25, damage: dmg, damageReach: radius, selfDamage: 0, selfReach: 0, element: 'solar' });
+  };
+  function stopSolarBeam(immediate = false): void {
+    if (!solarBeam.active) return;
+    if (immediate) {
+      solarBeam.reset();
+      wizard.who.stopCast();
+      return;
+    }
+    const spent = solarBeam.stop();
+    wizard.who.stopCast();
+    if (spent > 0 && solarIndex >= 0) {
+      const cd = solarCooldown(spent, solarBeam.maxDuration) * cooldownMul(build, 'solarBeam') * bonus.cooldownMul;
+      spells.setCooldown(solarIndex, cd);
+    }
+  }
   // Arcane Aegis (hurtigkast på Q): HP-skjold, Perfect Parry (0.5s) og Shatter Nova
   const shield = new Shield(physics, new ShieldSounds(audio), sparks);
   gfx.scene.add(shield.group);
@@ -592,6 +627,7 @@ async function main(): Promise<void> {
     if (spells.select(i)) {
       ui.play('select');
       if (SPELLS[i].id !== 'cut') cutMagic.cancel();
+      if (SPELLS[i].id !== 'solarBeam') stopSolarBeam();
     }
   }
 
@@ -682,6 +718,15 @@ async function main(): Promise<void> {
           fireCast.begin();
           wizard.turnTo(rig.yaw);
           wizard.who.cast('charge');
+        }
+        break;
+      case 'solarBeam':
+        // Solstråle: hold knappen for å samle lys og sveipe strålen (se frame-løkka)
+        if (!solarBeam.active && !grabbedBy) {
+          solarBeam.begin();
+          wizard.turnTo(rig.yaw);
+          wizard.who.castLevel = 0;
+          wizard.who.cast('solar');
         }
         break;
       case 'meteor':
@@ -1108,6 +1153,9 @@ async function main(): Promise<void> {
     blast.explosion = { ...FORCE_EXPLOSION, damage: FORCE_EXPLOSION.damage * damageMul(build, 'force') * bonus.damageMul, radius: FORCE_EXPLOSION.radius * areaMul(build, 'force') * bonus.areaMul, damageReach: FORCE_EXPLOSION.damageReach * areaMul(build, 'force') * bonus.areaMul };
     fireball.explosion = { ...FIRE_EXPLOSION, damage: FIRE_EXPLOSION.damage * damageMul(build, 'fire') * bonus.damageMul, radius: FIRE_EXPLOSION.radius * areaMul(build, 'fire') * bonus.areaMul, damageReach: FIRE_EXPLOSION.damageReach * areaMul(build, 'fire') * bonus.areaMul };
     fireCast.chargeMul = chargeMul(build, 'fire');
+    solarBeam.damageMul = damageMul(build, 'solarBeam') * bonus.damageMul;
+    solarBeam.areaMul = areaMul(build, 'solarBeam') * bonus.areaMul;
+    solarBeam.durationMul = durationMul(build, 'solarBeam');
     meteor.explosion = { ...METEOR_EXPLOSION, damage: METEOR_EXPLOSION.damage * damageMul(build, 'meteor') * bonus.damageMul, radius: METEOR_EXPLOSION.radius * areaMul(build, 'meteor') * bonus.areaMul, damageReach: METEOR_EXPLOSION.damageReach * areaMul(build, 'meteor') * bonus.areaMul };
     shield.strengthMul = strengthMul(build, 'shield');
     shield.durationMul = durationMul(build, 'shield');
@@ -1130,6 +1178,7 @@ async function main(): Promise<void> {
   }
   function openCards(): void {
     if (eclipse.active || !state.go('choosing')) return;
+    stopSolarBeam();
     teleportAiming = false;
     teleportCanceled = true;
     teleport.showMarker(null);
@@ -1210,6 +1259,7 @@ async function main(): Promise<void> {
       leveling.announce(`${spec.name}!`);
       return;
     }
+    stopSolarBeam();
     teleportAiming = false;
     teleportCanceled = true;
     teleport.showMarker(null);
@@ -1383,6 +1433,7 @@ async function main(): Promise<void> {
   function leaveResults(): void {
     releaseGrab();
     stopEclipse();
+    stopSolarBeam(true);
     shield.lower(false, true);
     teleportAiming = false;
     teleportCanceled = true;
@@ -1411,6 +1462,8 @@ async function main(): Promise<void> {
     damageNumbers.clear();
     silkTrail.clear();
     slimePulseFx.clear();
+    stopSolarBeam(true);
+    if (solarIndex >= 0) spells.setCooldown(solarIndex, 0);
     shield.lower(false, true);
     spells.setCooldown(shieldIndex, 0);
     teleportAiming = false;
@@ -1444,6 +1497,8 @@ async function main(): Promise<void> {
   survival.onStop = () => {
     silkTrail.clear();
     slimePulseFx.clear();
+    stopSolarBeam(true);
+    if (solarIndex >= 0) spells.setCooldown(solarIndex, 0);
     shield.lower(false, true);
     spells.setCooldown(shieldIndex, 0);
     teleportAiming = false;
@@ -1985,8 +2040,8 @@ async function main(): Promise<void> {
       if (wish.lengthSq() > 1) wish.normalize();
       // Vannet bremser deg ikke, men du plasker og lager ringer når du vasser
       const wading = Math.min(water.depthAt(player.feet.x, player.feet.z), water.pool.level - player.feet.y) > 0.05;
-      // Slim (Slimkongens pøler) gjør deg treg
-      wish.multiplyScalar(slowMul * (fireCast.phase === 'charge' ? FIRE_CHARGE.slow : 1));
+      // Slim (Slimkongens pøler), ildkule-lading og solstråle-kanalisering bremser deg litt
+      wish.multiplyScalar(slowMul * (fireCast.phase === 'charge' ? FIRE_CHARGE.slow : 1) * (solarBeam.active ? SOLAR_BEAM.moveSlow : 1));
       slowMul = 1;
 
       // Vær og vann påvirker ikke hvordan du beveger deg: alltid fullt grep, ingen vind som dytter
@@ -2227,6 +2282,23 @@ async function main(): Promise<void> {
         }
       }
       fireball.update(frameDt, alpha);
+      if (solarBeam.active) {
+        wizard.turnTo(rig.yaw);
+        wizard.who.castLevel = solarBeam.animLevel;
+        const stopped = !playing || faintT >= 0 || wheel.open || !!grabbedBy || eclipse.active || spells.current.id !== 'solarBeam' || !input.held('attack');
+        if (stopped) {
+          stopSolarBeam();
+        } else {
+          gfx.camera.getWorldPosition(aimFrom);
+          gfx.camera.getWorldDirection(aimDir);
+          if (rig.bodyVisibility < 0.35) viewmodel.tipWorld(tip);
+          else wizard.tipWorld(tip);
+          if (solarBeam.firing) rig.shake(0.045);
+          if (solarBeam.update(frameDt, tip, aimFrom, aimDir)) stopSolarBeam();
+        }
+      } else {
+        solarBeam.update(frameDt, tip, aimFrom, aimDir);
+      }
       updateCut(realDt, playing, drawOk);
       cutFx.update(frameDt);
       updateEclipse(realDt, frameDt, playing, drawOk);
@@ -2263,7 +2335,7 @@ async function main(): Promise<void> {
       teleport.update(frameDt);
       silkTrail.update(frameDt);
       slimePulseFx.update(frameDt);
-      wheel.updateBadge(spells);
+      wheel.updateBadge(spells, solarBeam.active && spells.current.id === 'solarBeam' ? solarBeam.remainingFraction : undefined);
       hud.updateQuickSlots(
         {
           known: knows(build, 'shield'),
@@ -2346,7 +2418,7 @@ async function main(): Promise<void> {
         expSounds.update(frameDt);
         leveling.update(frameDt);
         // Nytt nivå: valgkortene kommer et lite øyeblikk etter «Nivå N!»
-        if (survival.active && cardsWaiting() && faintT < 0 && !health.dead && !wheel.open && !cutMagic.active && !eclipse.active) {
+        if (survival.active && cardsWaiting() && faintT < 0 && !health.dead && !wheel.open && !cutMagic.active && !eclipse.active && !solarBeam.active) {
           cardDelay += frameDt;
           if (cardDelay > 0.45) {
             cardDelay = 0;

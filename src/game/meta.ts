@@ -163,7 +163,7 @@ export const BOSS_SET = 2;
 export const BOSS_SPELL_UNLOCKS: readonly (readonly SpellId[])[] = [
   ['shield', 'slimePulse'], // Boss 0: The Slime King
   ['teleport'], // Boss 1: The Spider (+ starHalo når klar)
-  [], // Boss 2: The Troll (+ solarBeam & doomsdayMark når klare)
+  ['solarBeam'], // Boss 2: The Troll (+ doomsdayMark når klar)
 ];
 
 /** Gjenstander du får fra sjefene. Lagres for godt, og vises på Gear-siden. */
@@ -188,7 +188,7 @@ export const ITEMS: readonly { id: ItemId; name: string; from: string; text: str
     name: "The Troll's Tooth",
     from: 'The Troll',
     text: `Giant Slayer (+${pct(TROPHY_FX.trollBossDamage)}% damage to elites & bosses) and Titan's Might (+${pct(TROPHY_FX.trollDamage)}% spell damage & +${pct(TROPHY_FX.trollArea)}% AoE).`,
-    unlocks: 'Forest conquered',
+    unlocks: 'Solar Beam',
   },
 ];
 

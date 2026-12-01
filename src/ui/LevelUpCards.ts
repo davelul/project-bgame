@@ -21,6 +21,7 @@ import { SPELL_ICONS } from './spellIcons';
 const SPELL_TEXT: Record<SpellId, string> = {
   force: 'A quick arcane blast that pushes and hurts everything it hits',
   fire: 'A heavy fireball that erupts in a massive fiery explosion',
+  solarBeam: 'Hold click to channel and sweep a piercing beam of solar light through enemies',
   shield: 'Quick-cast [Q]: Arcane shield with 0.5s Perfect Parry and Shatter Nova blast',
   teleport: 'Hold [E] & release: Phase Blink with landing speed boost and imploding rift',
   slimePulse: 'Passive: erupts a slimy shockwave when hit or surrounded, pushing and slowing monsters',
