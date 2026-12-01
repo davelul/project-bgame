@@ -8,11 +8,14 @@
 
 ## Mappeoversikt
 
-| Boss | Konseptark (Karakter) | Konseptark (Angrep) | Teknisk spec & audit |
+| Kategori | Konseptark (Karakter / VFX) | Konseptark (Animasjon) | Teknisk spec & audit |
 | --- | --- | --- | --- |
 | **1. Slimkongen (The Slime King)** | [character-sheet.jpg](./slime-king/character-sheet.jpg) | [attack-animations.jpg](./slime-king/attack-animations.jpg) | [slime-king/spec.md](./slime-king/spec.md) |
 | **2. Edderkoppdronningen (The Spider)** | [character-sheet.jpg](./spider-boss/character-sheet.jpg) | [attack-animations.jpg](./spider-boss/attack-animations.jpg) | [spider-boss/spec.md](./spider-boss/spec.md) |
 | **3. Fjelltrollet (The Troll)** | [character-sheet.jpg](./troll-boss/character-sheet.jpg) + [forest-troll-reference.jpg](./troll-boss/forest-troll-reference.jpg) | [attack-animations.jpg](./troll-boss/attack-animations.jpg) + [forest-troll-death-reference.jpg](./troll-boss/forest-troll-death-reference.jpg) | [troll-boss/spec.md](./troll-boss/spec.md) |
+| **4. Små Edderkopper & Spiderlings** | [character-sheet.jpg](./small-spiders/character-sheet.jpg) | *(inkludert i arket: lur, byks, død)* | [small-spiders/spec.md](./small-spiders/spec.md) |
+| **5. Starter-skill: Kraftstøt (Force Blast)** | [force-blast.jpg](./spells/force-blast.jpg) | *(inkludert i arket: sikt → støt → rekyl)* | [spells/spec.md](./spells/spec.md) |
+| **6. Ildkule (Fireball + Lading & Overføring)** | [fireball-vfx.jpg](./spells/fireball-vfx.jpg) | [fireball-casting.jpg](./spells/fireball-casting.jpg) | [spells/spec.md](./spells/spec.md) |
 
 ---
 
