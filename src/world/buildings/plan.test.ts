@@ -1,6 +1,23 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import type { PieceSpec } from '../destruction/pieces';
 import { isInBuilding, BUILDINGS, buildingYaw } from '../layout';
-import { planBuilding, wallSpans } from './plan';
+import { planBuilding, wallSpans, type PartPlan } from './plan';
+
+/** Boksen rundt en bit i husets koordinater (krympet litt, så det som bare rører hverandre er greit). */
+function pieceBox(part: PartPlan, p: PieceSpec): THREE.Box3 {
+  const half =
+    p.shape === 'box' ? new THREE.Vector3(...p.half) : p.shape === 'cylinder' ? new THREE.Vector3(p.radius, p.halfHeight, p.radius) : p.shape === 'ring' ? new THREE.Vector3(p.radius + p.tube, p.tube, p.radius + p.tube) : null;
+  const box = new THREE.Box3();
+  const m = new THREE.Matrix4().compose(new THREE.Vector3(...p.pos).add(part.origin), new THREE.Quaternion().setFromEuler(new THREE.Euler(...p.rot)), new THREE.Vector3(1, 1, 1));
+  if (half) {
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) box.expandByPoint(new THREE.Vector3(sx * half.x, sy * half.y, sz * half.z).applyMatrix4(m));
+  } else {
+    const pts = (p as Extract<PieceSpec, { shape: 'hull' }>).points;
+    for (let i = 0; i < pts.length; i += 3) box.expandByPoint(new THREE.Vector3(pts[i], pts[i + 1], pts[i + 2]).applyMatrix4(m));
+  }
+  return box.expandByScalar(-0.012);
+}
 
 describe('wallSpans', () => {
   it('gir åpningene egne felt og deler lange vegger', () => {
@@ -48,14 +65,58 @@ describe('planBuilding', () => {
       }
     });
 
+    it(`${type}: møblene står ikke i hverandre eller i veggene (da spretter de ut når fysikken starter)`, () => {
+      const loose = plan.parts.filter((p) => p.body === 'dynamic');
+      const solid = plan.parts.filter((p) => p.body !== 'dynamic' && p.kind !== 'roof' && p.kind !== 'foundation' && p.kind !== 'floor');
+      const boxes = (p: PartPlan) => p.pieces.filter((pc) => pc.material !== 'ember').map((pc) => pieceBox(p, pc));
+      for (const a of loose) {
+        const ab = boxes(a);
+        for (const b of [...loose, ...solid]) {
+          if (a === b) continue;
+          const bb = boxes(b);
+          const hit = ab.some((x) => bb.some((y) => x.intersectsBox(y)));
+          expect(hit, `${a.id} står i ${b.id}`).toBe(false);
+        }
+      }
+    });
+
     it(`${type}: møblene står inne i huset`, () => {
-      for (const p of plan.parts.filter((pp) => pp.body === 'dynamic')) {
+      for (const p of plan.parts.filter((pp) => pp.body === 'dynamic' && !pp.id.startsWith('yard'))) {
         expect(Math.abs(p.origin.x)).toBeLessThan(plan.parts.find((pp) => pp.id === 'floor')!.size * 2);
         expect(p.origin.y).toBeGreaterThan(0);
         expect(p.origin.y).toBeLessThan(plan.wallHeight);
       }
     });
   }
+});
+
+describe('hovedhytta', () => {
+  const plan = planBuilding('cottage', 6, 4.6, 0.6, 0.3, 1, () => -0.3);
+
+  it('har vedstabel og tønne ute, på bakken foran huset', () => {
+    for (const id of ['yardWood', 'yardBarrel']) {
+      const p = plan.parts.find((pp) => pp.id === id)!;
+      expect(p.origin.z).toBeGreaterThan(2.3);
+      expect(p.origin.y).toBeLessThan(0.6);
+      expect(p.origin.y).toBeGreaterThan(-0.3);
+    }
+  });
+
+  it('har lykt ved døra, pipe med røyk og lyse vinduer', () => {
+    expect(plan.parts.some((p) => p.id === 'porchLamp')).toBe(true);
+    expect(plan.lights.some((l) => l.part === 'porchLamp')).toBe(true);
+    expect(plan.smoke).toHaveLength(1);
+    expect(plan.smoke[0]!.at.y).toBeGreaterThan(plan.ridge);
+    expect(plan.parts.some((p) => p.pieces.some((pc) => pc.material === 'glassWarm'))).toBe(true);
+  });
+
+  it('lafteknutene stikker ut forbi hjørnene', () => {
+    let maxX = 0;
+    for (const p of plan.parts.filter((pp) => pp.kind === 'logWall')) {
+      for (const pc of p.pieces) if (pc.shape === 'cylinder') maxX = Math.max(maxX, Math.abs(p.origin.x + pc.pos[0]) + pc.halfHeight * 0.999);
+    }
+    expect(maxX).toBeGreaterThan(3.15);
+  });
 });
 
 describe('husene i lysningen', () => {

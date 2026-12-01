@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cottage preview · Project Wizard</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #9fd0ee; font-family: system-ui, sans-serif; }
+      #view { position: fixed; inset: 0; }
+      #panel { position: fixed; left: 12px; top: 12px; bottom: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 12px; background: rgba(20, 30, 40, 0.74); color: #fff; font-size: 13px; width: 190px; height: fit-content; max-height: calc(100% - 48px); }
+      #panel h4 { margin: 6px 0 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.65; font-weight: 600; }
+      #panel .row { display: flex; gap: 6px; flex-wrap: wrap; }
+      #panel button { flex: 1 1 45%; padding: 7px 8px; border: 0; border-radius: 8px; background: #3a4a5c; color: #fff; font: inherit; cursor: pointer; text-align: left; }
+      #panel button:hover { background: #47596d; }
+      #panel button.on { background: #4f8f3a; }
+      #stats { font-variant-numeric: tabular-nums; white-space: pre; opacity: 0.8; font-size: 12px; }
+      #panel small { opacity: 0.7; line-height: 1.35; }
+      #bar { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; padding: 8px; border-radius: 12px; background: rgba(20, 30, 40, 0.74); max-width: calc(100% - 24px); box-sizing: border-box; }
+      #bar button { padding: 7px 10px; border: 0; border-radius: 8px; background: #3a4a5c; color: #fff; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+      #bar button:hover { background: #47596d; }
+      #bar button.on { background: #4f8f3a; }
+      #bar kbd { font: inherit; opacity: 0.6; margin-right: 6px; }
+      @media (max-width: 640px) { #panel { width: 150px; font-size: 12px; } }
+    </style>
+  </head>
+  <body>
+    <div id="view"></div>
+    <div id="panel"></div>
+    <div id="bar"></div>
+    <script type="module" src="./src/preview/cottagePreview.ts"></script>
+  </body>
+</html>

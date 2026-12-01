@@ -24,7 +24,9 @@ export type DestructibleKind =
   | 'stool'
   | 'bed'
   | 'shelf'
-  | 'lantern';
+  | 'lantern'
+  // Ute ved hytta
+  | 'woodpile';
 
 /** Liv for hver type. Kasser er skjøre, steiner og mur tåler mye. */
 export const MAX_HP: Record<DestructibleKind, number> = {
@@ -47,6 +49,7 @@ export const MAX_HP: Record<DestructibleKind, number> = {
   bed: 50,
   shelf: 40,
   lantern: 12,
+  woodpile: 40,
 };
 
 /** Ting av stein (lyder som stein, og brenner ikke). */

@@ -26,9 +26,42 @@ export type PieceMaterial =
   | 'blue'
   | 'green'
   | 'ember'
-  | 'potion';
+  | 'potion'
+  // Hyttene (se buildings/looks.ts): malt med fargene i hver hjørne-/flate-bit
+  | 'log'
+  | 'beam'
+  | 'tile'
+  | 'masonry'
+  | 'turf'
+  | 'herb'
+  | 'petal'
+  | 'iron'
+  | 'glassWarm'
+  | 'potionCyan'
+  | 'potionGreen';
 
-export interface BoxPiece {
+/**
+ * Hvordan en bit ser ut, når den skal se finere ut enn en ren kasse eller
+ * sylinder (en tømmerstokk med bark og endeved, en rad med takstein, en
+ * kasse av naturstein). Bare utseendet: kollideren er fortsatt den enkle
+ * formen, og biten flyr som én bit når huset knuses.
+ */
+export interface PieceLook {
+  kind: 'log' | 'shingles' | 'masonry' | 'pebble' | 'turf' | 'plank' | 'blob';
+  /** Frø for tilfeldighetene i utseendet. */
+  seed?: number;
+  /** Stokk: hvilke ender som er frie og viser endeveden (1 = −, 2 = +). Kasse: ekstra mål for typen. */
+  a?: number;
+  b?: number;
+}
+
+interface PieceExtras {
+  look?: PieceLook;
+  /** Farge som ganges med materialet (for bøker, blomster, lappeteppe). */
+  tint?: string;
+}
+
+export interface BoxPiece extends PieceExtras {
   shape: 'box';
   /** Halve størrelser (x, y, z). */
   half: [number, number, number];
@@ -38,7 +71,7 @@ export interface BoxPiece {
   material: PieceMaterial;
 }
 
-export interface CylinderPiece {
+export interface CylinderPiece extends PieceExtras {
   shape: 'cylinder';
   radius: number;
   halfHeight: number;
@@ -47,7 +80,7 @@ export interface CylinderPiece {
   material: PieceMaterial;
 }
 
-export interface HullPiece {
+export interface HullPiece extends PieceExtras {
   shape: 'hull';
   /** Punkter i bitens eget koordinatsystem (x, y, z, x, y, z, …). */
   points: number[];
@@ -57,7 +90,7 @@ export interface HullPiece {
 }
 
 /** En ring som ligger flatt (rundt y-aksen), som jernbåndene på en tønne. */
-export interface RingPiece {
+export interface RingPiece extends PieceExtras {
   shape: 'ring';
   radius: number;
   tube: number;

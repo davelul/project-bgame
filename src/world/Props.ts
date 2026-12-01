@@ -4,7 +4,8 @@ import { boulder } from './painted/boulder';
 import { createRng, range } from '../core/random';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { DENSITY, MATERIALS, pieceCollider, pieceGeometry } from './destruction/build';
+import { DENSITY, MATERIALS, OUTLINE, outlineGeometry, pieceCollider, pieceGeometry } from './destruction/build';
+import { outlineMaterial } from './painted/outline';
 import { MAX_HP, type DestructibleKind } from './destruction/damage';
 import { BARREL, barrelPieces, cratePieces, FENCE, fencePieces, rockPieces, type PieceMaterial, type PieceSpec } from './destruction/pieces';
 import { WORLD } from './layout';
@@ -83,12 +84,15 @@ export class Props {
 
   constructor(
     private readonly physics: PhysicsWorld,
-    terrain: Terrain,
+    terrain: Pick<Terrain, 'heightAt'>,
+    /** Sett ut tønner, kasser, gjerder og steiner rundt i lysningen (av i forhåndsvisninger). */
+    scatter = true,
   ) {
     this.R = physics.rapier;
     this.world = physics.world;
     const rng = createRng(WORLD.seed + 31);
     this.group.name = 'props';
+    if (!scatter) return;
 
     for (const p of PLACEMENT) {
       const isBarrel = p.kind === 'barrel';
@@ -146,7 +150,7 @@ export class Props {
    * Én mesh per materiale, med alle bitene slått sammen, så en ting tegnes
    * med få kall (et hus har hundrevis av planker).
    */
-  meshFrom(pieces: PieceSpec[]): THREE.Group {
+  meshFrom(pieces: PieceSpec[], outline = false): THREE.Group {
     const g = new THREE.Group();
     const byMat = new Map<PieceMaterial, THREE.BufferGeometry[]>();
     const m = new THREE.Matrix4();
@@ -159,6 +163,8 @@ export class Props {
       const flat = src.index ? src.toNonIndexed() : src.clone();
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', flat.getAttribute('position'));
+      geo.setAttribute('normal', flat.getAttribute('normal'));
+      geo.setAttribute('color', flat.getAttribute('color'));
       geo.applyMatrix4(m.compose(pos.set(...p.pos), q.setFromEuler(e.set(...p.rot)), one));
       if (p.shape === 'hull') src.dispose();
       let list = byMat.get(p.material);
@@ -168,11 +174,22 @@ export class Props {
     for (const [mat, list] of byMat) {
       const merged = mergeGeometries(list)!;
       for (const l of list) l.dispose();
-      merged.computeVertexNormals();
       const mesh = new THREE.Mesh(merged, MATERIALS[mat]);
-      mesh.castShadow = mat !== 'glass';
+      mesh.castShadow = mat !== 'glass' && mat !== 'glassWarm';
       mesh.receiveShadow = true;
       g.add(mesh);
+    }
+    if (outline) {
+      // Tynn, varm kontur rundt hele delen (som tusj), én mesh for alle bitene
+      const og = outlineGeometry(pieces);
+      if (og) {
+        const o = new THREE.Mesh(og, outlineMaterial(OUTLINE.thickness, OUTLINE.color));
+        o.name = 'outline';
+        o.castShadow = false;
+        o.receiveShadow = false;
+        o.raycast = () => {};
+        g.add(o);
+      }
     }
     return g;
   }
@@ -207,9 +224,11 @@ export class Props {
     object?: THREE.Group;
     colliders?: RAPIER.ColliderDesc[] | null;
     supports?: Prop[];
+    /** Tegn en tynn kontur rundt delen (hyttene). */
+    outline?: boolean;
   }): Prop {
     const R = this.R;
-    const object = o.object ?? this.meshFrom(o.pieces);
+    const object = o.object ?? this.meshFrom(o.pieces, o.outline);
     this.group.add(object);
     const r = o.rotation;
     const bodyDesc = (o.body === 'fixed' ? R.RigidBodyDesc.fixed() : o.body === 'kinematic' ? R.RigidBodyDesc.kinematicPositionBased() : R.RigidBodyDesc.dynamic())
