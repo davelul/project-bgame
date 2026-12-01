@@ -17,6 +17,7 @@ import type { Prop, Props } from '../Props';
 import { DENSITY, pieceCollider, pieceMesh, soundMaterial } from './build';
 import { blastDamage, impactDamage, isStone, MAX_HP } from './damage';
 import type { PieceSpec } from './pieces';
+import { paintedDebrisMesh, paintedOutline } from '../props/paintedPieces';
 
 export const DEBRIS = {
   /** Hvor lenge bitene ligger før de begynner å forsvinne (s). */
@@ -55,6 +56,7 @@ const DUST = {
   wood: [new THREE.Color('#c9ad86'), new THREE.Color('#b39672'), new THREE.Color('#d8c3a2')],
   stone: [new THREE.Color('#a9abae'), new THREE.Color('#8f9296'), new THREE.Color('#c2c3c4')],
 };
+const GLITTER = [new THREE.Color('#9ff8ff'), new THREE.Color('#e6ffff'), new THREE.Color('#5fe3f5')];
 const CHIPS = {
   wood: [new THREE.Color('#8a5a31'), new THREE.Color('#b77d47'), new THREE.Color('#d9a66b')],
   stone: [new THREE.Color('#7f848b'), new THREE.Color('#a4a9b0')],
@@ -119,6 +121,11 @@ export class Destruction {
     if (prop.broken || amount <= 0) return;
     prop.hp -= amount;
     const c = this.centre(prop);
+    // Under halvt liv: planker spretter ut, steinen sprekker opp
+    if (prop.hp > 0 && prop.hp < MAX_HP[prop.kind] * 0.5 && prop.look && !prop.look.damaged) {
+      this.props.crack(prop);
+      this.chips(prop, c, 12);
+    }
     if (prop.hp <= 0) {
       this.onBreak?.(prop, from ? 'blast' : 'impact');
       this.shatter(prop, from, e);
@@ -224,6 +231,7 @@ export class Destruction {
     const bodyPos = new THREE.Vector3(t.x, t.y, t.z);
     const bodyRot = new THREE.Quaternion(r.x, r.y, r.z, r.w);
     const centre = this.centre(prop);
+    const glitter = !!prop.look?.model.glitter;
     this.props.remove(prop);
     this.pending.delete(prop);
     this.brokenCount++;
@@ -232,6 +240,8 @@ export class Destruction {
     const world = this.physics.world;
     const angV = new THREE.Vector3(ang.x, ang.y, ang.z);
     for (const spec of prop.pieces) {
+      // Pynt (nagler, runer, sopp) blir ikke til egne biter
+      if (spec.decor) continue;
       // Hvor biten er i verden
       const pos = new THREE.Vector3(...spec.pos).applyQuaternion(bodyRot).add(bodyPos);
       this.q.setFromEuler(this.e.set(...spec.rot)).premultiply(bodyRot);
@@ -269,6 +279,16 @@ export class Destruction {
       });
     }
     this.chips(prop, centre, isStone(prop.kind) ? 22 : 18);
+    if (glitter) {
+      // Krystallsteinen: cyan gnister
+      for (let i = 0; i < 26; i++) {
+        const v = this.v.set(Math.random() - 0.5, Math.random() * 0.9 + 0.3, Math.random() - 0.5).normalize().multiplyScalar(1.5 + Math.random() * 4);
+        this.dust.spawn({
+          x: centre.x, y: centre.y + 0.2, z: centre.z, vx: v.x, vy: v.y, vz: v.z,
+          color: GLITTER[i % GLITTER.length]!, life: 0.5 + Math.random() * 0.9, size: 0.06 + Math.random() * 0.07, gravity: 2.5, drag: 1.2,
+        });
+      }
+    }
 
     if (isStone(prop.kind)) this.sounds.stone(centre.x, centre.y, centre.z);
     else this.sounds.wood(centre.x, centre.y, centre.z, MAX_HP[prop.kind] / 60);
@@ -311,8 +331,12 @@ export class Destruction {
     const collider = world.createCollider(desc, body);
     // Ingen hendelser for at biten bare ligger der: terskel etter vekten
     collider.setContactForceEventThreshold(body.mass() * HIT.minAccel);
-    const mesh = pieceMesh(spec);
+    // Malte prop-biter tegnes samlet (PropBatch); meshen her er bare formen fysikken flytter
+    const painted = paintedDebrisMesh(spec, false);
+    const mesh = painted ?? pieceMesh(spec);
     this.group.add(mesh);
+    if (painted && this.props.painted.addDebris(spec, mesh)) mesh.visible = false;
+    else if (painted) paintedOutline(mesh, spec);
     this.physics.link(body, mesh);
     const d: Debris = { body, collider, mesh, spec, age: 0, life: DEBRIS.life + Math.random() * 2, lastSound: this.time };
     this.debris.push(d);
@@ -323,7 +347,12 @@ export class Destruction {
   debrisAt(handle: number): { body: RAPIER.RigidBody; mesh: THREE.Mesh; density: number; stone: boolean } | null {
     const d = this.debrisByCollider.get(handle);
     if (!d) return null;
-    return { body: d.body, mesh: d.mesh, density: DENSITY[d.spec.material], stone: d.spec.material === 'stone' };
+    return { body: d.body, mesh: d.mesh, density: DENSITY[d.spec.material], stone: soundMaterial(d.spec.material) === 'stone' };
+  }
+
+  /** Fjerner alle løse biter (til forhåndsvisningen). */
+  clearDebris(): void {
+    for (let i = this.debris.length - 1; i >= 0; i--) this.removeDebris(i);
   }
 
   /** Fjerner en rusk-bit (den er kuttet i to). */
@@ -339,7 +368,8 @@ export class Destruction {
     this.physics.unlink(d.body);
     this.physics.world.removeRigidBody(d.body);
     this.group.remove(d.mesh);
-    if (d.spec.shape === 'hull') d.mesh.geometry.dispose();
+    this.props.painted.removeDebris(d.mesh);
+    if (d.spec.shape === 'hull' && !d.mesh.geometry.userData.shared) d.mesh.geometry.dispose();
   }
 
   /** Midten av tingen i verden (gjerder har origo nede ved bakken). */

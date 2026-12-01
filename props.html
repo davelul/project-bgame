@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Props preview · Project Wizard</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #9fd0ee; font-family: system-ui, sans-serif; }
+      #view { position: fixed; inset: 0; }
+      #panel { position: fixed; left: 12px; top: 12px; display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 12px; background: rgba(20, 30, 40, 0.74); color: #fff; font-size: 13px; width: 210px; }
+      #stats { font-variant-numeric: tabular-nums; white-space: pre; opacity: 0.85; font-size: 12px; }
+      #panel small { opacity: 0.75; line-height: 1.4; }
+      #bar { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; padding: 8px; border-radius: 12px; background: rgba(20, 30, 40, 0.74); max-width: calc(100% - 24px); box-sizing: border-box; }
+      #bar button { padding: 7px 10px; border: 0; border-radius: 8px; background: #3a4a5c; color: #fff; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+      #bar button:hover { background: #47596d; }
+      #bar button.on { background: #4f8f3a; }
+      #bar kbd { font: inherit; opacity: 0.6; margin-right: 6px; }
+      @media (max-width: 640px) { #panel { width: 160px; font-size: 12px; } }
+    </style>
+  </head>
+  <body>
+    <div id="view"></div>
+    <div id="panel">
+      <b>Crates, barrels &amp; rocks</b>
+      <small>Click a prop or the ground for a Force Blast. Drag to orbit, scroll to zoom.</small>
+      <div id="stats"></div>
+    </div>
+    <div id="bar"></div>
+    <script type="module" src="./src/preview/propsPreview.ts"></script>
+  </body>
+</html>

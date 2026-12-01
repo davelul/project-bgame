@@ -15,6 +15,7 @@ import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 import type { Destruction } from '../destruction/Destruction';
 import { MATERIALS, pieceGeometry } from '../destruction/build';
+import { isPainted, paintedGeometry, propMaterial } from '../props/paintedPieces';
 import { isStone } from '../destruction/damage';
 import type { Prop, Props } from '../Props';
 import type { Rocks } from '../Rocks';
@@ -259,7 +260,7 @@ export class WorldCutter {
   private propSource(prop: Prop): Source {
     const pose = this.poseOf(prop.body);
     const parts: THREE.BufferGeometry[] = [];
-    if (prop.kind === 'rock') {
+    if (prop.kind === 'rock' && !prop.look) {
       // Steinen har små sprekker i formen; kutt det lukkede skallet rundt den i stedet
       for (const child of prop.object.children) {
         const mesh = child as THREE.Mesh;
@@ -277,11 +278,14 @@ export class WorldCutter {
       const q = new THREE.Quaternion();
       const e = new THREE.Euler();
       for (const spec of prop.pieces) {
-        const geo = pieceGeometry(spec);
-        const mesh = new THREE.Mesh(geo, MATERIALS[spec.material]);
+        if (spec.decor) continue;
+        // Malte props beholder fargene sine i snittet
+        const paint = isPainted(spec.material);
+        const geo = paint ? paintedGeometry(spec) : pieceGeometry(spec);
+        const mesh = new THREE.Mesh(geo, paint ? propMaterial : MATERIALS[spec.material]);
         const local = new THREE.Matrix4().compose(new THREE.Vector3(...spec.pos), q.setFromEuler(e.set(...spec.rot)), this.one);
         parts.push(bakeMesh(mesh, pose.clone().multiply(local)));
-        if (spec.shape === 'hull') geo.dispose();
+        if (spec.shape === 'hull' && !geo.userData.shared) geo.dispose();
       }
     }
     const fixed = !prop.body.isDynamic();

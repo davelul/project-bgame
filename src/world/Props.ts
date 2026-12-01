@@ -1,12 +1,13 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { boulder } from './painted/boulder';
 import { createRng, range } from '../core/random';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DENSITY, MATERIALS, pieceCollider, pieceGeometry } from './destruction/build';
 import { MAX_HP, type DestructibleKind } from './destruction/damage';
-import { BARREL, barrelPieces, cratePieces, FENCE, fencePieces, rockPieces, type PieceMaterial, type PieceSpec } from './destruction/pieces';
+import { FENCE, fencePieces, type PieceMaterial, type PieceSpec } from './destruction/pieces';
+import { PropBatch } from './props/PropBatch';
+import { barrelModel, crateModel, rockModel, type PropModel, type RockVariant } from './props/propModels';
 import { WORLD } from './layout';
 import { SectorBatch } from './SectorBatch';
 import type { Terrain } from './Terrain';
@@ -37,6 +38,16 @@ export interface Prop {
   broken: boolean;
   /** Når den sist laget lyd (s), så den ikke lager lyd hvert steg. */
   lastSound: number;
+  /** Malt prop (kasse, tønne, knusbar stein): tegnes samlet i PropBatch. */
+  look?: { model: PropModel; id: [number, number]; damaged: boolean };
+}
+
+/** Hvor kassene, tønnene, gjerdene og de knusbare steinene står. */
+export interface PropLayout {
+  items: { kind: 'barrel' | 'crate' | 'smallCrate'; x: number; z: number; stack?: number; /** Ekstra høyde (m), f.eks. en liten kasse oppå en stor. */ lift?: number }[];
+  fences: [number, number][][];
+  /** x, z, omtrentlig radius, variant. */
+  rocks: { x: number; z: number; r: number; variant: RockVariant }[];
 }
 
 /** Hvor tingene står. Små grupper rundt i lysningen, borte fra dammen. */
@@ -70,9 +81,30 @@ const FENCES: [number, number][][] = [
   [[-14.5, -1.5], [-12, -8.5]],
 ];
 
-const ROCKS: [number, number, number][] = [
+const ROCK_SPOTS: [number, number, number][] = [
   [-4, 5, 0.42], [1, 7, 0.5], [6, 3, 0.38], [-9, 1, 0.46], [0, -5, 0.4], [-12, 9, 0.5], [13, 0, 0.44], [7.5, 11, 0.36],
 ];
+const VARIANTS: RockVariant[] = ['cracked', 'crystal', 'slate'];
+
+export const DEFAULT_LAYOUT: PropLayout = {
+  items: PLACEMENT,
+  fences: FENCES,
+  rocks: ROCK_SPOTS.map(([x, z, r], i) => ({ x, z, r, variant: VARIANTS[i % 3]! })),
+};
+
+/**
+ * Formene vi lager props av: et par utgaver av hver, så ikke alle er like.
+ * Alle tegnes samlet (se PropBatch).
+ */
+const MODELS = (() => {
+  const crates = [crateModel(0.85, 11), crateModel(0.85, 12)];
+  const small = [crateModel(0.55, 21), crateModel(0.55, 22)];
+  const barrels = [barrelModel(31), barrelModel(32)];
+  const rocks: Record<RockVariant, PropModel[]> = { cracked: [], crystal: [], slate: [] };
+  let seed = 41;
+  for (const v of VARIANTS) for (const r of [0.4, 0.48]) rocks[v].push(rockModel(v, r, seed++));
+  return { crates, small, barrels, rocks, all: [...crates, ...small, ...barrels, ...VARIANTS.flatMap((v) => rocks[v])] };
+})();
 
 export class Props {
   readonly group = new THREE.Group();
@@ -81,28 +113,33 @@ export class Props {
   private readonly R: typeof RAPIER;
   private readonly world: RAPIER.World;
 
+  /** Kasser, tønner og knusbare steiner, tegnet samlet. */
+  readonly painted = new PropBatch(MODELS.all);
+
   constructor(
     private readonly physics: PhysicsWorld,
-    terrain: Terrain,
+    terrain: Pick<Terrain, 'heightAt'>,
+    layout: PropLayout = DEFAULT_LAYOUT,
   ) {
     this.R = physics.rapier;
     this.world = physics.world;
     const rng = createRng(WORLD.seed + 31);
     this.group.name = 'props';
+    this.group.add(this.painted.mesh, this.painted.outline, this.painted.debrisMesh, this.painted.debrisOutline);
+    this.populate(terrain, layout, rng);
+  }
 
-    for (const p of PLACEMENT) {
-      const isBarrel = p.kind === 'barrel';
-      const size = p.kind === 'smallCrate' ? 0.55 : 0.85;
-      const halfH = isBarrel ? BARREL.halfHeight : size / 2;
-      const y = terrain.heightAt(p.x, p.z) + halfH + 0.02 + (p.stack ?? 0) * (size + 0.01);
-      const pieces = isBarrel ? barrelPieces() : cratePieces(size);
-      const object = this.meshFrom(pieces);
-      const desc = isBarrel ? this.R.ColliderDesc.cylinder(halfH, BARREL.radius) : this.R.ColliderDesc.cuboid(size / 2, size / 2, size / 2);
-      desc.setDensity(isBarrel ? 70 : 55);
-      this.add(p.kind, object, pieces, desc, new THREE.Vector3(p.x, y, p.z), range(rng, 0, Math.PI * 2), isBarrel ? 0.45 : size / 2, false);
-    }
+  /** Setter ut alt i `layout`. */
+  populate(terrain: Pick<Terrain, 'heightAt'>, layout: PropLayout, rng = createRng(WORLD.seed + 31)): void {
+    layout.items.forEach((p, i) => {
+      const list = p.kind === 'barrel' ? MODELS.barrels : p.kind === 'smallCrate' ? MODELS.small : MODELS.crates;
+      const model = list[i % list.length]!;
+      const step = p.kind === 'smallCrate' ? 0.55 : 0.85;
+      const y = terrain.heightAt(p.x, p.z) + model.bottom + 0.02 + (p.stack ?? 0) * (step + 0.01) + (p.lift ?? 0);
+      this.addModel(p.kind, model, new THREE.Vector3(p.x, y, p.z), range(rng, 0, Math.PI * 2));
+    });
 
-    for (const line of FENCES) {
+    for (const line of layout.fences) {
       for (let s = 0; s < line.length - 1; s++) {
         const [ax, az] = line[s];
         const [bx, bz] = line[s + 1];
@@ -125,21 +162,33 @@ export class Props {
       }
     }
 
-    for (const [x, z, r] of ROCKS) {
-      const pieces = rockPieces(r, 6, rng);
-      const object = new THREE.Group();
-      // Hel stein: én ujevn klump (bitene vises først når den knuses)
-      const geo = boulder(rng, r * 1.05, 0.75, 2);
-      const pos = geo.attributes.position;
-      const mesh = new THREE.Mesh(geo, MATERIALS.stone);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      object.add(mesh);
-      const desc = this.R.ColliderDesc.convexHull(new Float32Array(pos.array as ArrayLike<number>))!;
-      desc.setDensity(260);
-      const y = terrain.heightAt(x, z) + r * 0.6;
-      this.add('rock', object, pieces, desc, new THREE.Vector3(x, y, z), range(rng, 0, Math.PI * 2), r, false);
+    for (const { x, z, r, variant } of layout.rocks) {
+      const list = MODELS.rocks[variant];
+      const model = list.reduce((a, b) => (Math.abs(b.size - r) < Math.abs(a.size - r) ? b : a));
+      // Litt ned i bakken, så den ligger og ikke balanserer
+      const y = terrain.heightAt(x, z) + model.bottom - 0.03;
+      this.addModel('rock', model, new THREE.Vector3(x, y, z), range(rng, 0, Math.PI * 2));
     }
+  }
+
+  /** Legger ut en malt prop (kasse, tønne eller knusbar stein). */
+  addModel(kind: PropKind, model: PropModel, pos: THREE.Vector3, yaw: number): Prop {
+    const R = this.R;
+    const desc = model.shape.kind === 'box' ? R.ColliderDesc.cuboid(model.shape.half, model.shape.half, model.shape.half) : R.ColliderDesc.convexHull(model.shape.points)!;
+    desc.setDensity(model.density);
+    const prop = this.add(kind, new THREE.Group(), model.pieces, desc, pos, yaw, model.size, false);
+    prop.look = { model, id: this.painted.add(model.pieces), damaged: false };
+    this.painted.move(prop.look.id, prop.object);
+    return prop;
+  }
+
+  /** Under halvt liv: vis den skadde utgaven (planker som har sprukket ut, dypere sprekker). */
+  crack(prop: Prop): void {
+    const look = prop.look;
+    if (!look || look.damaged || prop.broken) return;
+    look.damaged = true;
+    prop.pieces = look.model.damaged;
+    this.painted.reshape(look.id, look.model.damaged);
   }
 
   /**
@@ -186,8 +235,8 @@ export class Props {
     yaw: number,
     size: number,
     fixed: boolean,
-  ): void {
-    this.addPart({
+  ): Prop {
+    return this.addPart({
       kind, object, pieces, colliders: [desc], pos,
       rotation: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), size, body: fixed ? 'fixed' : 'dynamic',
     });
@@ -333,14 +382,27 @@ export class Props {
     }
   }
 
-  /** Har noe som sto fast løsnet eller blitt knust? Kalles hver frame. */
+  /** Har noe som sto fast løsnet eller blitt knust? Kalles hver frame. Flytter også de malte propsene. */
   syncBatches(): void {
     for (const b of this.batches) b.sync();
+    for (const p of this.list) if (p.look && !p.broken) this.painted.move(p.look.id, p.object);
+    this.painted.syncDebris();
+  }
+
+  /** Fjerner alt (til forhåndsvisningen). */
+  clear(): void {
+    for (const p of this.list) if (!p.broken) this.remove(p);
+    this.list.length = 0;
+    this.byCollider.clear();
   }
 
   /** Fjerner en ting fra verden (når den er knust). */
   remove(prop: Prop): void {
     prop.broken = true;
+    if (prop.look) {
+      this.painted.remove(prop.look.id);
+      prop.look = undefined;
+    }
     for (const c of prop.colliders) this.byCollider.delete(c.handle);
     this.physics.unlink(prop.body);
     this.world.removeRigidBody(prop.body);
