@@ -667,7 +667,7 @@ export const CLIPS: Record<ClipName, Clip> = {
 // --- Kjappe kast i spillet ------------------------------------------------------
 
 /** Formlene kastes midt i løpet: da legges bare overkroppen fra trylle-stillingen oppå gangen. */
-export type CastKind = 'thrust' | 'raise' | 'claw' | 'slam' | 'snap' | 'cut' | 'charge' | 'fire' | 'cutAim' | 'cleave' | 'eclipse';
+export type CastKind = 'thrust' | 'raise' | 'claw' | 'slam' | 'snap' | 'cut' | 'charge' | 'fire' | 'cutAim' | 'cleave' | 'eclipse' | 'solar';
 
 /** Når kraftstøtet forlater staven (s etter at kastet startet). */
 export const THRUST_RELEASE = 0.08;
@@ -916,6 +916,28 @@ interface Cast {
   duration: number;
 }
 
+/** Solstråle: staven stødig rett frem med gyllen krystallglød, støtte fra venstre hånd og rekylvind. */
+function solar(level: number, time: number): Pose {
+  const firing = level > 0.55 ? 1 : 0;
+  const vib = (0.004 + firing * 0.008) * Math.sin(time * 47);
+  const vib2 = (0.004 + firing * 0.007) * Math.cos(time * 39 + 1.1);
+  return make(STAND, {
+    spine: [-0.1 - firing * 0.08, 0.08, 0],
+    head: [0.06 + firing * 0.04, -0.06, 0],
+    ...lance([0.16 + vib, 1.32 + vib2, -0.56], [0.02 + vib * 0.6, 0.06 + vib2 * 0.6, -1], 0.9),
+    gripL: 0,
+    handL: [-0.04 - vib, -0.14 + vib2, -0.46],
+    handRotL: [-0.15, 0.85, 0],
+    elbowL: [-0.85, -0.35, 0.2],
+    elbowR: [0.9, -0.35, 0.3],
+    fingersL: FINGERS.open,
+    glow: 0.72 + level * 0.32,
+    gold: 1,
+    spark: 0.4 + level * 0.55,
+    wind: firing ? 6 : 1.5,
+  });
+}
+
 const CASTS: Record<CastKind, Cast> = {
   thrust: { keys: UPPER, pose: (_time, c) => thrust(c), weight: (c) => (c < 0.04 ? ease(c / 0.04) : c < 0.3 ? 1 : 1 - ease((c - 0.3) / 0.3)), duration: 0.6 },
   raise: { keys: UPPER, pose: (time) => raise(0.8, time), weight: quick, duration: 0.66 },
@@ -928,6 +950,7 @@ const CASTS: Record<CastKind, Cast> = {
   cleave: { keys: UPPER, pose: (_time, c, level) => cleave(c, level), weight: (c) => (c < CLEAVE_T.hold ? 1 : 1 - ease((c - CLEAVE_T.hold) / (CLEAVE_T.end - CLEAVE_T.hold))), duration: CLEAVE_T.end },
   fire: { keys: WITH_WIND, pose: (time, c) => fire(c, time), weight: (c) => (c < 0.6 ? 1 : 1 - ease((c - 0.6) / 0.34)), duration: 0.94 },
   eclipse: { keys: Object.keys(STAND) as (keyof Pose)[], pose: (time, c) => eclipse(c, time), weight: (c) => ease(c / 0.3) * (1 - ease((c - ECLIPSE_T.end + 0.45) / 0.45)), duration: ECLIPSE_T.end },
+  solar: { keys: WITH_WIND, pose: (time, _c, level) => solar(level, time), weight: (c) => ease(c / 0.14), duration: Infinity },
 };
 
 /** Hvor lenge et kast varer (s). */

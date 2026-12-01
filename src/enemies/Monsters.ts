@@ -14,6 +14,7 @@ import type { Explosion } from '../magic/blast';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Monster, MonsterWorld } from './Monster';
 import { strokeDistance } from '../magic/cutMath';
+import { segmentPointDistanceSq } from '../magic/solarBeamMath';
 import { Cleaved } from './Cleaved';
 import { blastDamage, inStroke, MONSTERS, pickSpawn, roomFor, splitInto, threatOf, type SlimeSize, type Vec3 } from './monsterMath';
 import { Slime, SLIME_COLORS } from './Slime';
@@ -337,6 +338,37 @@ export class Monsters {
       m.damage(dmg, isCrit ? 'crit' : e.element);
     }
     this.webs.blast(point, e);
+  }
+
+  /** Solstråle: skader alle monstre (inkludert elites og sjefer) som strålen skjærer gjennom. */
+  beam(from: THREE.Vector3, to: THREE.Vector3, radius: number, damage: number, push: number, mods?: { critChance?: number; critMul?: number; bossDamageMul?: number }): number {
+    const critChance = mods?.critChance ?? 0;
+    const critMul = mods?.critMul ?? 1.75;
+    const bossMul = mods?.bossDamageMul ?? 1;
+    const dxB = to.x - from.x;
+    const dzB = to.z - from.z;
+    const hLen = Math.hypot(dxB, dzB) || 1;
+    const dirX = dxB / hLen;
+    const dirZ = dzB / hLen;
+    let struck = 0;
+    for (const m of [...this.list]) {
+      if (m.dead) continue;
+      const c = m.centre();
+      const reach = radius + m.radius;
+      const seg = segmentPointDistanceSq(c.x, c.y, c.z, from.x, from.y, from.z, to.x, to.y, to.z);
+      if (seg.distSq > reach * reach) continue;
+      let dmg = damage;
+      if (m.boss || m instanceof Troll || m instanceof Spider) dmg *= bossMul;
+      const isCrit = dmg > 0 && critChance > 0 && Math.random() < critChance;
+      if (isCrit) dmg *= critMul;
+      m.damage(dmg, isCrit ? 'crit' : 'solar');
+      if (!m.boss && push > 0 && m.body.isDynamic()) {
+        const imp = m.body.mass() * m.pushResist * push * 0.22;
+        m.body.applyImpulse({ x: dirX * imp, y: 0, z: dirZ * imp }, true);
+      }
+      struck++;
+    }
+    return struck;
   }
 
   /** Kuttet: alt det treffer, deles. Gir hvor mange som ble truffet. */

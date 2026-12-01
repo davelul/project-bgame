@@ -42,6 +42,7 @@ const TITLES: Record<string, string> = {
   FORCE_EXPLOSION: 'Kraftstøt: smellet',
   FIRE: 'Ildkule: kula',
   FIRE_EXPLOSION: 'Ildkule: smellet',
+  SOLAR_BEAM: 'Solstråle (Solar Beam)',
   METEOR: 'Meteor',
   METEOR_EXPLOSION: 'Meteor: smellet',
   SHIELD: 'Skjold',

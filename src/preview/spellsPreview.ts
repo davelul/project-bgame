@@ -8,12 +8,14 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 import type { MagicSounds } from '../audio/MagicSounds';
 import type { FireSounds } from '../audio/FireSounds';
+import type { SolarBeamSounds } from '../audio/SolarBeamSounds';
 import { CutEffects } from '../magic/CutEffects';
 import { CutMagic } from '../magic/CutMagic';
 import { CUT } from '../magic/cutMath';
 import { Fireball } from '../magic/Fireball';
 import { FireCast } from '../magic/FireCast';
 import { ForceBlast } from '../magic/ForceBlast';
+import { SolarBeam } from '../magic/SolarBeam';
 import { PostFx } from '../render/PostFx';
 import { Eclipse } from '../magic/Eclipse';
 import { EclipseFx, KIT_HEIGHT, rockGeometry, TreeKit, type EclipseSource } from '../magic/EclipseFx';
@@ -98,6 +100,9 @@ scene.add(blast.group);
 const fireball = new Fireball(physics, quiet as unknown as FireSounds, self);
 const fireCast = new FireCast();
 scene.add(fireball.group, fireCast.group);
+const solarSparks = new Particles(1200, true);
+const solarBeam = new SolarBeam(physics, quiet as unknown as SolarBeamSounds, solarSparks, self);
+scene.add(solarBeam.group, solarSparks.points);
 // Dimensjonskuttet: øyet er der kameraet står i spillet (bak magikeren)
 const cutFx = new CutEffects(() => 0);
 const cutMagic = new CutMagic();
@@ -111,6 +116,10 @@ monsters.autoSpawn = false;
 const goo = new Particles(1500, false);
 const swarm = new Swarm(quiet as unknown as SwarmSounds, goo);
 scene.add(monsters.group, swarm.group, goo.points);
+solarBeam.onTick = (from, to, radius, dmg, push) => {
+  swarm.beam(from, to, radius, dmg, push);
+  monsters.beam(from, to, radius, dmg, push);
+};
 const HOME = new THREE.Vector3();
 const nothing = () => {};
 const monsterWorld: MonsterWorld = { physics, rng: Math.random, player: HOME, playerAlive: false, groundAt: () => 0, burningAt: () => false, hurtPlayer: nothing, slowPlayer: nothing, knockPlayer: nothing, playerMaxHp: 100, grabPlayer: () => false, hurtHeld: nothing, holdAt: nothing, releasePlayer: nothing, goo, dust: goo, shake: nothing };
@@ -283,7 +292,7 @@ function populateWide(): void {
 }
 
 // --- Regissøren ---------------------------------------------------------------------
-type Spell = 'force' | 'fire' | 'fizzle' | 'cutSide' | 'cutDiagonal' | 'cutDown' | 'eclipse' | 'eclipseBreak';
+type Spell = 'force' | 'fire' | 'fizzle' | 'cutSide' | 'cutDiagonal' | 'cutDown' | 'eclipse' | 'eclipseBreak' | 'solar';
 let spell: Spell = 'force';
 let running = false;
 let again = 0.6;
@@ -297,6 +306,8 @@ const chest = new THREE.Vector3();
 const tip = new THREE.Vector3();
 const palm = new THREE.Vector3();
 const aim = new THREE.Vector3();
+const solarFrom = new THREE.Vector3();
+const solarDir = new THREE.Vector3();
 function castForce(): void {
   who.cast('thrust');
   release = THRUST_RELEASE;
@@ -335,6 +346,19 @@ function direct(dt: number, real: number): void {
         who.stopCast();
       }
     }
+  }
+  // Solstråle (Solar Beam): samler gull ved stavtuppen og sveiper gjennom svermen
+  if (spell === 'solar' && again <= 0 && !solarBeam.active) {
+    populate();
+    solarBeam.begin();
+    who.castLevel = 0;
+    who.cast('solar');
+    again = 3.8;
+  }
+  if (solarBeam.active && spell !== 'solar') {
+    solarBeam.reset();
+    who.stopCast();
+    who.group.rotation.y = 0;
   }
   // Dimensjonskuttet: siktet sveipes fra A til B mens knappen holdes, og slippes
   const stroke = CUTS[spell];
@@ -400,13 +424,36 @@ function direct(dt: number, real: number): void {
   eclipseFx.update(eclipse.phase === 'idle' ? ECLIPSE_T.end + 2 : eclipse.t, dt, camera, chest);
   who.setLoop(running ? 'run' : 'idle');
 }
-/** Etter at figuren er flyttet: flammen følger hånden, og ildkula skytes når den er på staven. */
+/** Etter at figuren er flyttet: flammen følger hånden, og solstrålen sveiper fra stavtuppen. */
 function fireStep(dt: number): void {
+  if (solarBeam.active) {
+    const frac = Math.min(1, solarBeam.spent / solarBeam.maxDuration);
+    const yaw = solarBeam.firing ? Math.sin((frac - 0.5) * Math.PI) * 0.44 : -0.44;
+    who.group.rotation.y = yaw;
+    who.castLevel = solarBeam.animLevel;
+  } else if (spell !== 'solar') {
+    who.group.rotation.y = 0;
+  }
   who.group.updateMatrixWorld(true);
   who.model.joints.handL.getWorldPosition(palm);
   palm.y += 0.07;
   who.tipWorld(tip);
   if (fireCast.update(dt, palm, tip)) fireball.fire(tip, aimPoint());
+  if (solarBeam.active) {
+    const yaw = who.group.rotation.y;
+    const dist = atGround ? 7.5 : 14;
+    const ty = atGround ? 0.0 : 0.9;
+    solarFrom.set(0, 1.55, 0);
+    aim.set(-Math.sin(yaw) * dist, ty, -Math.cos(yaw) * dist);
+    solarDir.copy(aim).sub(solarFrom).normalize();
+    if (solarBeam.update(dt, tip, solarFrom, solarDir)) {
+      solarBeam.stop();
+      who.stopCast();
+      again = 1.2;
+    }
+  } else {
+    solarBeam.update(dt, tip, solarFrom, solarDir);
+  }
 }
 
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -465,8 +512,9 @@ function section(title: string, ...bs: HTMLButtonElement[]): void {
 const choose = (name: Spell) => {
   spell = name;
   again = 0.3;
-  // Kuttet ses derfra du står i spillet
+  // Kuttet og Solstråle ses best bak skulderen / fra siden
   if (name in CUTS && cam !== 'behind') setCam('behind');
+  if (name === 'solar' && cam !== 'behind' && cam !== 'side') setCam('behind');
   const ecl = name === 'eclipse' || name === 'eclipseBreak';
   if (ecl && cam !== 'game' && cam !== 'valley') setCam('game');
   if (!ecl && cam === 'game') setCam('side');
@@ -474,8 +522,12 @@ const choose = (name: Spell) => {
     eclipse.reset();
     eclipseFx.reset();
   }
+  if (name !== 'solar') {
+    solarBeam.reset();
+    who.group.rotation.y = 0;
+  }
   forestGroup.visible = forestStones.visible = forestStoneLines.visible = ecl;
-  if (!(name in CUTS) && !ecl) {
+  if (!(name in CUTS) && !ecl && name !== 'solar') {
     monsters.clear();
     swarm.clear();
   }
@@ -490,6 +542,7 @@ const KEYS: [string, Spell, string][] = [
   ['6', 'cutDown', 'Cut: overhead'],
   ['7', 'eclipse', 'Eclipse'],
   ['8', 'eclipseBreak', 'Eclipse: let go too early'],
+  ['9', 'solar', 'Solar Beam'],
 ];
 for (const [key, name, label] of KEYS) {
   const b = button('', () => spell === name, () => choose(name));
@@ -517,6 +570,8 @@ hint.textContent = 'Drag to look around, scroll to zoom, right-drag to move. The
 panel.append(hint);
 const params = new URLSearchParams(location.search);
 if (params.get('ui') === '0') panel.style.display = bar.style.display = 'none';
+const initSpell = (params.get('spell') ?? (window as unknown as { __DEFAULT_SPELL?: string }).__DEFAULT_SPELL) as Spell | undefined;
+if (initSpell && KEYS.some(([, n]) => n === initSpell)) choose(initSpell);
 refresh();
 
 window.addEventListener('resize', () => {
@@ -547,6 +602,8 @@ function step(real: number): void {
   swarm.update(dt, swarmWorld);
   goo.update(dt);
   goo.setViewportHeight(view.clientHeight, camera.fov);
+  solarSparks.update(dt);
+  solarSparks.setViewportHeight(view.clientHeight, camera.fov);
   blast.update(dt, fixed * 60);
   fireball.update(dt, fixed * 60);
 }
