@@ -17,6 +17,7 @@ import { PhysicsWorld } from './physics/PhysicsWorld';
 import { CameraRig } from './player/CameraRig';
 import { BODY, PlayerController } from './player/PlayerController';
 import { Viewmodel } from './player/Viewmodel';
+import { THRUST_RELEASE } from './player/apprentice/poses';
 import { Wizard } from './player/Wizard';
 import { Renderer } from './render/Renderer';
 import { Particles } from './fx/Particles';
@@ -25,6 +26,7 @@ import { BreakSounds } from './audio/BreakSounds';
 import { HealthSounds } from './audio/HealthSounds';
 import { FireSounds } from './audio/FireSounds';
 import { Fireball } from './magic/Fireball';
+import { FireCast } from './magic/FireCast';
 import { Shield } from './magic/Shield';
 import { Teleport } from './magic/Teleport';
 import { AreaTeleport } from './magic/AreaTeleport';
@@ -33,7 +35,7 @@ import { TeleportSounds } from './audio/TeleportSounds';
 import { SHIELD } from './magic/shieldMath';
 import { ShieldSounds } from './audio/ShieldSounds';
 import { HouseSounds } from './audio/HouseSounds';
-import { FIRE_EXPLOSION, FORCE_EXPLOSION, METEOR, METEOR_EXPLOSION, shakeAt, type Explosion } from './magic/blast';
+import { FIRE_CHARGE, FIRE_EXPLOSION, FORCE_EXPLOSION, METEOR, METEOR_EXPLOSION, shakeAt, type Explosion } from './magic/blast';
 import { Meteor } from './magic/Meteor';
 import { BlackHole } from './magic/BlackHole';
 import { VoidSounds } from './audio/VoidSounds';
@@ -433,7 +435,7 @@ async function main(): Promise<void> {
 
   // --- Magi: kraftstøt på venstreklikk -------------------------------------
   const magicSounds = new MagicSounds(audio);
-  const blast = new ForceBlast(physics, sparks, dust, magicSounds, player.collider);
+  const blast = new ForceBlast(physics, magicSounds, player.collider);
   gfx.scene.add(blast.group);
   const aimRay = new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 });
   const aimFrom = new THREE.Vector3();
@@ -466,8 +468,13 @@ async function main(): Promise<void> {
   const wheel = new SpellWheel();
   let wheelHover: number | null = null;
   const fireSounds = new FireSounds(audio);
-  const fireball = new Fireball(physics, sparks, dust, fireSounds, player.collider);
+  const fireball = new Fireball(physics, fireSounds, player.collider);
   gfx.scene.add(fireball.group);
+  // Ildkula før den skytes: flammen i hånden, og veien over på staven
+  const fireCast = new FireCast();
+  gfx.scene.add(fireCast.group);
+  const palm = new THREE.Vector3();
+  const fireTip = new THREE.Vector3();
   // Kraftskjoldet: prosjektiler preller av, ting dyttes ut, smell utenfra gjør ikke vondt
   const shield = new Shield(physics, new ShieldSounds(audio), sparks);
   gfx.scene.add(shield.group);
@@ -495,6 +502,21 @@ async function main(): Promise<void> {
     }
   }
 
+  /** Sikter rett frem fra midten av skjermen (der siktet er), og finner tuppen av staven. */
+  function aimNow(): void {
+    gfx.camera.getWorldPosition(aimFrom);
+    gfx.camera.getWorldDirection(aimDir);
+    aimRay.origin = { x: aimFrom.x, y: aimFrom.y, z: aimFrom.z };
+    aimRay.dir = { x: aimDir.x, y: aimDir.y, z: aimDir.z };
+    const hit = physics.world.castRay(aimRay, 90, true, undefined, undefined, player.collider);
+    aimTo.copy(aimFrom).addScaledVector(aimDir, hit ? hit.timeOfImpact : 90);
+    if (rig.bodyVisibility < 0.35) viewmodel.tipWorld(tip);
+    else wizard.tipWorld(tip);
+  }
+  /** Kraftstøt som er kastet, men ikke har forlatt staven ennå: tid igjen (s) og hvor mange. */
+  let forceWait = 0;
+  let forceShots = 0;
+
   /** Kaster den valgte trylleformelen mot siktet. */
   function castSpell(): void {
     // Slukt: hver formel du kaster gir ham vondt i magen (og teleport virker ikke derfra)
@@ -504,27 +526,23 @@ async function main(): Promise<void> {
       if (spells.current.id === 'teleport') return;
     }
     if (!spells.ready()) return;
-    // Sikte: rett frem fra midten av skjermen (der siktet er)
-    gfx.camera.getWorldPosition(aimFrom);
-    gfx.camera.getWorldDirection(aimDir);
-    aimRay.origin = { x: aimFrom.x, y: aimFrom.y, z: aimFrom.z };
-    aimRay.dir = { x: aimDir.x, y: aimDir.y, z: aimDir.z };
-    const hit = physics.world.castRay(aimRay, 90, true, undefined, undefined, player.collider);
-    aimTo.copy(aimFrom).addScaledVector(aimDir, hit ? hit.timeOfImpact : 90);
-    const firstPerson = rig.bodyVisibility < 0.35;
-    if (firstPerson) viewmodel.tipWorld(tip);
-    else wizard.tipWorld(tip);
+    aimNow();
     let cast = false;
     switch (spells.current.id) {
       case 'force':
-        // Flere støt i en vifte når formelen er oppgradert
-        cast = fan(projectiles(build, 'force') + bonus.extraCast, (to) => blast.fire(tip, to, true));
+        // Støtet forlater staven et øyeblikk etter klikket, midt i stavstøtet.
+        // Flere støt i en vifte når formelen er oppgradert.
+        forceShots = projectiles(build, 'force') + bonus.extraCast;
+        forceWait = THRUST_RELEASE;
+        cast = true;
         break;
       case 'fire':
-        cast = fan(projectiles(build, 'fire') + bonus.extraCast, (to) => {
-          fireball.fire(tip, to);
-          return true;
-        });
+        // Ildkula må tennes og temmes i hånden først: hold knappen inne (se frame-løkka)
+        if (!fireCast.busy) {
+          fireCast.begin();
+          wizard.turnTo(rig.yaw);
+          wizard.who.cast('charge');
+        }
         break;
       case 'teleport': {
         if (area.active) {
@@ -1425,7 +1443,7 @@ async function main(): Promise<void> {
       // Vannet bremser deg ikke, men du plasker og lager ringer når du vasser
       const wading = Math.min(water.depthAt(player.feet.x, player.feet.z), water.pool.level - player.feet.y) > 0.05;
       // Slim (Slimkongens pøler) gjør deg treg
-      wish.multiplyScalar(slowMul);
+      wish.multiplyScalar(slowMul * (fireCast.phase === 'charge' ? FIRE_CHARGE.slow : 1));
       slowMul = 1;
 
       // Vær og vann påvirker ikke hvordan du beveger deg: alltid fullt grep, ingen vind som dytter
@@ -1591,7 +1609,42 @@ async function main(): Promise<void> {
       brookNear = nearestOnLine(feet.x, feet.z, BROOK.points);
       ambience.setBrook(brookNear.x, brookBed(brookNear.t) + BROOK.water, brookNear.z);
       ambience.setListener(feet.x, feet.z);
+      if (forceWait > 0) {
+        forceWait -= frameDt;
+        if (forceWait <= 0) {
+          aimNow();
+          fan(forceShots, (to) => blast.fire(tip, to, true));
+        }
+      }
       blast.update(frameDt, alpha);
+      if (fireCast.phase !== 'idle') {
+        if (fireCast.phase === 'charge') {
+          wizard.turnTo(rig.yaw);
+          wizard.who.castLevel = fireCast.level;
+          const stopped = !playing || faintT >= 0 || wheel.open || spells.current.id !== 'fire';
+          if (!stopped && !input.held('attack') && fireCast.ready) {
+            // Under kontroll og sluppet: flammen flyr over på staven og skytes
+            fireCast.release();
+            wizard.who.cast('fire');
+            viewmodel.cast();
+          } else if (stopped || !input.held('attack')) {
+            // Sluppet for tidlig (eller avbrutt): flammen slukner
+            fireCast.fizzle();
+            wizard.who.stopCast();
+          }
+        }
+        // I førsteperson synes ikke hånden: da brenner flammen på staven
+        if (rig.bodyVisibility < 0.35) viewmodel.tipWorld(palm), fireTip.copy(palm);
+        else wizard.palmWorld(palm), wizard.tipWorld(fireTip);
+        if (fireCast.update(frameDt, palm, fireTip)) {
+          aimNow();
+          fan(projectiles(build, 'fire') + bonus.extraCast, (to) => {
+            fireball.fire(tip, to);
+            return true;
+          });
+          spells.trigger();
+        }
+      }
       fireball.update(frameDt, alpha);
       // Ringen som viser hvor meteoren treffer
       const meteorAim = playing && faintT < 0 && !wheel.open && spells.current.id === 'meteor';

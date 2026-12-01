@@ -8,7 +8,6 @@ export type Foot = 'left' | 'right';
 /** Hvilken bevegelse hver trylleformel bruker (korte utgaver av de store trylleanimasjonene). */
 const CASTS: Record<string, CastKind> = {
   force: 'thrust',
-  fire: 'thrust',
   shield: 'raise',
   teleport: 'snap',
   cut: 'cut',
@@ -98,6 +97,14 @@ export class Wizard {
   /** Kort tryllebevegelse oppå det han ellers gjør. `spell` er formelens id. */
   cast(spell = 'force'): void {
     this.who.cast(CASTS[spell] ?? 'thrust');
+  }
+
+  /** Rett over venstre håndflate, der ildkula tennes. */
+  palmWorld(out: THREE.Vector3): THREE.Vector3 {
+    this.group.updateMatrixWorld(true);
+    this.who.model.joints.handL.getWorldPosition(out);
+    out.y += 0.07;
+    return out;
   }
 
   /** Hvor magien kommer ut (toppen av staven). */

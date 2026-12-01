@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 import { ApprenticeModel, BODY, type DangleSpec } from './ApprenticeModel';
-import { castOver, CLIPS, ease, FINGERS, GAITS, STAND, type CastKind, type ClipName, type Pose, type Vec } from './poses';
+import { castDuration, castOver, CLIPS, FINGERS, GAITS, STAND, type CastKind, type ClipName, type Pose, type Vec } from './poses';
 
 /**
  * Lærlingen i bevegelse: tar en positur (se poses.ts) og finner leddvinklene.
@@ -288,6 +288,8 @@ export class Apprentice {
   pace = 1;
   private castKind: CastKind | null = null;
   private castT = 0;
+  /** Hvor mye stivere fjærene i overkroppen er akkurat nå (1 = vanlig). */
+  private haste = 1;
 
   /**
    * Bytter det han holder på med (stå, gå, løpe, i lufta) uten å avbryte en
@@ -307,8 +309,22 @@ export class Apprentice {
 
   /** Et kjapt kast oppå det han ellers gjør (spillet): overkroppen snerter til og faller tilbake. */
   cast(kind: CastKind): void {
+    // Fra lading til avfyring: ingen ny start, kroppen fortsetter fra der den er
     this.castKind = kind;
     this.castT = 0;
+  }
+
+  /** Hvor langt ladingen er kommet (0–1) for kast som holdes (se `charge`). */
+  castLevel = 0;
+
+  /** Avbryter et kast som holdes (flammen sluknet): kroppen glir tilbake. */
+  stopCast(): void {
+    this.castKind = null;
+  }
+
+  /** Kastet som spilles nå, og hvor lenge det har vart (s). */
+  get casting(): { kind: CastKind; t: number } | null {
+    return this.castKind ? { kind: this.castKind, t: this.castT } : null;
   }
 
   /** Hvor i steget han er (hele sykluser venstre + høyre), eller −1 når han ikke går. */
@@ -388,13 +404,13 @@ export class Apprentice {
       }
     } else target = clip.pose(this.t, this.time);
     if (this.castKind) {
-      // Snert inn, hold et øyeblikk, og slipp rolig
       this.castT += dt;
-      const c = this.castT;
-      const w = c < 0.09 ? ease(c / 0.09) : c < 0.3 ? 1 : 1 - ease((c - 0.3) / 0.36);
-      if (c >= 0.66) this.castKind = null;
-      else target = castOver(target, this.castKind, w, this.time);
+      if (this.castT >= castDuration(this.castKind)) this.castKind = null;
+      else target = castOver(target, this.castKind, this.castT, this.time, this.castLevel);
     }
+    // Et kast er kjappere enn fjærene: staven og armene får henge mindre etter mens det snerter til
+    const snappy = this.castKind !== null && this.castKind !== 'charge' && this.castT < 0.4;
+    this.haste += ((snappy ? 2.4 : 1) - this.haste) * Math.min(1, dt * (snappy ? 40 : 6));
     this.pose = this.follow(target, dt);
     this.apply(this.pose, dt);
   }
@@ -428,7 +444,8 @@ export class Apprentice {
     const h = dt / steps;
     const res = {} as Record<string, number | number[]>;
     for (const k of KEYS) {
-      const [omega, zeta, soft] = SPRING[k];
+      const [base, zeta, soft] = SPRING[k];
+      const omega = soft || k === 'staffPos' || k === 'tR' ? base * this.haste : base;
       const v = this.val[k]!;
       const w = this.vel[k]!;
       const t = tg[k]!;

@@ -652,52 +652,192 @@ export const CLIPS: Record<ClipName, Clip> = {
 // --- Kjappe kast i spillet ------------------------------------------------------
 
 /** Formlene kastes midt i løpet: da legges bare overkroppen fra trylle-stillingen oppå gangen. */
-export type CastKind = 'thrust' | 'raise' | 'claw' | 'slam' | 'snap' | 'cut';
+export type CastKind = 'thrust' | 'raise' | 'claw' | 'slam' | 'snap' | 'cut' | 'charge' | 'fire';
 
-/** Støter staven frem som en lanse (kraftstøt og ildkule). */
-function thrust(): Pose {
-  const dir = norm([0.04, 0.26, -1]);
-  const t = 0.92;
-  const grip: Vec = [0.21, 1.3, -0.5];
-  return make(STAND, {
-    spine: [-0.2, -0.3, 0],
-    head: [0.1, 0.2, 0],
-    staffPos: [grip[0] - dir[0] * t, grip[1] - dir[1] * t, grip[2] - dir[2] * t],
-    staffDir: dir,
-    gripR: 1,
-    tR: t,
+/** Når kraftstøtet forlater staven (s etter at kastet startet). */
+export const THRUST_RELEASE = 0.08;
+/** Ildkula: flammen flyr fra venstre hånd til staven, og skytes (s etter at knappen slippes). */
+export const FIRE_T = { transfer: 0.2, launch: 0.24, thrust: 0.34, end: 0.74 };
+
+/** Staven holdt i høyre hånd med grepet i `grip` og retningen `dir`. */
+function lance(grip: Vec, dir: Vec, t = 0.92): Partial<Pose> {
+  const d = norm(dir);
+  return { staffPos: [grip[0] - d[0] * t, grip[1] - d[1] * t, grip[2] - d[2] * t], staffDir: d, gripR: 1, tR: t };
+}
+
+/**
+ * Kraftstøtet i tre steg: sikt (staven trekkes kjapt litt bakover og kroppen
+ * vrir seg), støt (staven rett fram som en lanse) og rekyl (tuppen hever seg
+ * litt og trekker et lysbånd etter seg). `c` er tiden siden kastet startet.
+ */
+function thrust(c: number): Pose {
+  const aim = make(STAND, {
+    spine: [-0.05, -0.18, 0],
+    head: [0.06, 0.14, 0],
+    ...lance([0.25, 1.24, -0.3], [0.07, 0.34, -1]),
     gripL: 0,
-    handL: [-0.2, -0.36, 0.16],
+    handL: [-0.08, -0.4, -0.12],
+    handRotL: [0.2, 0.3, 0],
+    elbowL: [-0.8, 0, 0.6],
+    elbowR: [0.9, -0.3, 0.6],
+    fingersL: FINGERS.relax,
+    glow: 0.65,
+    gold: 0,
+    trail: 0,
+  });
+  const out = make(aim, {
+    spine: [-0.22, 0.2, 0],
+    head: [0.12, -0.14, 0],
+    ...lance([0.2, 1.3, -0.58], [0.03, 0.2, -1]),
+    handL: [-0.24, -0.34, 0.22],
     handRotL: [0.3, 0.6, 0],
     elbowL: [-0.8, 0, 0.7],
     elbowR: [0.9, -0.5, 0.3],
     fingersL: FINGERS.open,
     glow: 1,
-    gold: 0,
     trail: 0.6,
   });
+  const recoil = make(out, {
+    spine: [-0.1, 0.06, 0],
+    head: [0.08, -0.04, 0],
+    ...lance([0.21, 1.33, -0.44], [0.04, 0.38, -1]),
+    handL: [-0.16, -0.4, 0.1],
+    glow: 0.35,
+    trail: 0,
+  });
+  return seq(c, [[0, aim], [0.06, aim], [0.14, out, snapOut], [0.2, out], [0.34, recoil]]);
+}
+
+/** Skulderen til venstre arm når han står (meter fra bakken), til å regne ut hvor hånden skal. */
+const SHOULDER_L: Vec = [-0.168, 1.42, 0];
+const STAFF_LEN = 1.95;
+
+/**
+ * Ildkula lades: han tenner en vill flamme i den åpne venstre hånden foran
+ * brystet (staven lavt og rolig i høyre), og krummer så fingrene rundt den
+ * mens den samler seg og staven løftes klar. `level` er ladingen (0–1).
+ */
+function charge(level: number, time: number): Pose {
+  const ignite = make(STAND, {
+    spine: [-0.04, 0.16, 0],
+    head: [0.16, 0.2, 0],
+    ...lance([0.36, 0.98, 0.02], [0.12, 1, 0.34], 1.0),
+    gripL: 0,
+    // Hånden litt ut til venstre, så flammen synes forbi skulderen også bakfra
+    handL: [-0.1, -0.15, -0.38],
+    handRotL: [-0.25, 1.5, 0],
+    elbowL: [-0.6, -1, 0.2],
+    elbowR: [0.8, -0.2, 0.8],
+    fingersL: FINGERS.open,
+    glow: 0.4,
+    gold: 1,
+  });
+  // Hånden dirrer av å holde på ilden
+  const shake = Math.sin(time * 41) * 0.005 + Math.sin(time * 29 + 1) * 0.004;
+  const half = FINGERS.open.map((v, i) => lerp(v, FINGERS.claw[i]!, 0.55));
+  const control = make(ignite, {
+    spine: [-0.08, 0.12, 0],
+    head: [0.14, 0.14, 0],
+    ...lance([0.37, 1.16, -0.1], [0.1, 1, -0.2], 1.0),
+    handL: [-0.12 + shake, -0.11 + shake * 0.6, -0.4],
+    elbowR: [0.9, -0.2, 0.5],
+    fingersL: half,
+    glow: 0.95,
+  });
+  const k = clamp01(level);
+  if (k < 0.35) return blend(ignite, make(ignite, { glow: 0.65 }), k / 0.35);
+  return blend(make(ignite, { glow: 0.65 }), control, ease((k - 0.35) / 0.65));
+}
+
+/**
+ * Ildkula skytes: staven føres skrått fram foran kroppen mens venstre hånd
+ * sveiper flammen inn på krystallen, så et eksplosivt støt fram med venstre
+ * arm slått bakover, og til slutt fjærer staven opp av rekylen.
+ */
+function fire(c: number, time: number): Pose {
+  const from = charge(1, time);
+  // Staven skrått fram: tuppen foran venstre skulder, der hånden møter den
+  const across = lance([0.2, 1.16, -0.4], [-0.42, 0.62, -0.5], 1.0);
+  const d = across.staffDir!;
+  const b = across.staffPos!;
+  const tip: Vec = [b[0] + d[0] * STAFF_LEN, b[1] + d[1] * STAFF_LEN, b[2] + d[2] * STAFF_LEN];
+  const give = make(from, {
+    spine: [-0.1, 0.02, 0],
+    head: [0.08, 0.1, 0],
+    ...across,
+    handL: [tip[0] - SHOULDER_L[0] + 0.02, tip[1] - SHOULDER_L[1] - 0.1, tip[2] - SHOULDER_L[2] + 0.07],
+    handRotL: [-0.1, 1.2, 0],
+    elbowL: [-0.9, -0.5, 0.2],
+    elbowR: [0.9, -0.4, 0.4],
+    fingersL: FINGERS.open,
+    glow: 1,
+    gold: 1,
+  });
+  const launch = make(give, {
+    spine: [-0.26, 0.24, 0],
+    head: [0.16, -0.16, 0],
+    ...lance([0.2, 1.3, -0.62], [0.03, 0.18, -1]),
+    handL: [-0.3, -0.26, 0.42],
+    handRotL: [0.3, 0.7, 0],
+    elbowL: [-0.9, 0.2, 0.7],
+    elbowR: [0.9, -0.5, 0.3],
+    trail: 0.6,
+    wind: 7,
+  });
+  const recoil = make(launch, {
+    spine: [-0.04, 0.04, 0],
+    head: [0.06, -0.04, 0],
+    ...lance([0.22, 1.36, -0.36], [0.05, 0.62, -1]),
+    handL: [-0.14, -0.42, 0.12],
+    fingersL: FINGERS.relax,
+    glow: 0.5,
+    trail: 0,
+    wind: 0,
+  });
+  const rest = make(recoil, { ...lance([0.24, 1.26, -0.34], [0.05, 0.75, -0.8]), glow: 0.1 });
+  return seq(c, [[0, from], [FIRE_T.transfer, give, ease], [FIRE_T.launch, give], [FIRE_T.thrust, launch, snapOut], [0.5, recoil, overshoot], [FIRE_T.end, rest]]);
 }
 
 const UPPER: (keyof Pose)[] = ['spine', 'head', 'handL', 'handR', 'handRotL', 'handRotR', 'elbowL', 'elbowR', 'gripL', 'gripR', 'tL', 'tR', 'staffPos', 'staffDir', 'fingersL', 'fingersR', 'glow', 'gold', 'spark', 'trail'];
 /** Kast med den ledige venstrehånden: staven bæres som før. */
 const LEFT: (keyof Pose)[] = ['head', 'handL', 'handRotL', 'elbowL', 'gripL', 'fingersL', 'glow', 'gold', 'spark'];
 
-const CASTS: Record<CastKind, { keys: (keyof Pose)[]; pose: (time: number) => Pose }> = {
-  thrust: { keys: UPPER, pose: thrust },
-  raise: { keys: UPPER, pose: (time) => raise(0.8, time) },
-  slam: { keys: UPPER, pose: (time) => slam(0.46, time) },
-  cut: { keys: UPPER, pose: (time) => cut(CUT_T.wind + 0.08, time) },
-  claw: { keys: LEFT, pose: (time) => claw(0.5, time) },
-  snap: { keys: LEFT, pose: (time) => snap(0.52, time) },
+/** Kort kast: snert inn, hold et øyeblikk, og slipp rolig. */
+const quick = (c: number) => (c < 0.09 ? ease(c / 0.09) : c < 0.3 ? 1 : 1 - ease((c - 0.3) / 0.36));
+const WITH_WIND: (keyof Pose)[] = [...UPPER, 'wind'];
+
+interface Cast {
+  keys: (keyof Pose)[];
+  /** `c` = tiden siden kastet startet (s), `level` = ladingen for kast som holdes. */
+  pose: (time: number, c: number, level: number) => Pose;
+  /** Hvor mye av kastet som legges oppå gangen (0–1). */
+  weight: (c: number) => number;
+  /** Så lenge varer det (s). Uendelig = holdes til det slippes. */
+  duration: number;
+}
+
+const CASTS: Record<CastKind, Cast> = {
+  thrust: { keys: UPPER, pose: (_time, c) => thrust(c), weight: (c) => (c < 0.04 ? ease(c / 0.04) : c < 0.3 ? 1 : 1 - ease((c - 0.3) / 0.3)), duration: 0.6 },
+  raise: { keys: UPPER, pose: (time) => raise(0.8, time), weight: quick, duration: 0.66 },
+  slam: { keys: UPPER, pose: (time) => slam(0.46, time), weight: quick, duration: 0.66 },
+  cut: { keys: UPPER, pose: (time) => cut(CUT_T.wind + 0.08, time), weight: quick, duration: 0.66 },
+  claw: { keys: LEFT, pose: (time) => claw(0.5, time), weight: quick, duration: 0.66 },
+  snap: { keys: LEFT, pose: (time) => snap(0.52, time), weight: quick, duration: 0.66 },
+  charge: { keys: UPPER, pose: (time, _c, level) => charge(level, time), weight: (c) => ease(c / 0.16), duration: Infinity },
+  fire: { keys: WITH_WIND, pose: (time, c) => fire(c, time), weight: (c) => (c < 0.6 ? 1 : 1 - ease((c - 0.6) / 0.34)), duration: 0.94 },
 };
 
-/** Legger et kast oppå en positur (w = 0–1): beina og hofta fortsetter med sitt. */
-export function castOver(base: Pose, kind: CastKind, w: number, time: number): Pose {
+/** Hvor lenge et kast varer (s). */
+export const castDuration = (kind: CastKind): number => CASTS[kind].duration;
+
+/** Legger et kast oppå en positur: beina og hofta fortsetter med sitt. `c` er tiden siden kastet startet. */
+export function castOver(base: Pose, kind: CastKind, c: number, time: number, level = 0): Pose {
+  const cast = CASTS[kind];
+  const w = cast.weight(c);
   if (w <= 0) return base;
-  const c = CASTS[kind];
-  const top = c.pose(time) as unknown as Record<string, number | number[]>;
+  const top = cast.pose(time, c, level) as unknown as Record<string, number | number[]>;
   const out = { ...base } as unknown as Record<string, number | number[]>;
-  for (const key of c.keys) {
+  for (const key of cast.keys) {
     const a = out[key]!;
     const b = top[key]!;
     out[key] = typeof a === 'number' ? lerp(a, b as number, w) : a.map((v, i) => lerp(v, (b as number[])[i]!, w));

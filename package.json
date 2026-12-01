@@ -12,6 +12,7 @@
     "king": "vite --open /king.html",
     "spider": "vite --open /spider.html",
     "spiders": "vite --open /spiders.html",
+    "spells": "vite --open /spells.html",
     "trollboss": "vite --open /trollboss.html",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
