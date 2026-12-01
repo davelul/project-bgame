@@ -52,6 +52,7 @@ import { Hud } from './ui/Hud';
 import { Ragdoll } from './player/Ragdoll';
 import { FpsCounter } from './ui/FpsCounter';
 import { Menus, type Profile } from './ui/Menus';
+import { menuArt } from './ui/MenuArt';
 import { Swarm, type SwarmWorld } from './enemies/Swarm';
 import { SwarmSounds } from './audio/SwarmSounds';
 import { Survival } from './game/Survival';
@@ -309,6 +310,8 @@ async function main(): Promise<void> {
     if (to === 'paused') ui.play('pause');
     menus.showMain(to === 'menu');
     menus.showPause(to === 'paused');
+    // Det malte bildet ligger bak menyen og toner rett inn i skogen ved start
+    menuArt()?.show(to === 'menu');
     fps.setVisible(settings.showFps && to !== 'menu');
     hud.setVisible(to !== 'menu' && to !== 'intro');
     survival.setVisible(to !== 'menu');
@@ -1752,7 +1755,8 @@ async function main(): Promise<void> {
       paintUniforms.uWind.value.set(Math.cos(weather.windAngle), Math.sin(weather.windAngle), 0.25 + weather.strength * 0.75 + ambience.gust * 0.1);
       gfx.camera.getWorldPosition(paintUniforms.uPaintEye.value);
       audio.updateListener(gfx.camera);
-      gfx.render();
+      // Bak det malte menybildet trengs ikke 3D-verdenen å tegnes
+      if (!menuArt()?.covering) gfx.render();
       fps.update(frameDt);
     },
   });
@@ -1788,7 +1792,11 @@ async function main(): Promise<void> {
   orbs.clear();
   loop.start();
 
-  document.getElementById('loading')?.remove();
+  // Lasteskjermen toner over i hovedmenyen oppå det samme bildet
+  const loading = document.getElementById('loading');
+  loading?.classList.add('done');
+  document.body.classList.remove('is-loading');
+  window.setTimeout(() => loading?.remove(), 900);
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
@@ -1797,6 +1805,6 @@ async function main(): Promise<void> {
 
 main().catch((err) => {
   console.error(err);
-  const el = document.getElementById('loading');
+  const el = document.querySelector('#loading .loading-text') ?? document.getElementById('loading');
   if (el) el.textContent = `Something went wrong: ${String(err)}`;
 });
