@@ -7,6 +7,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 import type { MagicSounds } from '../audio/MagicSounds';
+import type { FireSounds } from '../audio/FireSounds';
+import { Fireball } from '../magic/Fireball';
+import { FireCast } from '../magic/FireCast';
 import { ForceBlast } from '../magic/ForceBlast';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { Apprentice } from '../player/apprentice/Apprentice';
@@ -75,14 +78,23 @@ const who = new Apprentice();
 scene.add(who.group);
 const blast = new ForceBlast(physics, quiet, self);
 scene.add(blast.group);
+const fireball = new Fireball(physics, quiet as unknown as FireSounds, self);
+const fireCast = new FireCast();
+scene.add(fireball.group, fireCast.group);
 
 // --- Regissøren ---------------------------------------------------------------------
-type Spell = 'force';
+type Spell = 'force' | 'fire' | 'fizzle';
 let spell: Spell = 'force';
 let running = false;
 let again = 0.6;
 let release = -1;
+/** Ildkula: hvor lenge knappen har vært holdt (s), eller −1 når den ikke holdes. */
+let held = -1;
+/** Sikter han i bakken foran steinen (for å vise svimerket)? */
+let atGround = false;
+const aimPoint = () => (atGround ? aim.set(0, 0, -6.5) : aim.copy(TARGET).setY(1.25));
 const tip = new THREE.Vector3();
+const palm = new THREE.Vector3();
 const aim = new THREE.Vector3();
 function castForce(): void {
   who.cast('thrust');
@@ -99,10 +111,39 @@ function direct(dt: number): void {
     if (release < 0) {
       who.group.updateMatrixWorld(true);
       who.tipWorld(tip);
-      blast.fire(tip, aim.copy(TARGET).setY(1.25), true);
+      blast.fire(tip, aimPoint(), true);
+    }
+  }
+  // Ildkula: knappen holdes til flammen er under kontroll (og litt til), eller slippes for tidlig
+  if (spell !== 'force' && again <= 0 && !fireCast.busy) {
+    fireCast.begin();
+    who.cast('charge');
+    held = 0;
+    again = spell === 'fire' ? 3.4 : 2.2;
+  }
+  if (held >= 0) {
+    held += dt;
+    who.castLevel = fireCast.level;
+    if (held >= (spell === 'fire' ? 1.35 : 0.42) || spell === 'force') {
+      held = -1;
+      if (fireCast.ready) {
+        fireCast.release();
+        who.cast('fire');
+      } else {
+        fireCast.fizzle();
+        who.stopCast();
+      }
     }
   }
   who.setLoop(running ? 'run' : 'idle');
+}
+/** Etter at figuren er flyttet: flammen følger hånden, og ildkula skytes når den er på staven. */
+function fireStep(dt: number): void {
+  who.group.updateMatrixWorld(true);
+  who.model.joints.handL.getWorldPosition(palm);
+  palm.y += 0.07;
+  who.tipWorld(tip);
+  if (fireCast.update(dt, palm, tip)) fireball.fire(tip, aimPoint());
 }
 
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -161,7 +202,11 @@ const choose = (name: Spell) => {
   again = 0.3;
   refresh();
 };
-const KEYS: [string, Spell, string][] = [['1', 'force', 'Force Blast']];
+const KEYS: [string, Spell, string][] = [
+  ['1', 'force', 'Force Blast'],
+  ['2', 'fire', 'Fireball'],
+  ['3', 'fizzle', 'Fireball: let go too early'],
+];
 for (const [key, name, label] of KEYS) {
   const b = button('', () => spell === name, () => choose(name));
   const k = document.createElement('kbd');
@@ -180,6 +225,7 @@ section(
   button('Slow motion', () => slow, () => (slow = !slow)),
   button('Pause', () => paused, () => (paused = !paused)),
   button('Cast while running', () => running, () => (running = !running)),
+  button('Aim at the ground', () => atGround, () => (atGround = !atGround)),
 );
 panel.append(stats);
 const hint = document.createElement('small');
@@ -201,12 +247,15 @@ function step(dt: number): void {
   (sky.material as THREE.ShaderMaterial).uniforms.uTime!.value += dt;
   direct(dt);
   who.update(dt);
+  fireStep(dt);
   fixed += dt;
   while (fixed >= 1 / 60) {
     fixed -= 1 / 60;
     blast.fixedUpdate(1 / 60);
+    fireball.fixedUpdate(1 / 60);
   }
   blast.update(dt, fixed * 60);
+  fireball.update(dt, fixed * 60);
 }
 
 const clock = new THREE.Clock();
@@ -246,6 +295,7 @@ frame();
     again = 0;
   },
   run: (on: boolean) => (running = on),
+  ground: (on: boolean) => (atGround = on),
   advance: (seconds: number) => {
     for (let t = 0; t < seconds - 1e-6; t += 1 / 120) step(1 / 120);
   },

@@ -723,7 +723,8 @@ function charge(level: number, time: number): Pose {
     head: [0.16, 0.2, 0],
     ...lance([0.36, 0.98, 0.02], [0.12, 1, 0.34], 1.0),
     gripL: 0,
-    handL: [0.1, -0.2, -0.36],
+    // Hånden litt ut til venstre, så flammen synes forbi skulderen også bakfra
+    handL: [-0.1, -0.15, -0.38],
     handRotL: [-0.25, 1.5, 0],
     elbowL: [-0.6, -1, 0.2],
     elbowR: [0.8, -0.2, 0.8],
@@ -738,7 +739,7 @@ function charge(level: number, time: number): Pose {
     spine: [-0.08, 0.12, 0],
     head: [0.14, 0.14, 0],
     ...lance([0.37, 1.16, -0.1], [0.1, 1, -0.2], 1.0),
-    handL: [0.09 + shake, -0.17 + shake * 0.6, -0.38],
+    handL: [-0.12 + shake, -0.11 + shake * 0.6, -0.4],
     elbowR: [0.9, -0.2, 0.5],
     fingersL: half,
     glow: 0.95,

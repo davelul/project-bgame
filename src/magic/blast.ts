@@ -103,6 +103,14 @@ export const FIRE = tune('spells', 'FIRE', {
   range: 80,
 } as const);
 
+/** Ildkula må lades i hånden før den kan skytes. */
+export const FIRE_CHARGE = tune('spells', 'FIRE_CHARGE', {
+  /** Så lenge må knappen holdes før flammen er under kontroll (s). Slippes den før, slukner flammen. */
+  time: 0.85,
+  /** Så fort han går mens han lader (1 = vanlig fart). */
+  slow: 0.8,
+} as const);
+
 export const FIRE_EXPLOSION: Explosion = tune('spells', 'FIRE_EXPLOSION', {
   element: 'fire',
   radius: 5,

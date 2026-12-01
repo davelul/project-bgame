@@ -376,3 +376,99 @@ export function tailMaterial(core: THREE.ColorRepresentation, mid: THREE.ColorRe
     toneMapped: false,
   });
 }
+
+/**
+ * En tegnet flamme: en kule der toppen (+y) dras ut i tunger som slikker
+ * oppover. `uWild` (0–1) er hvor vill den er: 1 = høye, urolige tunger,
+ * 0 = en tett, rund ball som virvler. Flere lag i ulike farger og
+ * størrelser utenpå hverandre gir flammen dybde (rødt ytterst, gult innerst):
+ * lagene skriver ikke dybde, så de indre tegnes oppå de ytre (`renderOrder`).
+ */
+export function flameMaterial(color: THREE.ColorRepresentation, edge: THREE.ColorRepresentation, seed = 0): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uWild: { value: 1 }, uSeed: { value: seed }, uTall: { value: 1 }, uColor: { value: new THREE.Color(color) }, uEdge: { value: new THREE.Color(edge) } },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uWild;
+      uniform float uSeed;
+      uniform float uTall;
+      varying vec3 vN;
+      varying vec3 vV;
+      void main() {
+        vec3 p = position;
+        float up = max(0.0, p.y);
+        float a = atan(p.z, p.x);
+        // Tunger: noen retninger rundt toppen strekker seg høyere, og de vandrer
+        float tongue = (0.55 + 0.45 * sin(a * 3.0 + uTime * 6.0 + uSeed)) * (0.6 + 0.4 * sin(a * 5.0 - uTime * 9.5 + uSeed * 1.7));
+        float lick = up * up * (0.9 + 1.5 * tongue) * uTall;
+        p.y += uWild * lick;
+        p.xz *= 1.0 - uWild * 0.5 * up * up;
+        // Flakker fra side til side, mest øverst
+        p.x += uWild * 0.2 * up * sin(uTime * 8.3 + p.y * 3.5 + uSeed);
+        p.z += uWild * 0.2 * up * cos(uTime * 7.1 + p.y * 3.1 + uSeed * 2.1);
+        // Under kontroll: en tett ball med slør som virvler rundt
+        p *= 1.0 + (1.0 - uWild) * 0.07 * sin(a * 4.0 + position.y * 6.0 - uTime * 13.0 + uSeed);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        vN = normalize(normalMatrix * normal);
+        vV = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform vec3 uEdge;
+      varying vec3 vN;
+      varying vec3 vV;
+      void main() {
+        float f = 1.0 - abs(dot(normalize(vN), normalize(vV)));
+        gl_FragColor = vec4(mix(uColor, uEdge, step(0.62, f)), 1.0);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+  });
+}
+
+/** Kula flammelagene formes av. */
+export function flameGeometry(): THREE.BufferGeometry {
+  return new THREE.SphereGeometry(1, 20, 14);
+}
+
+export const FIRE_COLORS = {
+  core: new THREE.Color('#fff7c8'),
+  yellow: new THREE.Color('#ffd43b'),
+  orange: new THREE.Color('#ff7b1a'),
+  red: new THREE.Color('#d92b1a'),
+  crimson: new THREE.Color('#7a1410'),
+  smoke: new THREE.Color('#6e665f'),
+  soot: new THREE.Color('#4d4642'),
+  dark: new THREE.Color('#2b2523'),
+};
+
+/**
+ * Flammelagene til en ildkule eller en flamme i hånden: rødt ytterst, så
+ * oransje, gult og en hvitgul kjerne. Returnerer gruppa og materialene (for
+ * `uTime`, `uWild`). `shared` = bruk disse materialene om igjen (flere like flammer).
+ */
+export function flameLayers(geo: THREE.BufferGeometry, seed = 0, shared?: THREE.ShaderMaterial[]): { group: THREE.Group; mats: THREE.ShaderMaterial[] } {
+  const C = FIRE_COLORS;
+  const spec: [color: THREE.Color, edge: THREE.Color, size: number, tall: number][] = [
+    [C.red, C.crimson, 1, 1],
+    [C.orange, C.red, 0.8, 0.86],
+    [C.yellow, C.orange, 0.58, 0.7],
+    [C.core, C.yellow, 0.36, 0.45],
+  ];
+  const group = new THREE.Group();
+  const mats: THREE.ShaderMaterial[] = [];
+  spec.forEach(([color, edge, size, tall], i) => {
+    const mat = shared?.[i] ?? flameMaterial(color, edge, seed + i * 1.9);
+    mat.uniforms.uTall!.value = tall;
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.scale.setScalar(size);
+    mesh.renderOrder = 6 + i;
+    mesh.frustumCulled = false;
+    group.add(mesh);
+    mats.push(mat);
+  });
+  return { group, mats };
+}
