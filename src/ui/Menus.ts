@@ -1,16 +1,13 @@
 import { ACTIONS, DEFAULT_BINDINGS, cloneBindings, keyLabel, rebind, RESERVED, unboundActions, type Action, type Bindings } from '../core/keybinds';
 import { DEFAULT_SETTINGS, LIMITS, type Settings } from '../core/settings';
-import type { Gender, Weapon } from '../player/wizard/WizardModel';
 
 /**
- * Hovedmeny (velg magiker og start) og pausemeny. Ren HTML/CSS oppå spillet.
+ * Hovedmeny (velg spillmodus og start) og pausemeny. Ren HTML/CSS oppå spillet.
  * Menyene vet ingenting om spillmotoren, de sender bare beskjed via callbacks.
  */
 export type GameMode = 'survival' | 'sandbox';
 
 export interface Profile {
-  gender: Gender;
-  weapon: Weapon;
   /** Overlevelse (bølger av monstre) eller fri lek i sandkassen. */
   mode: GameMode;
 }
@@ -29,10 +26,6 @@ export interface MenuCallbacks {
 
 type SettingsTab = 'general' | 'keys';
 
-const HAT_WIZARD = `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 L46 44 H18 Z" fill="#3653c9"/><path d="M8 46 Q32 38 56 46 Q32 54 8 46Z" fill="#2c46a8"/><rect x="19" y="38" width="26" height="5" fill="#ffd45a"/><path d="M33 18 l2 5 5 .5-4 3.5 1.2 5-4.2-2.8-4.2 2.8 1.2-5-4-3.5 5-.5z" fill="#ffe27a"/></svg>`;
-const HAT_WITCH = `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M30 4 Q44 10 42 22 L46 44 H18 L26 18 Q24 8 30 4Z" fill="#2e2552"/><path d="M2 46 Q32 36 62 46 Q32 56 2 46Z" fill="#241d42"/><rect x="19" y="37" width="26" height="6" fill="#a35cff"/><rect x="29" y="37" width="7" height="6" fill="#ffd45a"/></svg>`;
-const STAFF = `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M30 60 L33 20" stroke="#7a5236" stroke-width="5" stroke-linecap="round"/><path d="M33 22 L26 14 M33 22 L40 14 M33 22 L33 13" stroke="#7a5236" stroke-width="3" stroke-linecap="round"/><path d="M33 2 L39 12 L33 22 L27 12Z" fill="#7ff3ff"/></svg>`;
-const WAND = `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M14 52 L46 18" stroke="#3b2418" stroke-width="5" stroke-linecap="round"/><path d="M14 52 L22 44" stroke="#d9b25a" stroke-width="7" stroke-linecap="round"/><circle cx="47" cy="17" r="5" fill="#fff6b0"/><path d="M52 8 l1 4 4 1-4 1-1 4-1-4-4-1 4-1z" fill="#ffe066"/></svg>`;
 
 const HOURGLASS = `<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="14" y="4" width="36" height="6" rx="2" fill="#8b6040"/><rect x="14" y="54" width="36" height="6" rx="2" fill="#8b6040"/><path d="M19 10 H45 Q45 26 34 32 Q45 38 45 54 H19 Q19 38 30 32 Q19 26 19 10Z" fill="#cfefff" opacity="0.85"/><path d="M24 16 H40 Q38 24 32 28 Q26 24 24 16Z" fill="#ffd45a"/><path d="M22 52 Q24 42 32 40 Q40 42 42 52Z" fill="#ffd45a"/><path d="M14 40 l4 -3 3 4 -4 2z M44 22 l5 -2 1 4 -4 1z" fill="#6fd36a"/></svg>`;
 const TREE = `<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="29" y="40" width="7" height="18" fill="#7a5236"/><path d="M32 4 L50 26 H40 L54 44 H10 L24 26 H14Z" fill="#3f9a4a"/><path d="M32 4 L50 26 H40 L54 44 H32Z" fill="#2f8a5a"/><circle cx="22" cy="34" r="2.5" fill="#ff8fc7"/><circle cx="40" cy="20" r="2.5" fill="#ffd36e"/></svg>`;
@@ -76,22 +69,7 @@ export class Menus {
     const panel = el('div', 'menu-panel');
     panel.append(
       el('h1', 'menu-title', 'Project Wizard'),
-      el('p', 'menu-subtitle', 'Choose your wizard and explore the magical forest'),
-    );
-
-    panel.append(el('h2', 'menu-label', 'Wizard'));
-    panel.append(
-      this.choiceRow('gender', [
-        { value: 'boy', title: 'Wizard', sub: 'Boy with a pointy hat', icon: HAT_WIZARD },
-        { value: 'girl', title: 'Witch', sub: 'Girl with a witch hat', icon: HAT_WITCH },
-      ]),
-    );
-    panel.append(el('h2', 'menu-label', 'Weapon'));
-    panel.append(
-      this.choiceRow('weapon', [
-        { value: 'staff', title: 'Staff', sub: 'Long staff with a crystal', icon: STAFF },
-        { value: 'wand', title: 'Wand', sub: 'Short and elegant', icon: WAND },
-      ]),
+      el('p', 'menu-subtitle', 'Explore the magical forest and survive what lives in it'),
     );
 
     panel.append(el('h2', 'menu-label', 'Game'));

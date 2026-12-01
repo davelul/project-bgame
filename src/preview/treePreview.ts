@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createRng, range, valueNoise2D } from '../core/random';
-import { WizardModel } from '../player/wizard/WizardModel';
+import { Apprentice } from '../player/apprentice/Apprentice';
 import { paintedMaterial, paintUniforms, type PaintPalette } from '../world/painted/paint';
 import { buildPaintedTree, createPaintedTree, PaintedTreeMaterials, type CrownStyle, type PaintedTreeGeometry } from '../world/painted/PaintedTree';
 import { createRiver, groundAt, isBlocked } from './river';
@@ -148,13 +148,10 @@ scene.add(grass);
 }
 
 // --- Trollmannen, for å vise størrelsen --------------------------------------
-const wizard = new WizardModel({ gender: 'boy', weapon: 'staff' });
-wizard.root.position.set(3.2, groundAt(3.2, 2.4), 2.4);
-wizard.root.rotation.y = -0.9;
-wizard.root.traverse((o) => {
-  o.castShadow = true;
-});
-scene.add(wizard.root);
+const wizard = new Apprentice();
+wizard.group.position.set(3.2, groundAt(3.2, 2.4), 2.4);
+wizard.group.rotation.y = -0.9;
+scene.add(wizard.group);
 
 // --- Trær ----------------------------------------------------------------------
 const mats = new PaintedTreeMaterials();
@@ -272,6 +269,7 @@ let acc = 0;
 let wind = 0.5;
 function frame(): void {
   const dt = Math.min(clock.getDelta(), 0.1);
+  wizard.update(dt);
   wind += ((windOn ? 0.5 : 0) - wind) * Math.min(1, dt * 2);
   paintUniforms.uTime.value += dt;
   paintUniforms.uWind.value.z = wind;
