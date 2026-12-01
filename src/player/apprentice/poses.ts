@@ -187,10 +187,11 @@ interface Gait {
   elbow: number;
 }
 
-export const GAITS: Record<'walk' | 'run' | 'sprint', Gait> = {
+export const GAITS: Record<'walk' | 'run' | 'sprint' | 'backpedal', Gait> = {
   walk: { freq: 0.98, front: 0.29, back: 0.35, stance: 0.6, lift: 0.075, strike: 0.3, toeOff: 0.75, pelvisY: 0.916, bob: 0.024, bobShift: 0.02, sway: 0.032, yaw: 0.15, lean: 0.04, armMid: 0.02, arm: 0.54, elbow: 0.26 },
   run: { freq: 1.45, front: 0.23, back: 0.51, stance: 0.37, lift: 0.21, strike: 0.08, toeOff: 1.0, pelvisY: 0.884, bob: 0.038, bobShift: 0.185, sway: 0.015, yaw: 0.19, lean: 0.24, armMid: -0.14, arm: 0.62, elbow: 0.98 },
   sprint: { freq: 1.85, front: 0.24, back: 0.62, stance: 0.29, lift: 0.28, strike: -0.05, toeOff: 1.15, pelvisY: 0.85, bob: 0.042, bobShift: 0.145, sway: 0.01, yaw: 0.24, lean: 0.46, armMid: -0.18, arm: 0.82, elbow: 1.12 },
+  backpedal: { freq: 1.32, front: 0.24, back: 0.34, stance: 0.5, lift: 0.135, strike: 0.14, toeOff: 0.58, pelvisY: 0.885, bob: 0.024, bobShift: 0.12, sway: 0.022, yaw: 0.14, lean: 0.13, armMid: 0.08, arm: 0.42, elbow: 0.58 },
 };
 
 /** Farten bakken må gli bakover med for at føttene ikke skal skli. */
@@ -219,39 +220,71 @@ export function footPath(g: Gait, u: number): { z: number; y: number; pitch: num
   };
 }
 
+/**
+ * Fotens bane under backpedal (bevegelse bakover +Z mens magikeren ser fremover -Z):
+ * Foten lander mykt på forfoten bak (+back), glir FREMOVER (-Z) mot bakken mens den
+ * bærer vekt, løfter seg og strekker seg bakover for neste steg.
+ */
+export function backFootPath(g: Gait, u: number): { z: number; y: number; pitch: number } {
+  u = u - Math.floor(u);
+  if (u < g.stance) {
+    const k = u / g.stance;
+    let pitch = 0;
+    // Lander på tåballen bak (+pitch), ruller flatt og skyver fra foran
+    if (k < 0.24) pitch = g.toeOff * 0.75 * Math.pow(1 - k / 0.24, 1.4);
+    else if (k > 0.76) pitch = -g.strike * ((k - 0.76) / 0.24);
+    return { z: g.back - (g.front + g.back) * k, y: 0.09 + 0.08 * Math.sin(Math.max(0, pitch)), pitch };
+  }
+  const k = (u - g.stance) / (1 - g.stance);
+  const e = ease(k);
+  return {
+    z: -g.front + (g.front + g.back) * e,
+    y: 0.09 + g.lift * Math.sin(Math.PI * Math.pow(k, 0.85)),
+    pitch: lerp(-g.strike, g.toeOff * 0.75, ease(k)) + 0.14 * Math.sin(Math.PI * k),
+  };
+}
+
 function shoulderGuess(pelvisY: number, lean: number, side: number): Vec {
   return [side * 0.185, pelvisY + 0.04 + 0.4 * Math.cos(lean), -0.4 * Math.sin(lean)];
 }
 
-function gaitPose(kind: 'walk' | 'run' | 'sprint', t: number): Pose {
+function gaitPose(kind: 'walk' | 'run' | 'sprint' | 'backpedal', t: number): Pose {
   const g = GAITS[kind];
+  const isBack = kind === 'backpedal';
   const ph = t * g.freq;
   const phi = TAU * ph;
   const c = Math.cos(phi);
   const s = Math.sin(phi);
   /** Samme sving, litt senere: bevegelsen forplanter seg utover i kroppen som en pisk. */
   const late = (d: number) => Math.cos(phi - d);
-  const L = footPath(g, ph);
-  const R = footPath(g, ph + 0.5);
+  const L = isBack ? backFootPath(g, ph) : footPath(g, ph);
+  const R = isBack ? backFootPath(g, ph + 0.5) : footPath(g, ph + 0.5);
   // Hofta synker i det foten treffer bakken og løfter seg midt i steget
   const pelvisY = g.pelvisY - g.bob * Math.cos(2 * TAU * (ph - g.bobShift));
   // Venstre arm pumper rent frem-og-tilbake langs siden (aldri på tvers over brystet eller borti hofteflaskene!)
   const mid = g.armMid + 0.34 * g.lean + (kind === 'walk' ? 0.08 : 0);
-  const th = mid - g.arm * c;
-  const thLate = mid - g.arm * late(0.45);
+  const dirSign = isBack ? -1 : 1;
+  const th = mid - dirSign * g.arm * c;
+  const thLate = mid - dirSign * g.arm * late(0.45);
   const bend = g.elbow + (kind === 'walk' ? 0.14 + 0.22 * Math.max(0, Math.sin(thLate)) : 0.18 * Math.sin(thLate - g.armMid));
   const fore = th + bend + 0.58 * (thLate - th);
-  const handL: Vec = [
-    // Tydelig klar av både hofteflaskene og brystkassa selv når overkroppen kontraroterer!
-    kind === 'walk'
-      ? -0.142 - 0.025 * Math.max(0, -Math.sin(th))
-      : -0.145 - 0.032 * Math.max(0, -Math.sin(th)),
-    -0.29 * Math.cos(th) - 0.255 * Math.cos(fore),
-    -0.29 * Math.sin(th) - 0.255 * Math.sin(fore),
-  ];
+  const handL: Vec = isBack
+    ? [
+        -0.16 - 0.022 * Math.max(0, -Math.sin(th)),
+        -0.31 - 0.07 * Math.cos(th) - 0.11 * Math.cos(fore),
+        -0.2 - 0.14 * Math.sin(th) - 0.12 * Math.sin(fore),
+      ]
+    : [
+        // Tydelig klar av både hofteflaskene og brystkassa selv når overkroppen kontraroterer!
+        kind === 'walk'
+          ? -0.142 - 0.025 * Math.max(0, -Math.sin(th))
+          : -0.145 - 0.032 * Math.max(0, -Math.sin(th)),
+        -0.29 * Math.cos(th) - 0.255 * Math.cos(fore),
+        -0.29 * Math.sin(th) - 0.255 * Math.sin(fore),
+      ];
   const wrist = 0.12 - 0.3 * g.arm * Math.sin(phi - 0.85);
-  const roll = kind === 'walk' ? 0.06 : kind === 'run' ? 0.055 : 0.048;
-  const pump = kind === 'walk' ? 0.018 : kind === 'run' ? 0.036 : 0.045;
+  const roll = kind === 'walk' ? 0.06 : kind === 'run' ? 0.055 : isBack ? 0.045 : 0.048;
+  const pump = kind === 'walk' ? 0.018 : kind === 'run' ? 0.036 : isBack ? 0.022 : 0.045;
   const sh = shoulderGuess(pelvisY, g.lean, 1);
   let staffPos: Vec;
   let staffDir: Vec;
@@ -273,6 +306,12 @@ function gaitPose(kind: 'walk' | 'run' | 'sprint', t: number): Pose {
     const hand: Vec = [0.32, pelvisY + 0.19, -0.14 + 0.3 * (bz + 0.12)];
     staffDir = norm([hand[0] - staffPos[0] + 0.04, hand[1] - staffPos[1], hand[2] - staffPos[2] - 0.05]);
     tR = 1.14;
+  } else if (kind === 'backpedal') {
+    // Kampklar backpedal: staven holdes skrått frem-ut på høyre side, klar til å skyte mens han trekker seg bakover
+    staffDir = norm([0.15 + 0.03 * Math.sin(phi - 0.7), 0.72 + 0.04 * Math.cos(2 * phi - 0.5), -0.68 - 0.05 * late(0.7)]);
+    tR = 0.92;
+    const hand: Vec = [sh[0] + 0.16, sh[1] - 0.24 + 0.022 * Math.cos(2 * TAU * ph), sh[2] - 0.24 + 0.045 * c];
+    staffPos = [hand[0] - staffDir[0] * tR, hand[1] - staffDir[1] * tR, hand[2] - staffDir[2] * tR];
   } else if (kind === 'run') {
     // Atletisk løp: staven bæres skrått frem-ut til høyre, helt klar av høyre lår og kne!
     staffDir = norm([0.18 + 0.04 * Math.sin(phi - 0.85), 0.66 + 0.06 * Math.cos(2 * phi - 0.6), -0.73 - 0.08 * late(0.85)]);
@@ -286,30 +325,30 @@ function gaitPose(kind: 'walk' | 'run' | 'sprint', t: number): Pose {
     const hand: Vec = [0.35, pelvisY + 0.02, -0.15 - 0.14 * c];
     staffPos = [hand[0] - staffDir[0] * tR, hand[1] - staffDir[1] * tR, hand[2] - staffDir[2] * tR];
   }
-  const footX = kind === 'walk' ? 0.105 : 0.098;
+  const footX = kind === 'walk' ? 0.105 : isBack ? 0.112 : 0.098;
   return make(STAND, {
     // Hofta driver steget: myk vektforskyvning, brystet kontraroterer og hodet holder blikket fokusert fremover
     pelvis: [-g.sway * s, pelvisY, -0.05 * g.lean],
-    pelvisRot: [-g.lean * 0.4 + pump * 0.4 * Math.cos(2 * phi + 0.5), -g.yaw * c, -roll * s],
-    spine: [-g.lean * 0.6 + pump * Math.cos(2 * phi - 0.9), g.yaw * 1.6 * late(0.3), roll * 0.9 * Math.sin(phi - 0.3)],
-    head: [g.lean * 0.75 - pump * 0.8 * Math.cos(2 * phi - 1.5), -g.yaw * 0.65 * late(0.6), -roll * 0.4 * Math.sin(phi - 0.6)],
+    pelvisRot: [-g.lean * 0.4 + pump * 0.4 * Math.cos(2 * phi + 0.5), -dirSign * g.yaw * c, -roll * s],
+    spine: [-g.lean * 0.6 + pump * Math.cos(2 * phi - 0.9), dirSign * g.yaw * 1.5 * late(0.3), roll * 0.9 * Math.sin(phi - 0.3)],
+    head: [g.lean * 0.82 - pump * 0.7 * Math.cos(2 * phi - 1.5), -dirSign * g.yaw * 0.65 * late(0.6), -roll * 0.4 * Math.sin(phi - 0.6)],
     footL: [-footX, L.y, L.z],
     footR: [footX, R.y, R.z],
     footRotL: [L.pitch, 0.08, 0],
     footRotR: [R.pitch, -0.08, 0],
-    kneeL: [-0.1, 0, -1],
-    kneeR: [0.1, 0, -1],
+    kneeL: [-0.14, 0, -1],
+    kneeR: [0.14, 0, -1],
     handL,
-    handRotL: [wrist, kind === 'walk' ? 0.02 : 0.06, 0],
+    handRotL: [wrist, kind === 'walk' ? 0.02 : isBack ? 0.25 : 0.06, 0],
     handRotR: [0.12 + 0.12 * Math.sin(phi - 0.85), 0, 0],
     // Albuen peker naturlig rett bakover og svakt utover langs ribbeina
-    elbowL: kind === 'walk' ? [-0.46, -0.1, 0.88] : [-0.44, -0.32, 0.84],
-    elbowR: kind === 'sprint' ? [0.55, 0.32, 0.88] : [0.46, -0.22, 0.88],
+    elbowL: kind === 'walk' ? [-0.46, -0.1, 0.88] : isBack ? [-0.58, -0.22, 0.78] : [-0.44, -0.32, 0.84],
+    elbowR: kind === 'sprint' ? [0.55, 0.32, 0.88] : [0.48, -0.22, 0.86],
     tR,
     staffPos,
     staffDir,
-    fingersL: kind === 'walk' ? FINGERS.relax : FINGERS.fist,
-    wind: gaitSpeed(g),
+    fingersL: kind === 'walk' || isBack ? FINGERS.relax : FINGERS.fist,
+    wind: isBack ? 0 : gaitSpeed(g),
   });
 }
 
@@ -664,7 +703,7 @@ function cut(t: number, time: number): Pose {
   return blend(cutAt(1, follow(1)), idle(time), ease((t - T.hold) / (T.end - T.hold)));
 }
 
-export type ClipName = 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'hover' | 'rise' | 'fall' | 'land' | 'raise' | 'claw' | 'slam' | 'snap' | 'cut';
+export type ClipName = 'idle' | 'walk' | 'run' | 'sprint' | 'backpedal' | 'jump' | 'hover' | 'rise' | 'fall' | 'land' | 'raise' | 'claw' | 'slam' | 'snap' | 'cut';
 
 export interface Clip {
   /** Engelsk navn til knappene. */
@@ -681,6 +720,7 @@ export const CLIPS: Record<ClipName, Clip> = {
   walk: { label: 'Walk', duration: 0, events: [], pose: (t) => gaitPose('walk', t) },
   run: { label: 'Run', duration: 0, events: [], pose: (t) => gaitPose('run', t) },
   sprint: { label: 'Sprint', duration: 0, events: [], pose: (t) => gaitPose('sprint', t) },
+  backpedal: { label: 'Backpedal', duration: 0, events: [], pose: (t) => gaitPose('backpedal', t) },
   jump: { label: 'Jump', duration: JUMP_T.end, events: [[JUMP_T.air, 'land']], pose: jump },
   hover: { label: 'Hover', duration: 0, events: [], pose: hover },
   // I spillet styrer fysikken hoppet: da brukes bare stillingene i lufta og landingen
@@ -946,26 +986,56 @@ interface Cast {
   duration: number;
 }
 
-/** Solstråle: staven stødig rett frem med gyllen krystallglød, støtte fra venstre hånd og rekylvind. */
+/**
+ * Solstråle: to-faset Ghibli-kanalisering som leses rått bakfra og fra skrå skuldervinkel!
+ * - Lading (`level` 0 → 0.5): overkroppen spenner opp ut til høyre, krystallstaven heves
+ *   og venstre hånd samler solenergi.
+ * - Full stråle (`level` 0.5 → 1): eksplosiv tohånds lanse-støtte med overkroppen vridd
+ *   3/4 åpen, staven skjøvet markant frem-ut til høyre så både stav, runer og stråle
+ *   står sylskarpt utenfor ryggsekken, mens kraftig rekylvind pisker hår og tunika bakover!
+ */
 function solar(level: number, time: number): Pose {
-  const firing = level > 0.55 ? 1 : 0;
-  const vib = (0.004 + firing * 0.008) * Math.sin(time * 47);
-  const vib2 = (0.004 + firing * 0.007) * Math.cos(time * 39 + 1.1);
-  return make(STAND, {
-    spine: [-0.1 - firing * 0.08, 0.08, 0],
-    head: [0.06 + firing * 0.04, -0.06, 0],
-    ...lance([0.16 + vib, 1.32 + vib2, -0.56], [0.02 + vib * 0.6, 0.06 + vib2 * 0.6, -1], 0.9),
+  const chargeK = ease(clamp01(level / 0.5));
+  const fireK = ease(clamp01((level - 0.45) / 0.32));
+  const vib = (0.003 + fireK * 0.01) * Math.sin(time * 51) + fireK * 0.004 * Math.sin(time * 83);
+  const vib2 = (0.003 + fireK * 0.008) * Math.cos(time * 43 + 1.1);
+  const breath = Math.sin(time * 7) * 0.008 * fireK;
+
+  const windup = make(STAND, {
+    spine: [0.05 * chargeK, -0.26 * chargeK, 0.04 * chargeK],
+    head: [0.06, 0.2 * chargeK, -0.02],
+    ...lance([0.38 + vib * 0.5, 1.4 + vib2 * 0.5, -0.28], [0.14, 0.36, -0.92], 0.78),
     gripL: 0,
-    handL: [-0.04 - vib, -0.14 + vib2, -0.46],
-    handRotL: [-0.15, 0.85, 0],
-    elbowL: [-0.85, -0.35, 0.2],
-    elbowR: [0.9, -0.35, 0.3],
+    handL: [-0.26, -0.06, -0.34],
+    handRotL: [-0.25, 0.95, 0],
+    elbowL: [-0.78, -0.28, 0.48],
+    elbowR: [0.85, -0.22, 0.45],
     fingersL: FINGERS.open,
-    glow: 0.72 + level * 0.32,
+    glow: 0.55 + chargeK * 0.35,
     gold: 1,
-    spark: 0.4 + level * 0.55,
-    wind: firing ? 6 : 1.5,
+    spark: 0,
+    wind: 2.2,
   });
+
+  const channel = make(STAND, {
+    // Overkroppen vridd 3/4 åpen, lavere tohåndsgrep så skaftet går helt klar av sekken og krystallen peker langt frem!
+    spine: [-0.15 + breath, 0.42, -0.04],
+    head: [0.1, -0.36, 0.03],
+    ...lance([0.38 + vib, 1.32 + vib2, -0.52], [0.06 + vib * 0.5, 0.06 + vib2 * 0.5, -1], 0.72),
+    gripL: 0.95,
+    tL: 0.34,
+    handL: [0.12, -0.18, -0.34],
+    handRotL: [-0.12, 0.8, 0],
+    elbowL: [-0.55, -0.58, 0.42],
+    elbowR: [0.92, -0.26, 0.25],
+    fingersL: FINGERS.fist,
+    glow: 1,
+    gold: 1,
+    spark: 0,
+    wind: 11.5,
+  });
+
+  return blend(windup, channel, fireK);
 }
 
 const CASTS: Record<CastKind, Cast> = {

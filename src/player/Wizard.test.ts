@@ -82,4 +82,24 @@ describe('magikeren i spillet', () => {
     run(w, new THREE.Vector3(), 0.2);
     expect(w.who.clip).toBe('hover');
   });
+
+  it('backpeddler og ser mot siktet når han går bakover, men snur seg når han sprinter bakover', () => {
+    const w = new Wizard();
+    const aimYaw = 0; // ser langs -Z
+    // Går bakover (+Z) uten sprint: skal backpeddle og beholde blikket langs aimYaw (0)
+    for (let t = 0; t < 0.8; t += 1 / 60) {
+      feet.addScaledVector(new THREE.Vector3(0, 0, 4.5), 1 / 60);
+      w.update(feet, new THREE.Vector3(0, 0, 4.5), true, 1, 1 / 60, true, aimYaw);
+    }
+    expect(w.who.clip).toBe('backpedal');
+    expect(Math.abs(w.group.rotation.y)).toBeLessThan(0.05);
+
+    // Sprinter bakover (+Z, backpedal = false): skal snu seg mot fartsretningen (π) og sprinte!
+    for (let t = 0; t < 0.8; t += 1 / 60) {
+      feet.addScaledVector(new THREE.Vector3(0, 0, 8.2), 1 / 60);
+      w.update(feet, new THREE.Vector3(0, 0, 8.2), true, 1, 1 / 60, false, aimYaw);
+    }
+    expect(w.who.clip).toBe('sprint');
+    expect(Math.abs(Math.abs(w.group.rotation.y) - Math.PI)).toBeLessThan(0.12);
+  });
 });

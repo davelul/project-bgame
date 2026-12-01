@@ -15,13 +15,19 @@ const CASTS: Record<string, CastKind> = {
   void: 'claw',
 };
 
-type GaitName = 'walk' | 'run' | 'sprint';
-const NATURAL: Record<GaitName, number> = { walk: gaitSpeed(GAITS.walk), run: gaitSpeed(GAITS.run), sprint: gaitSpeed(GAITS.sprint) };
+type GaitName = 'walk' | 'run' | 'sprint' | 'backpedal';
+const NATURAL: Record<GaitName, number> = {
+  walk: gaitSpeed(GAITS.walk),
+  run: gaitSpeed(GAITS.run),
+  sprint: gaitSpeed(GAITS.sprint),
+  backpedal: gaitSpeed(GAITS.backpedal),
+};
 
 /** Hvilken gangart som passer farten (m/s). Litt treghet i grensene, så han ikke vipper mellom to. */
-export function gaitFor(speed: number, current: ClipName): ClipName {
+export function gaitFor(speed: number, current: ClipName, backpedal = false): ClipName {
   const sticky = (limit: number, above: ClipName) => limit + (current === above ? -0.25 : 0.25);
   if (speed < (current === 'idle' ? 0.35 : 0.2)) return 'idle';
+  if (backpedal) return 'backpedal';
   if (speed < sticky(2.2, 'run')) return 'walk';
   if (speed < sticky(6.4, 'sprint')) return 'run';
   return 'sprint';
@@ -38,8 +44,9 @@ export function paceFor(speed: number, gait: GaitName): number {
 
 /**
  * Magikeren i verden: lærlingen (modell + animasjon) styrt av spilleren.
- * Velger stå, gå, løpe, sprint, hopp og fall ut fra farten, snur seg mot
- * retningen han går, og gjør en kort tryllebevegelse når en formel kastes.
+ * Velger stå, gå, løpe, sprint, backpedal, hopp og fall ut fra farten, snur seg
+ * mot retningen han går (eller mot siktet under backpedal), og gjør en kort
+ * tryllebevegelse når en formel kastes.
  */
 export class Wizard {
   readonly who = new Apprentice();
@@ -118,7 +125,15 @@ export class Wizard {
     if (fallSpeed > 5 && this.who.clip !== 'land') this.who.play('land');
   }
 
-  update(feet: THREE.Vector3, vel: THREE.Vector3, grounded: boolean, visibility: number, dt: number): void {
+  update(
+    feet: THREE.Vector3,
+    vel: THREE.Vector3,
+    grounded: boolean,
+    visibility: number,
+    dt: number,
+    backpedal = false,
+    aimYaw?: number,
+  ): void {
     this.group.visible = visibility > 0.35;
     if (this.isLimp) {
       this.who.sway(dt);
@@ -131,7 +146,8 @@ export class Wizard {
     this.group.position.copy(feet);
 
     const speed = Math.hypot(vel.x, vel.z);
-    if (speed > 0.3) this.heading = Math.atan2(-vel.x, -vel.z);
+    if (backpedal && aimYaw !== undefined) this.heading = aimYaw;
+    else if (speed > 0.3) this.heading = Math.atan2(-vel.x, -vel.z);
     let diff = this.heading - this.group.rotation.y;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
     this.group.rotation.y += diff * Math.min(1, dt * 12);
@@ -141,10 +157,10 @@ export class Wizard {
     let want: ClipName;
     if (this.floating) want = 'hover';
     else if (this.airT > 0.08) want = vel.y > -1.5 ? 'rise' : 'fall';
-    else want = gaitFor(speed, who.clip);
+    else want = gaitFor(speed, who.clip, backpedal);
     // Begynner han å gå midt i landingen, går han videre med en gang
     who.setLoop(want, who.clip === 'land' && want !== 'idle');
-    if (want === 'walk' || want === 'run' || want === 'sprint') who.pace = paceFor(speed, want);
+    if (want === 'walk' || want === 'run' || want === 'sprint' || want === 'backpedal') who.pace = paceFor(speed, want);
 
     who.update(dt, vel);
 

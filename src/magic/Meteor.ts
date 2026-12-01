@@ -10,6 +10,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { MeteorSounds } from '../audio/MeteorSounds';
 import type { Particles } from '../fx/Particles';
+import { PLAYER_GROUPS } from '../physics/groups';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { CRATER } from '../world/crater';
 import { METEOR, METEOR_EXPLOSION, meteorPath, type Explosion } from './blast';
@@ -95,7 +96,7 @@ export class Meteor {
     if (show) {
       this.ray.origin = { x: from.x, y: from.y, z: from.z };
       this.ray.dir = { x: dir.x, y: dir.y, z: dir.z };
-      const hit = this.physics.world.castRay(this.ray, METEOR.range, true, undefined, undefined, this.exclude);
+      const hit = this.physics.world.castRay(this.ray, METEOR.range, true, undefined, PLAYER_GROUPS, this.exclude);
       if (hit) this.aimPoint = from.clone().addScaledVector(dir, hit.timeOfImpact);
     }
     const visible = !!this.aimPoint && !this.falling;

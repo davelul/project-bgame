@@ -976,7 +976,7 @@ export class SolarBeam {
     this.ray.origin = { x: aimFrom.x, y: aimFrom.y, z: aimFrom.z };
     this.ray.dir = { x: aimDir.x, y: aimDir.y, z: aimDir.z };
     const camHit = this.physics.world.castRayAndGetNormal(this.ray, maxRange + 8, true, this.rayFlags, PLAYER_GROUPS, this.exclude);
-    const camDist = camHit ? Math.max(2.5, camHit.timeOfImpact) : maxRange + 4;
+    const camDist = camHit ? Math.max(0.8, camHit.timeOfImpact) : maxRange + 4;
     this.endPoint.copy(aimFrom).addScaledVector(aimDir, camDist);
 
     this.dir.copy(this.endPoint).sub(tip);
