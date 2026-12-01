@@ -27,8 +27,9 @@ export interface MenuCallbacks {
 type SettingsTab = 'general' | 'keys';
 
 
-const HOURGLASS = `<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="14" y="4" width="36" height="6" rx="2" fill="#8b6040"/><rect x="14" y="54" width="36" height="6" rx="2" fill="#8b6040"/><path d="M19 10 H45 Q45 26 34 32 Q45 38 45 54 H19 Q19 38 30 32 Q19 26 19 10Z" fill="#cfefff" opacity="0.85"/><path d="M24 16 H40 Q38 24 32 28 Q26 24 24 16Z" fill="#ffd45a"/><path d="M22 52 Q24 42 32 40 Q40 42 42 52Z" fill="#ffd45a"/><path d="M14 40 l4 -3 3 4 -4 2z M44 22 l5 -2 1 4 -4 1z" fill="#6fd36a"/></svg>`;
-const TREE = `<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="29" y="40" width="7" height="18" fill="#7a5236"/><path d="M32 4 L50 26 H40 L54 44 H10 L24 26 H14Z" fill="#3f9a4a"/><path d="M32 4 L50 26 H40 L54 44 H32Z" fill="#2f8a5a"/><circle cx="22" cy="34" r="2.5" fill="#ff8fc7"/><circle cx="40" cy="20" r="2.5" fill="#ffd36e"/></svg>`;
+// Ikoner i tynn gullstrek (currentColor), i stil med gullskriften i menyen
+const HOURGLASS = `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6h24M12 42h24"/><path d="M15 6c0 9 4 13 9 18-5 5-9 9-9 18M33 6c0 9-4 13-9 18 5 5 9 9 9 18"/><path d="M18.5 14h11c-1 3-3 5.5-5.5 7.5-2.5-2-4.5-4.5-5.5-7.5z" fill="currentColor" fill-opacity=".35" stroke="none"/><path d="M17.5 40c1-4.5 3.5-7 6.5-8 3 1 5.5 3.5 6.5 8z" fill="currentColor" fill-opacity=".55" stroke="none"/><path d="M24 25.5v4" stroke-dasharray="1 2.2"/><path d="M40 12l1.2 2.6L44 16l-2.8 1.2L40 20l-1.2-2.8L36 16l2.8-1.4z" stroke-width="1.2"/></svg>`;
+const TREE = `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M24 5l-9 12h5l-8 10h6l-8 9h28l-8-9h6l-8-10h5z"/><path d="M24 36v8M19 44h10"/><path d="M24 14v18M24 22l-4 3M24 27l5-3" stroke-width="1.2" opacity=".6"/><circle cx="38" cy="10" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="14" r="1" fill="currentColor" stroke="none"/><circle cx="41" cy="27" r=".9" fill="currentColor" stroke="none"/></svg>`;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', html = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -105,7 +106,7 @@ export class Menus {
     const buttons: [string, () => void, string?][] = [
       ['Resume', () => this.cb.onResume(), 'primary'],
       ['Back to start', () => this.cb.onRespawn()],
-      ['Change wizard', () => this.cb.onMainMenu()],
+      ['Main menu', () => this.cb.onMainMenu()],
     ];
     for (const [label, fn, cls] of buttons) {
       const b = el('button', `menu-button ${cls ?? ''}`, label);

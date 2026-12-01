@@ -1,24 +1,18 @@
+@import '@fontsource/cinzel/600.css';
+@import '@fontsource/cinzel/700.css';
+@import '@fontsource/cormorant-garamond/500-italic.css';
+
 html, body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #cde6f5;
+  background: #10151f;
   font-family: system-ui, sans-serif;
 }
 #app, #app canvas {
   display: block;
   width: 100%;
   height: 100%;
-}
-#loading {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  color: #fff;
-  font-size: 24px;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
-  pointer-events: none;
 }
 .fps {
   position: fixed;
@@ -70,24 +64,46 @@ html, body {
 }
 
 /* --- Menyer ----------------------------------------------------------- */
+/* Varm skogsskumring: dyp skog-indigo, gull-krem og mosegrønt, i stil med
+   det malte nøkkelbildet (concept-art/menu/spec.md). */
+:root {
+  --menu-ink: 14, 18, 34;
+  --menu-panel: rgba(16, 20, 32, 0.9);
+  --menu-gold: #f5c96b;
+  --menu-gold-light: #fff4cc;
+  --menu-gold-deep: #c98d3a;
+  --menu-cream: #f3ead2;
+  --menu-muted: #c8bfa6;
+  --menu-label: #d9b56a;
+  --menu-line: rgba(245, 201, 107, 0.28);
+  --menu-serif: 'Cinzel', 'Trajan Pro', Georgia, serif;
+  --menu-italic: 'Cormorant Garamond', Georgia, serif;
+}
 .menu {
   position: fixed;
   inset: 0;
   display: flex;
   align-items: center;
   padding: 0 6vw;
-  background: linear-gradient(90deg, rgba(24, 16, 58, 0.82) 0%, rgba(24, 16, 58, 0.55) 38%, rgba(24, 16, 58, 0) 65%);
-  color: #fff;
+  /* Venstre scrim så trollet (~40 % fra venstre) ikke mørklegges */
+  background: linear-gradient(90deg, rgba(var(--menu-ink), 0.78) 0%, rgba(var(--menu-ink), 0.42) 34%, rgba(var(--menu-ink), 0) 58%);
+  color: var(--menu-cream);
   z-index: 10;
-  transition: opacity 0.25s;
+  transition: opacity 0.6s ease;
+}
+.menu-main {
+  /* Bildet har sin egen scrim (.menu-art-scrim), så den skal ikke dobles */
+  background: none;
 }
 .menu.menu-pause {
   justify-content: center;
   padding: 0;
-  background: rgba(20, 14, 48, 0.55);
+  background: rgba(var(--menu-ink), 0.55);
   backdrop-filter: blur(3px);
+  transition-duration: 0.25s;
 }
-.menu.hidden {
+.menu.hidden,
+body.is-loading .menu-main {
   opacity: 0;
   pointer-events: none;
 }
@@ -97,36 +113,64 @@ html, body {
   flex-direction: column;
   gap: 12px;
 }
+.menu-main .menu-panel {
+  transition: transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+body.is-loading .menu-main .menu-panel {
+  transform: translateY(10px);
+}
 .menu-panel.small {
   width: min(320px, 90vw);
   padding: 28px;
-  border-radius: 18px;
-  background: rgba(30, 22, 70, 0.85);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+  border-radius: 16px;
+  border: 1px solid var(--menu-line);
+  background: var(--menu-panel);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 244, 204, 0.06);
 }
 .menu-title {
   margin: 0;
-  font-size: clamp(36px, 5vw, 56px);
-  font-weight: 800;
-  letter-spacing: 0.5px;
-  background: linear-gradient(90deg, #ffe27a, #ff9fd6 55%, #9fd8ff);
+  font-family: var(--menu-serif);
+  font-size: clamp(38px, 4.6vw, 62px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: 1px;
+  background: linear-gradient(180deg, var(--menu-gold-light) 15%, var(--menu-gold) 62%, #dca24c 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  text-shadow: 0 4px 24px rgba(255, 210, 120, 0.25);
+  /* Myk mørkebrun kontur + varm glød (text-shadow virker ikke med klippet tekst) */
+  filter: drop-shadow(0 1px 0 rgba(58, 34, 14, 0.95)) drop-shadow(0 0 1px rgba(58, 34, 14, 0.9)) drop-shadow(0 6px 18px rgba(0, 0, 0, 0.45))
+    drop-shadow(0 0 22px rgba(255, 196, 100, 0.18));
+}
+.menu-main .menu-title::after,
+.loading .menu-title::after {
+  /* Tynn gullstrek med en liten krystall i, under tittelen */
+  content: '';
+  display: block;
+  width: min(300px, 70%);
+  height: 9px;
+  margin-top: 12px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M5 0.5 L9.5 5 L5 9.5 L0.5 5Z' fill='%23f5c96b'/%3E%3Cpath d='M5 3 L7 5 L5 7 L3 5Z' fill='%23fff4cc'/%3E%3C/svg%3E") 0 0 / 9px 9px no-repeat,
+    linear-gradient(90deg, rgba(245, 201, 107, 0.9), rgba(245, 201, 107, 0) 100%) 14px 4px / calc(100% - 14px) 1px no-repeat;
 }
 .menu-subtitle {
-  margin: -4px 0 10px;
-  color: #d6ccff;
-  font-size: 16px;
+  margin: 0 0 12px;
+  font-family: var(--menu-italic);
+  font-style: italic;
+  font-weight: 500;
+  font-size: 20px;
+  color: #e9dfc4;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
 }
 .menu-label {
   margin: 8px 0 0;
+  font-family: var(--menu-serif);
   font-size: 13px;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 1.5px;
-  color: #b8a9ff;
+  letter-spacing: 2.5px;
+  color: var(--menu-label);
 }
 .choice-row {
   display: grid;
@@ -135,73 +179,104 @@ html, body {
 }
 .choice {
   display: grid;
-  grid-template-columns: 44px 1fr;
+  grid-template-columns: 40px 1fr;
   grid-template-rows: auto auto;
-  column-gap: 10px;
+  column-gap: 12px;
   align-items: center;
-  padding: 10px 12px;
-  border: 2px solid rgba(255, 255, 255, 0.15);
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
+  padding: 12px 14px;
+  border: 1px solid rgba(243, 234, 210, 0.16);
+  border-radius: 12px;
+  background: rgba(var(--menu-ink), 0.5);
+  backdrop-filter: blur(4px);
+  color: var(--menu-cream);
   text-align: left;
   cursor: pointer;
   font: inherit;
-  transition: border-color 0.15s, background 0.15s, transform 0.1s;
+  transition: border-color 0.2s, background 0.2s, box-shadow 0.2s, transform 0.1s;
 }
 .choice:hover {
-  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(245, 201, 107, 0.45);
+  background: rgba(var(--menu-ink), 0.62);
 }
 .choice:active {
   transform: scale(0.98);
 }
 .choice.selected {
-  border-color: #ffd45a;
-  background: rgba(255, 212, 90, 0.14);
+  border-color: var(--menu-gold);
+  background: linear-gradient(160deg, rgba(245, 201, 107, 0.2), rgba(var(--menu-ink), 0.6) 70%);
+  box-shadow: 0 0 0 1px rgba(245, 201, 107, 0.25), 0 0 24px rgba(245, 201, 107, 0.14);
 }
 .choice-icon {
   grid-row: span 2;
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
+  color: var(--menu-muted);
+  transition: color 0.2s, filter 0.2s;
+}
+.choice.selected .choice-icon {
+  color: var(--menu-gold);
+  filter: drop-shadow(0 0 6px rgba(245, 201, 107, 0.45));
 }
 .choice-icon svg {
   width: 100%;
   height: 100%;
 }
 .choice-title {
+  font-family: var(--menu-serif);
   font-weight: 700;
   font-size: 16px;
+  letter-spacing: 0.5px;
 }
 .choice-sub {
   font-size: 12px;
-  color: #cfc5ff;
+  line-height: 1.35;
+  color: var(--menu-muted);
 }
 .menu-button {
+  position: relative;
   padding: 12px 18px;
-  border: 0;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
+  border: 1px solid rgba(243, 234, 210, 0.14);
+  border-radius: 10px;
+  background: rgba(255, 244, 204, 0.08);
+  color: var(--menu-cream);
   font: inherit;
   font-size: 16px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s, transform 0.1s;
+  transition: background 0.2s, border-color 0.2s, box-shadow 0.2s, transform 0.1s;
 }
 .menu-button:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 244, 204, 0.15);
+  border-color: rgba(245, 201, 107, 0.4);
 }
 .menu-button:active:not(:disabled) {
   transform: scale(0.98);
 }
+.menu-button:focus-visible,
+.choice:focus-visible {
+  outline: 2px solid var(--menu-gold);
+  outline-offset: 2px;
+}
 .menu-button.primary {
   margin-top: 6px;
-  background: linear-gradient(90deg, #ffb84a, #ff7eb6);
-  color: #2a1440;
+  border: 1px solid #fff0c2;
+  background: linear-gradient(180deg, #ffe2a0 0%, var(--menu-gold) 45%, #d99a42 100%);
+  color: #3a2410;
+  font-family: var(--menu-serif);
   font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(90, 56, 20, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  text-shadow: 0 1px 0 rgba(255, 240, 200, 0.6);
 }
-.menu-button.primary:hover {
-  background: linear-gradient(90deg, #ffc76a, #ff95c4);
+.menu-button.primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #fff0c4 0%, #ffd77e 45%, #e6a84c 100%);
+  border-color: #fff6da;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(90, 56, 20, 0.55), 0 0 26px rgba(255, 205, 110, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+.menu-main .menu-button.primary {
+  padding: 15px 18px;
+  font-size: 19px;
 }
 .menu-button:disabled {
   opacity: 0.5;
@@ -214,12 +289,15 @@ html, body {
   margin-left: 6px;
 }
 .menu-keys {
-  margin: 4px 0 0;
+  margin: 6px 0 0;
   font-size: 13px;
-  color: #cfc5ff;
+  line-height: 1.6;
+  color: var(--menu-muted);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
 }
 .menu-keys b {
-  color: #ffe58a;
+  color: var(--menu-gold);
+  font-weight: 600;
 }
 .lock-hint {
   position: fixed;
@@ -239,7 +317,151 @@ html, body {
 @media (max-width: 700px) {
   .menu {
     padding: 0 16px;
-    background: rgba(24, 16, 58, 0.75);
+    background: rgba(var(--menu-ink), 0.75);
+  }
+  .menu-main {
+    background: rgba(var(--menu-ink), 0.45);
+  }
+}
+
+/* --- Malt nøkkelbilde bak lasteskjerm og hovedmeny --------------------- */
+.menu-art {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  z-index: 8;
+  background: #10151f;
+  pointer-events: none;
+  transition: opacity 0.6s ease;
+}
+.menu-art.hidden {
+  opacity: 0;
+}
+/* «Scenen» er alltid like stor som bildet slik det dekker skjermen
+   (cover, fokus 68 % 50 %), så effektene på lerretet treffer riktig sted. */
+.menu-art-stage {
+  position: absolute;
+  width: max(100vw, 177.778vh);
+  height: max(100vh, 56.25vw);
+  left: calc((100vw - max(100vw, 177.778vh)) * 0.68);
+  top: calc((100vh - max(100vh, 56.25vw)) * 0.5);
+  transform-origin: 70% 45%;
+  animation: menu-art-drift 32s ease-in-out infinite alternate;
+  will-change: transform;
+}
+.menu-art-image,
+.menu-art-fx {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.menu-art-image {
+  background: url('../concept-art/menu/menu-background.jpg') center / 100% 100% no-repeat;
+  /* Litt varmere og mettere, så bildet ikke virker blekt bak gløden */
+  filter: saturate(1.05) contrast(1.03);
+}
+.menu-art-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(var(--menu-ink), 0.78) 0%, rgba(var(--menu-ink), 0.42) 34%, rgba(var(--menu-ink), 0) 58%),
+    radial-gradient(ellipse at 60% 45%, transparent 55%, rgba(var(--menu-ink), 0.35) 100%);
+}
+@keyframes menu-art-drift {
+  from {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scale(1.045) translate3d(-0.6%, 0.3%, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-art-stage {
+    animation: none;
+  }
+}
+
+/* --- Lasteskjerm -------------------------------------------------------- */
+.loading {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 6vw;
+  z-index: 20;
+  color: var(--menu-cream);
+  pointer-events: none;
+  transition: opacity 0.7s ease;
+}
+.loading.done {
+  opacity: 0;
+}
+.loading-panel {
+  width: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.loading-status {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 18px;
+  font-family: var(--menu-italic);
+  font-style: italic;
+  font-size: 21px;
+  color: #e9dfc4;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+}
+.loading-rune {
+  width: 64px;
+  height: 64px;
+  flex: none;
+  overflow: visible;
+}
+.rune-spin {
+  transform-origin: 50px 50px;
+  animation: rune-spin 14s linear infinite;
+}
+.rune-line {
+  fill: none;
+  stroke: rgba(245, 201, 107, 0.55);
+  stroke-width: 1;
+}
+.rune-line.thin {
+  stroke: rgba(245, 201, 107, 0.3);
+  stroke-width: 0.7;
+}
+.rune-text {
+  fill: var(--menu-gold);
+  font: 600 9px 'Segoe UI Historic', 'Noto Sans Runic', serif;
+  filter: drop-shadow(0 0 2px rgba(255, 200, 110, 0.8));
+}
+.rune-halo {
+  animation: rune-pulse 2.4s ease-in-out infinite;
+  transform-origin: 50px 50px;
+}
+.rune-crystal {
+  fill: #c9f6ff;
+  stroke: #ffffff;
+  stroke-width: 0.8;
+  filter: drop-shadow(0 0 4px #7fe6ff);
+}
+@keyframes rune-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes rune-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.05);
   }
 }
 .fps.hidden {
@@ -248,9 +470,12 @@ html, body {
 
 /* --- Innstillinger ------------------------------------------------------ */
 .menu-button.subtle {
-  background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(var(--menu-ink), 0.45);
+  backdrop-filter: blur(4px);
+  border: 1px solid rgba(243, 234, 210, 0.2);
+  font-family: var(--menu-serif);
   font-size: 15px;
+  letter-spacing: 0.6px;
 }
 .menu-panel.settings-panel {
   width: min(480px, 92vw);
@@ -288,7 +513,7 @@ html, body {
 }
 .setting-value {
   font-variant-numeric: tabular-nums;
-  color: #ffe58a;
+  color: var(--menu-gold);
   font-weight: 700;
 }
 .setting-slider {
@@ -299,7 +524,7 @@ html, body {
   margin: 4px 0;
   appearance: none;
   border-radius: 3px;
-  background: linear-gradient(90deg, #ffb84a, #ff7eb6) 0 / var(--fill) 100% no-repeat, rgba(255, 255, 255, 0.18);
+  background: linear-gradient(90deg, var(--menu-gold-deep), var(--menu-gold)) 0 / var(--fill) 100% no-repeat, rgba(255, 255, 255, 0.18);
   cursor: pointer;
 }
 .setting-slider::-webkit-slider-thumb {
@@ -342,7 +567,7 @@ html, body {
   transition: transform 0.15s;
 }
 .setting-toggle.on .switch {
-  background: linear-gradient(90deg, #ffb84a, #ff7eb6);
+  background: linear-gradient(90deg, var(--menu-gold-deep), var(--menu-gold));
 }
 .setting-toggle.on .switch span {
   transform: translateX(18px);
@@ -373,16 +598,16 @@ html, body {
 .seg-option small {
   font-weight: 400;
   font-size: 11px;
-  color: #cfc5ff;
+  color: var(--menu-muted);
 }
 .seg-option.selected {
-  border-color: #ffd45a;
-  background: rgba(255, 212, 90, 0.14);
+  border-color: var(--menu-gold);
+  background: rgba(245, 201, 107, 0.14);
 }
 .settings-note {
   margin: 0;
   font-size: 12px;
-  color: #cfc5ff;
+  color: var(--menu-muted);
 }
 .settings-buttons {
   display: grid;
@@ -427,7 +652,7 @@ html, body {
   padding-bottom: 0;
   background: none;
   font-size: 12px;
-  color: #b8a9ff;
+  color: var(--menu-label);
   text-transform: uppercase;
   letter-spacing: 1px;
 }
@@ -454,7 +679,7 @@ html, body {
   border: 2px solid rgba(255, 255, 255, 0.15);
   border-radius: 9px;
   background: rgba(0, 0, 0, 0.18);
-  color: #ffe58a;
+  color: var(--menu-gold);
   font: inherit;
   font-size: 14px;
   font-weight: 700;
@@ -472,13 +697,13 @@ html, body {
 .key-button.waiting,
 .key-button.empty.waiting {
   color: #fff;
-  border-color: #ffd45a;
-  background: rgba(255, 212, 90, 0.18);
+  border-color: var(--menu-gold);
+  background: rgba(245, 201, 107, 0.18);
   animation: key-wait 0.9s ease-in-out infinite;
 }
 @keyframes key-wait {
   50% {
-    border-color: #ff7eb6;
+    border-color: var(--menu-gold-light);
   }
 }
 .key-fixed {
@@ -487,7 +712,7 @@ html, body {
   gap: 4px 8px;
   padding: 8px 12px;
   font-size: 13px;
-  color: #cfc5ff;
+  color: var(--menu-muted);
 }
 .key-fixed b {
   color: #fff;
@@ -496,7 +721,7 @@ html, body {
   min-height: 18px;
   margin: 0;
   font-size: 13px;
-  color: #ffe58a;
+  color: var(--menu-gold);
 }
 
 /* --- Overlevelse: klokke og telling øverst ---------------------------- */
@@ -1263,9 +1488,9 @@ html, body {
 .results-panel {
   width: min(560px, 100%);
   padding: 28px 28px 22px;
-  border-radius: 22px;
-  border: 3px solid rgba(255, 255, 255, 0.7);
-  background: linear-gradient(180deg, rgba(48, 36, 100, 0.96), rgba(24, 18, 54, 0.96));
+  border-radius: 18px;
+  border: 1px solid var(--menu-line);
+  background: linear-gradient(180deg, rgba(26, 32, 46, 0.96), rgba(14, 18, 30, 0.96));
   color: #fff;
   text-align: center;
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
@@ -1277,15 +1502,16 @@ html, body {
     0 10px 40px rgba(0, 0, 0, 0.5);
 }
 .results-title {
+  font-family: var(--menu-serif);
   font-size: 42px;
-  font-weight: 900;
+  font-weight: 700;
   text-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
 }
 .won .results-title {
   color: #ffe28a;
 }
 .results-sub {
-  color: #d6d2ff;
+  color: var(--menu-muted);
   margin-bottom: 18px;
 }
 .results-stats {
@@ -1414,8 +1640,8 @@ html, body {
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(14, 10, 36, 0.8);
-  backdrop-filter: blur(4px);
+  background: rgba(var(--menu-ink), 0.82);
+  backdrop-filter: blur(6px);
   color: #fff;
   z-index: 12;
 }
@@ -1429,9 +1655,9 @@ html, body {
   flex-direction: column;
   gap: 14px;
   padding: 22px 24px 18px;
-  border-radius: 22px;
-  border: 3px solid rgba(255, 255, 255, 0.55);
-  background: linear-gradient(180deg, rgba(48, 36, 100, 0.97), rgba(24, 18, 54, 0.97));
+  border-radius: 18px;
+  border: 1px solid var(--menu-line);
+  background: linear-gradient(180deg, rgba(26, 32, 46, 0.97), rgba(14, 18, 30, 0.97));
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
   overflow: hidden;
 }
@@ -1451,9 +1677,10 @@ html, body {
 }
 .talents-level b {
   grid-row: span 2;
+  font-family: var(--menu-serif);
   font-size: 30px;
-  font-weight: 900;
-  color: #ffe28a;
+  font-weight: 700;
+  color: var(--menu-gold);
 }
 .talents-exp {
   height: 12px;
@@ -1502,14 +1729,14 @@ html, body {
   border: 2px solid rgba(255, 255, 255, 0.2);
   border-radius: 999px;
   background: transparent;
-  color: #d6ccff;
+  color: var(--menu-muted);
   font: inherit;
   font-weight: 700;
   cursor: pointer;
 }
 .talents-tabs button.on {
-  border-color: #ffd45a;
-  background: rgba(255, 212, 90, 0.15);
+  border-color: var(--menu-gold);
+  background: rgba(245, 201, 107, 0.15);
   color: #fff;
 }
 .talent-tree {
@@ -1720,8 +1947,10 @@ html, body {
   margin-left: 8px;
   padding: 1px 8px;
   border-radius: 999px;
-  background: #3fd29a;
-  color: #10302a;
+  background: #9fd27a;
+  color: #1c3014;
+  font-family: system-ui, sans-serif;
+  box-shadow: 0 0 10px rgba(159, 210, 122, 0.5);
   font-size: 13px;
   font-weight: 900;
 }
