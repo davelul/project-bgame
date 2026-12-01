@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { pixelRatioFor, type QualityPreset } from '../core/settings';
+import { LightPool } from './LightPool';
 import { PostFx } from './PostFx';
 
 /** Hvor langt unna sola står når skyggene tegnes (m). Må være over de høyeste trekronene. */
@@ -12,6 +13,8 @@ export class Renderer {
   readonly camera: THREE.PerspectiveCamera;
   readonly sun: THREE.DirectionalLight;
   readonly hemi: THREE.HemisphereLight;
+  /** Felles pool av punktlys, så shaderne ikke regner på 18 lys per piksel. */
+  readonly lights = new LightPool(6);
   /** Retningen mot sola. Endres av stemningen når sola går ned (se world/mood.ts). */
   readonly sunDirection = new THREE.Vector3(0.55, 0.75, 0.35).normalize();
   /** Glød, solstråler og fargegradering. */
@@ -81,6 +84,11 @@ export class Renderer {
   private readonly tmpC = new THREE.Vector3();
   private readonly tmpD = new THREE.Vector3();
 
+  /** Samler inn punktlysene i scenen i poolen. Kalles én gang før `compileAsync`. */
+  poolLights(): number {
+    return this.lights.harvest(this.scene);
+  }
+
   /** Bytter grafikkvalitet mens spillet kjører. */
   applyQuality(q: QualityPreset): void {
     this.renderer.setPixelRatio(pixelRatioFor(q, window.devicePixelRatio || 1));
@@ -114,6 +122,8 @@ export class Renderer {
   private forceShadow = true;
 
   render(): void {
+    this.camera.getWorldPosition(this.tmpD);
+    this.lights.update(this.tmpD);
     // Skyggekartet tegnes annethvert bilde. Ved 240 bilder i sekundet er det fortsatt
     // 120 oppdateringer i sekundet, og det sparer en hel gjennomtegning av skogen.
     this.renderer.shadowMap.autoUpdate = false;
