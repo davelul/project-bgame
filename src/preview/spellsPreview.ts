@@ -14,6 +14,7 @@ import { CUT } from '../magic/cutMath';
 import { Fireball } from '../magic/Fireball';
 import { FireCast } from '../magic/FireCast';
 import { ForceBlast } from '../magic/ForceBlast';
+import { PostFx } from '../render/PostFx';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { Apprentice } from '../player/apprentice/Apprentice';
 import { THRUST_RELEASE } from '../player/apprentice/poses';
@@ -97,7 +98,6 @@ const CUTS: Record<string, [from: [number, number, number], to: [number, number,
 const cutA = new THREE.Vector3();
 const cutB = new THREE.Vector3();
 const cutTo = new THREE.Vector3();
-const cutScreen = new THREE.Vector3();
 /** Hvor lenge knappen har vært holdt i kuttet (s), eller −1. */
 let cutHeld = -1;
 
@@ -119,7 +119,7 @@ function castForce(): void {
   who.cast('thrust');
   release = THRUST_RELEASE;
 }
-function direct(dt: number): void {
+function direct(dt: number, real: number): void {
   again -= dt;
   if (spell === 'force' && again <= 0) {
     castForce();
@@ -161,16 +161,15 @@ function direct(dt: number): void {
     who.castLevel = 0;
     who.cast('cutAim');
     cutHeld = 0;
-    again = 3.4;
+    again = 0.9;
   }
   if (cutHeld >= 0 && stroke) {
-    cutHeld += dt;
+    cutHeld += real;
     const k = Math.min(1, cutHeld / 0.5);
     cutA.set(...stroke[0]).sub(CUT_EYE).normalize();
     cutTo.set(...stroke[1]).sub(CUT_EYE).normalize();
     cutB.copy(cutA).lerp(cutTo, k * k * (3 - 2 * k)).normalize();
     if (k > 0.05) who.castLevel = Math.atan2(cutB.y - cutA.y, cutB.x - cutA.x) - Math.PI;
-    cutFx.mark(true, CUT_EYE, cutA, cutB, 7.5);
     if (cutHeld >= 0.68) {
       cutHeld = -1;
       cutMagic.release();
@@ -179,22 +178,11 @@ function direct(dt: number): void {
   } else if (cutHeld >= 0) {
     cutHeld = -1;
     cutMagic.cancel();
-    cutFx.mark(false);
     who.stopCast();
   }
-  if (cutMagic.phase === 'swing') cutFx.mark(true, CUT_EYE, cutA, cutB, 7.5);
-  const beat = cutMagic.tick(dt);
-  if (beat === 'lock') cutFx.lock(CUT_EYE, cutA, cutB, CUT.reach, 7.5);
-  else if (beat === 'impact') {
-    cutFx.detonate();
-    const px = (v: THREE.Vector3): [number, number] => {
-      cutScreen.copy(CUT_EYE).addScaledVector(v, 30).project(camera);
-      return [(cutScreen.x * 0.5 + 0.5) * view.clientWidth, (-cutScreen.y * 0.5 + 0.5) * view.clientHeight];
-    };
-    cutMagic.impact(...px(cutA), ...px(cutB));
-  }
+  if (cutMagic.tick(real) === 'impact') cutFx.detonate(CUT_EYE, cutA, cutB, CUT.reach, 7.5);
   cutFx.update(dt);
-  cutMagic.update(dt, true, false, false);
+  cutMagic.update(real, true, false, false);
   who.setLoop(running ? 'run' : 'idle');
 }
 /** Etter at figuren er flyttet: flammen følger hånden, og ildkula skytes når den er på staven. */
@@ -260,6 +248,8 @@ function section(title: string, ...bs: HTMLButtonElement[]): void {
 const choose = (name: Spell) => {
   spell = name;
   again = 0.3;
+  // Kuttet ses derfra du står i spillet
+  if (name in CUTS && cam !== 'behind') setCam('behind');
   refresh();
 };
 const KEYS: [string, Spell, string][] = [
@@ -305,10 +295,12 @@ window.addEventListener('resize', () => {
 });
 
 let fixed = 0;
-function step(dt: number): void {
+function step(real: number): void {
+  // Verden går sakte mens kuttet henger
+  const dt = real * cutMagic.timeScale;
   paintUniforms.uTime.value += dt;
   (sky.material as THREE.ShaderMaterial).uniforms.uTime!.value += dt;
-  direct(dt);
+  direct(dt, real);
   who.update(dt);
   fireStep(dt);
   fixed += dt;
@@ -321,6 +313,8 @@ function step(dt: number): void {
   fireball.update(dt, fixed * 60);
 }
 
+const post = new PostFx(renderer);
+const SUN = new THREE.Vector3(0.4, 0.8, 0.3).normalize();
 const clock = new THREE.Clock();
 let frames = 0;
 let acc = 0;
@@ -329,7 +323,10 @@ function frame(): void {
   const real = Math.min(clock.getDelta(), 0.1);
   if (auto && !paused) step(real * (slow ? 0.2 : 1));
   controls.update();
-  renderer.render(scene, camera);
+  camera.updateMatrixWorld();
+  if (cutMagic.visible && post.rift.aim(camera, CUT_EYE, cutA, cutB)) cutMagic.apply(post.rift);
+  else post.rift.on = false;
+  post.render(scene, camera, SUN);
   frames++;
   acc += real;
   if (acc >= 0.5) {

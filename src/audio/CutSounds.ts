@@ -40,7 +40,19 @@ export class CutSounds {
     ping(ctx, out, t + 0.01, 'triangle', 5274, 5588, 0.025, 0.18);
   }
 
-  /** Smellet: rommet revner. Et hardt knall, en dyp dønning og en lang, skarp klang. */
+  /** Rommet revner mens tiden står: et tørt, hardt smekk som i glass, og en tone som faller ned i dypet. */
+  rend(): void {
+    const ctx = this.audio.ctx;
+    if (!ctx || !this.audio.ready) return;
+    const out = this.audio.bus('sfx');
+    const t = ctx.currentTime + 0.005;
+    noiseBurst(this.audio, out, t, 'highpass', 7000, 2500, 0.9, 0.001, 0.07, 0.45, 'white');
+    ping(ctx, out, t, 'sine', 4186, 3136, 0.07, 0.9);
+    ping(ctx, out, t, 'sine', 180, 38, 0.45, 0.9);
+    ping(ctx, out, t + 0.03, 'triangle', 1318, 311, 0.06, 0.5);
+  }
+
+  /** Tiden slipper taket: et hardt knall, en dyp dønning og en lang, skarp klang. */
   cleave(): void {
     const ctx = this.audio.ctx;
     if (!ctx || !this.audio.ready) return;

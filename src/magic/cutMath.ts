@@ -27,8 +27,85 @@ export const CUT = tune('spells', 'CUT', {
   bossShare: 0.08,
 } as const);
 
-/** Tidslinja fra knappen slippes (s): riften låses, smellet, det tjukke kuttet smalner, riften lukkes. */
-export const CUT_T = { rift: 0.14, impact: 0.3, thick: 0.75, end: 1.6 } as const;
+/**
+ * Tidslinja fra knappen slippes, i ekte sekunder (verden går sakte imens):
+ * streken er trukket (`draw`), tiden bremser (`slow`) til den nesten står
+ * (`frozen`), rommet revner (`split`), og tiden slipper taket og skaden
+ * kommer (`impact`). `end` = det siste av streken er borte.
+ */
+export const CUT_T = { draw: 0.08, slow: 0.1, frozen: 0.17, split: 0.52, impact: 0.98, end: 2.0 } as const;
+/** Hvor fort verden går mens tiden henger (1 = vanlig fart). */
+export const CUT_SLOW = 0.03;
+
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+const outCubic = (x: number) => 1 - Math.pow(1 - clamp01(x), 3);
+const outBack = (x: number) => {
+  const k = clamp01(x) - 1;
+  return 1 + 2.7 * k * k * k + 1.7 * k * k;
+};
+
+/** Hvor fort verden går `t` sekunder etter at knappen ble sluppet. */
+export function cutTimeScale(t: number): number {
+  if (t < CUT_T.slow) return 1;
+  if (t < CUT_T.frozen) return 1 + (CUT_SLOW - 1) * ((t - CUT_T.slow) / (CUT_T.frozen - CUT_T.slow));
+  if (t < CUT_T.impact) return CUT_SLOW;
+  const k = clamp01((t - CUT_T.impact) / 0.15);
+  return CUT_SLOW + (1 - CUT_SLOW) * k * k;
+}
+
+/** Slik ser kuttet ut på skjermen (feltene er de samme som i render/PostFx RiftLook). */
+export interface CutLook {
+  line: number;
+  draw: number;
+  gap: number;
+  shear: number;
+  tail: number;
+  mono: number;
+  invert: number;
+  flash: number;
+  waveR: number;
+  waveK: number;
+}
+
+/** Halve bredden på riften og hvor langt halvdelene sklir (andel av skjermhøyden). */
+const GAP = 0.04;
+const SHEAR = 0.055;
+
+/** Utseendet `t` sekunder etter at knappen ble sluppet. */
+export function cutLook(t: number, out: CutLook): CutLook {
+  const T = CUT_T;
+  const sinceSplit = t - T.split;
+  const sinceHit = t - T.impact;
+  const pulse = (from: number, len: number) => (t >= from && t < from + len ? 1 : 0);
+  // Streken trekkes lynfort, står sylskarp, og blir hengende som et arr i lufta etter smellet
+  out.draw = Math.min(2, (2 * t) / T.draw);
+  out.line = sinceHit < 0 ? 1 : Math.pow(clamp01(1 - sinceHit / (T.end - T.impact)), 2) * (0.75 + 0.25 * Math.sin(t * 47) * Math.sin(t * 19));
+  // Riften skyter ut mot kantene av skjermen i det rommet revner
+  out.tail = sinceSplit < 0 ? 0.22 : 0.22 + 1.4 * outCubic(sinceSplit / 0.1);
+  if (sinceSplit < 0) {
+    out.gap = 0;
+    out.shear = 0;
+  } else if (sinceHit < 0) {
+    // Smeller opp, og fortsetter å gli sakte mens tiden henger
+    const creep = clamp01((sinceSplit - 0.14) / (T.impact - T.split - 0.14));
+    out.gap = GAP * outBack(sinceSplit / 0.14) * (1 + 0.3 * creep);
+    out.shear = SHEAR * outCubic(sinceSplit / 0.1) * (1 + 0.25 * creep);
+  } else {
+    // Klapper sammen igjen
+    const k = clamp01(sinceHit / 0.09);
+    out.gap = GAP * 1.3 * (1 - k) * (1 - k);
+    out.shear = SHEAR * 1.25 * (1 - outBack(sinceHit / 0.12));
+  }
+  // Verden blir tusjtegning mens tiden henger, og blinker negativ i de tre harde slagene
+  out.mono = sinceHit < 0 ? clamp01((t - 0.02) / (T.frozen - 0.02)) : clamp01(1 - (sinceHit - 0.05) / 0.3);
+  out.invert = Math.max(pulse(T.draw, 0.045), pulse(T.split, 0.06), pulse(T.impact, 0.045));
+  out.flash = sinceHit >= 0.045 ? 0.7 * Math.exp(-(sinceHit - 0.045) / 0.05) : sinceSplit >= 0.06 && sinceHit < 0 ? 0.5 * Math.exp(-(sinceSplit - 0.06) / 0.05) : 0;
+  if (out.flash < 0.004) out.flash = 0;
+  // Trykkbølgen ut fra kuttet
+  out.waveR = Math.max(0, sinceHit) * 2.4;
+  out.waveK = sinceHit < 0 ? 0 : 0.035 * clamp01(1 - sinceHit / 0.6);
+  return out;
+}
 
 export interface Wedge {
   /** Lukket, konveks form i verden. */
