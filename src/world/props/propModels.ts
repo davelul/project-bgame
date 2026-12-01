@@ -144,14 +144,14 @@ export function crateModel(s: number, seed: number): PropModel {
           const pos: V3 = [0, 0, 0];
           half[a] = pt;
           for (let k = 0; k < 3; k++) pos[k] = sgn[k]! * (k === a ? h + pt * 0.6 : h - c / 2 + pt);
-          out.push(box(half, pos, 'iron', [0, 0, 0], a !== 1 || sy < 0));
+          out.push(box(half, pos, 'hoopIron', [0, 0, 0], a !== 1 || sy < 0));
           // Nagle midt på platen
           const rp: V3 = [...pos];
           rp[a] += sgn[a]! * pt * 1.4;
           for (let k = 0; k < 3; k++) if (k !== a) rp[k] -= sgn[k]! * c * 0.12;
           const rh: V3 = [0.011, 0.011, 0.011];
           rh[a] = 0.005;
-          out.push(box(rh, rp, 'iron', [0, 0, 0], true));
+          out.push(box(rh, rp, 'hoopIron', [0, 0, 0], true));
         }
       }
     }
@@ -208,7 +208,7 @@ export function crateModel(s: number, seed: number): PropModel {
   const dmg = createRng(seed + 99);
   const damaged = out.map((p) => {
     if (p.decor) return p;
-    const loose = p.material !== 'iron' && dmg() < 0.18;
+    const loose = p.material !== 'hoopIron' && dmg() < 0.18;
     const k = loose ? 1 : 0.35;
     const d: V3 = [(dmg() - 0.5) * 0.02 * k, (dmg() - 0.5) * 0.02 * k, (dmg() - 0.5) * 0.02 * k];
     if (loose) {
@@ -292,11 +292,11 @@ export function barrelModel(seed: number): PropModel {
     const halfH = 0.04;
     const y = sy * B.bands;
     const r = barrelRadius(B.bands - halfH) - 0.002;
-    out.push({ shape: 'band', radius: r, halfHeight: halfH, thick: 0.014, pos: [0, y, 0], rot: [0, 0, 0], material: 'iron' });
+    out.push({ shape: 'band', radius: r, halfHeight: halfH, thick: 0.014, pos: [0, y, 0], rot: [0, 0, 0], material: 'hoopIron' });
     for (let k = 0; k < 8; k++) {
       const a = turn + ((k + 0.5) / 8) * Math.PI * 2;
       const rr = r + 0.014 + 0.003;
-      out.push(box([0.011, 0.011, 0.005], [Math.sin(a) * rr, y, Math.cos(a) * rr], 'iron', [0, a, 0], true));
+      out.push(box([0.011, 0.011, 0.005], [Math.sin(a) * rr, y, Math.cos(a) * rr], 'hoopIron', [0, a, 0], true));
     }
   }
   // Litt mose nede ved bunnen

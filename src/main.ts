@@ -795,7 +795,7 @@ async function main(): Promise<void> {
   const fireSmoke = new Particles(2500, false);
   gfx.scene.add(fireFlames.points, fireSmoke.points);
   // Hus og hytter: bygget av deler som kan knuses, med dører, lys og ild i peisen
-  const buildings = new Buildings(props, forest.terrain, fireFlames);
+  const buildings = new Buildings(props, forest.terrain, fireFlames, fireSmoke);
   gfx.scene.add(buildings.group);
   // Vegger, tak og gjerder som står fast tegnes samlet
   props.batchFixed();
@@ -2384,6 +2384,8 @@ async function main(): Promise<void> {
       forest.brook.setView(gfx.renderer.domElement.height / gfx.renderer.getPixelRatio(), gfx.camera.fov);
       gfx.post.setLook({ tint: mood.tint, shadowTint: mood.shadowTint, saturation: mood.saturation, contrast: mood.contrast, bloom: mood.bloom, rays: mood.rays * (1 - wp.cloud * 0.8) * (1 - wp.fog), rayColor: mood.sunColor });
       forest.motes.setGlow(mood.glow);
+      // Vinduene i hyttene lyser sterkere når det mørkner
+      buildings.setGlow(0.5 + mood.glow * 1.4);
       critterLight.setRGB(mood.sunColor[0], mood.sunColor[1], mood.sunColor[2]).multiplyScalar(0.5 + 0.5 * Math.min(1, mood.sun)).lerp(GREY_LIGHT, wp.cloud * 0.5);
       forest.critters.update(time, frameDt, mood.glow, wp.rain, critterLight, gfx.renderer.getPixelRatio());
       weatherFx.update(frameDt, weather, gfx.camera, feet, playing, rainShelter, lightning.flash);

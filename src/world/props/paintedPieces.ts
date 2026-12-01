@@ -29,7 +29,7 @@ const LOOKS: Partial<Record<PieceMaterial, Look>> = {
   oak: { color: '#bd833e', grain: 1, jitter: 0.07 },
   oakDark: { color: '#7d5232', grain: 1, jitter: 0.07 },
   oakLight: { color: '#cf9653', grain: 0.9, jitter: 0.06 },
-  iron: { color: '#585c66', grain: 0, jitter: 0.1 },
+  hoopIron: { color: '#585c66', grain: 0, jitter: 0.1 },
   granite: { color: '#8f8e88', grain: 0, jitter: 0.1, mossy: true },
   slate: { color: '#878981', grain: 0.25, jitter: 0.08, mossy: true },
   crackCoal: { color: '#1c1a1d', grain: 0, jitter: 0.02 },

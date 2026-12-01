@@ -31,7 +31,7 @@ export type PieceMaterial =
   | 'oak'
   | 'oakDark'
   | 'oakLight'
-  | 'iron'
+  | 'hoopIron'
   | 'granite'
   | 'slate'
   | 'crackCoal'
@@ -39,13 +39,46 @@ export type PieceMaterial =
   | 'crystal'
   | 'mushroom'
   | 'stem'
-  | 'burnt';
+  | 'burnt'
+  // Hyttene (se buildings/looks.ts): malt med fargene i hver hjørne-/flate-bit
+  | 'log'
+  | 'beam'
+  | 'tile'
+  | 'masonry'
+  | 'turf'
+  | 'herb'
+  | 'petal'
+  | 'iron'
+  | 'glassWarm'
+  | 'potionCyan'
+  | 'potionGreen';
+
+/**
+ * Hvordan en bit ser ut, når den skal se finere ut enn en ren kasse eller
+ * sylinder (en tømmerstokk med bark og endeved, en rad med takstein, en
+ * kasse av naturstein). Bare utseendet: kollideren er fortsatt den enkle
+ * formen, og biten flyr som én bit når huset knuses.
+ */
+export interface PieceLook {
+  kind: 'log' | 'shingles' | 'masonry' | 'pebble' | 'turf' | 'plank' | 'blob';
+  /** Frø for tilfeldighetene i utseendet. */
+  seed?: number;
+  /** Stokk: hvilke ender som er frie og viser endeveden (1 = −, 2 = +). Kasse: ekstra mål for typen. */
+  a?: number;
+  b?: number;
+}
+
+interface PieceExtras {
+  look?: PieceLook;
+  /** Farge som ganges med materialet (for bøker, blomster, lappeteppe). */
+  tint?: string;
+}
 
 /**
  * Felles for alle biter. `decor` = bare pynt (nagler, runer, sopp): tegnes
  * på den hele tingen, men blir ikke til en løs bit og kuttes ikke.
  */
-interface PieceBase {
+interface PieceBase extends PieceExtras {
   pos: [number, number, number];
   /** Rotasjon (Euler XYZ, radianer). */
   rot: [number, number, number];

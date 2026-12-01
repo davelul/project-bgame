@@ -16,6 +16,7 @@
     "trollboss": "vite --open /trollboss.html",
     "menu": "vite --open /menu.html",
     "props": "vite --open /props.html",
+    "cottage": "vite --open /cottage.html",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
