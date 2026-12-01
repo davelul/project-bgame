@@ -10,14 +10,19 @@
 export interface LoopCallbacks {
   /** Kalles med fast steglengde (sekunder). */
   fixedUpdate: (dt: number) => void;
-  /** Kalles én gang per bilde. `frameDt` er faktisk tid siden forrige bilde. */
-  render: (alpha: number, frameDt: number) => void;
+  /**
+   * Kalles én gang per bilde. `frameDt` er tiden som gikk i spillet siden
+   * forrige bilde, og `realDt` den ekte tiden (de er like når `timeScale` er 1).
+   */
+  render: (alpha: number, frameDt: number, realDt: number) => void;
 }
 
 export class FixedStepLoop {
   readonly step: number;
   /** Maks antall fysikk-steg per bilde, så spillet ikke «spiraler» ved lag. */
   readonly maxStepsPerFrame: number;
+  /** Hvor fort tiden går i spillet (1 = vanlig, 0.05 = sakte film). */
+  timeScale = 1;
   private accumulator = 0;
 
   constructor(
@@ -35,7 +40,8 @@ export class FixedStepLoop {
    */
   advance(frameDt: number): number {
     // Ignorer negative/ugyldige verdier og kapp ekstreme hopp (f.eks. når fanen var skjult).
-    const dt = Number.isFinite(frameDt) && frameDt > 0 ? Math.min(frameDt, 0.25) : 0;
+    const real = Number.isFinite(frameDt) && frameDt > 0 ? Math.min(frameDt, 0.25) : 0;
+    const dt = real * this.timeScale;
     this.accumulator += dt;
 
     let steps = 0;
@@ -49,7 +55,7 @@ export class FixedStepLoop {
       this.accumulator = 0;
     }
 
-    this.callbacks.render(this.accumulator / this.step, dt);
+    this.callbacks.render(this.accumulator / this.step, dt, real);
     return steps;
   }
 

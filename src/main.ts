@@ -41,7 +41,7 @@ import { BlackHole } from './magic/BlackHole';
 import { VoidSounds } from './audio/VoidSounds';
 import { collapseExplosion } from './magic/voidMath';
 import { MeteorSounds } from './audio/MeteorSounds';
-import { pushBodies } from './magic/push';
+import { cleaveBodies, pushBodies } from './magic/push';
 import { CRATER } from './world/crater';
 import { RadialPicker } from './magic/radial';
 import { SpellBook, SPELLS } from './magic/spells';
@@ -90,7 +90,8 @@ import { TrollSounds } from './audio/TrollSounds';
 import { SpiderSounds } from './audio/SpiderSounds';
 import { blastListeners, blastResist } from './magic/push';
 import type { PieceMaterial } from './world/destruction/pieces';
-import { CUT, rayThrough, strokeWedge } from './magic/cutMath';
+import { CutEffects } from './magic/CutEffects';
+import { CUT, strokeDistance, strokeWedge } from './magic/cutMath';
 import { CutSounds } from './audio/CutSounds';
 import { ExpSounds } from './audio/ExpSounds';
 import { ExpOrbs, type OrbWorld } from './game/ExpOrbs';
@@ -520,6 +521,9 @@ async function main(): Promise<void> {
   let forceWait = 0;
   let forceShots = 0;
 
+  /** Begynner å merke av et kutt (settes lenger ned, der kuttemagien lages). */
+  let beginCut = (): void => {};
+
   /** Kaster den valgte trylleformelen mot siktet. */
   function castSpell(): void {
     // Slukt: hver formel du kaster gir ham vondt i magen (og teleport virker ikke derfra)
@@ -583,8 +587,8 @@ async function main(): Promise<void> {
         cast = blackHole.open(gfx.camera.getWorldPosition(new THREE.Vector3()));
         break;
       case 'cut':
-        // Klikk med Kutt valgt: tegnemodus (selve kuttet skjer når streken slippes)
-        cutMagic.enter();
+        // Hold og sveip siktet over det som skal kuttes (selve kuttet skjer når knappen slippes, se frame-løkka)
+        beginCut();
         break;
       case 'shield':
         // Klikk igjen for å ta det ned
@@ -621,12 +625,8 @@ async function main(): Promise<void> {
   const shockAt = new THREE.Vector3();
   const shockColor = new THREE.Color('#c9a6ff');
   const TELEPORT_SHOCK: Explosion = { radius: 4, strength: 9, lift: 0.7, damage: 0, damageReach: 3, selfDamage: 0, selfReach: 0 };
-  /** Ekstra-tasten: tegnemodus med Kutt valgt, ellers teleportering av et område (eller avbryter). */
+  /** Ekstra-tasten: teleportering av et område (eller avbryter). */
   function altCast(): void {
-    if (spells.current.id === 'cut') {
-      cutMagic.toggle();
-      return;
-    }
     if (area.mode === 'transit') return;
     if (!area.active) selectSpell(teleportIndex);
     if (spells.current.id === 'teleport') area.toggle();
@@ -1244,49 +1244,103 @@ async function main(): Promise<void> {
 
   const worldCutter = new WorldCutter(physics, props, destruction, chunks, forest.trees, forest.rocks, player.collider);
   area.cutter = (centre, radius, rotation) => worldCutter.cut(centre, radius, rotation);
-  // Kuttemagi: tegn en strek, og alt den går over kuttes i to langs streken
+  // Dimensjonskuttet (ultimatet): hold knappen og sveip siktet over det som skal kuttes.
+  // Når du slipper hugger magikeren, riften står stille et øyeblikk, og så kløyves alt langs den.
   const cutMagic = new CutMagic();
+  const cutFx = new CutEffects((x, z) => forest.terrain.heightAt(x, z));
+  gfx.scene.add(cutFx.group);
   const cutSounds = new CutSounds(audio);
   const cutIndex = SPELLS.findIndex((s) => s.id === 'cut');
+  /** Der siktet pekte da du trykket (et punkt ute i verden), og kuttet slik det ble låst da du slapp. */
+  const cutAnchor = new THREE.Vector3();
   const cutEye = new THREE.Vector3();
-  const CUT_SPARKS = ['#e8fbff', '#9fe3ff', '#c9b8ff'].map((c) => new THREE.Color(c));
-  cutMagic.altKey = () => keyLabel(bindings.altCast[0] || bindings.altCast[1] || 'KeyE');
-  cutMagic.onStart = () => cutSounds.draw();
-  cutMagic.onStroke = (st) => {
-    if (!spells.ready(cutIndex)) return;
+  const cutA = new THREE.Vector3();
+  const cutB = new THREE.Vector3();
+  const cutLocal = new THREE.Vector3();
+  const cutMid = new THREE.Vector3();
+  let cutReach: number = CUT.reach;
+  let cutNear = 6;
+  beginCut = () => {
+    if (cutMagic.phase !== 'idle') return;
+    cutMagic.begin();
+    gfx.camera.getWorldPosition(cutEye);
+    gfx.camera.getWorldDirection(cutB);
+    cutAnchor.copy(cutEye).addScaledVector(cutB, 30);
+    wizard.turnTo(rig.yaw);
+    wizard.who.castLevel = 0;
+    wizard.who.cast('cutAim');
+    cutSounds.draw();
+  };
+  /** Kuttet slik det ligger nå: fra der du trykket til der siktet peker. */
+  function aimCut(): void {
     gfx.camera.updateMatrixWorld();
     gfx.camera.getWorldPosition(cutEye);
-    const cutReach = CUT.reach * reachMul(build, 'cut');
-    const wedge = strokeWedge(cutEye, rayThrough(gfx.camera, st.ax, st.ay, cutEye), rayThrough(gfx.camera, st.bx, st.by, cutEye), cutReach);
+    gfx.camera.getWorldDirection(cutB);
+    cutA.copy(cutAnchor).sub(cutEye).normalize();
+    // Riften begynner et stykke foran magikeren
+    cutNear = (rig.bodyVisibility < 0.35 ? 0 : cutEye.distanceTo(player.feet)) + 3;
+    // Retningen streken går på skjermen bestemmer hvilken vei han hugger
+    cutLocal.copy(cutA).transformDirection(gfx.camera.matrixWorldInverse);
+    if (Math.hypot(cutLocal.x, cutLocal.y) > 0.03) wizard.who.castLevel = Math.atan2(-cutLocal.y, -cutLocal.x) - Math.PI;
+  }
+  function stopCut(): void {
+    cutMagic.cancel();
+    wizard.who.stopCast();
+  }
+  /**
+   * Hver ramme, med ekte tid (verden går sakte mens kuttet henger): følger
+   * knappen, og gjør det som skal skje i hvert slag på tidslinja.
+   */
+  function updateCut(dt: number, playing: boolean, show: boolean): void {
+    if (cutMagic.marking) {
+      aimCut();
+      wizard.turnTo(rig.yaw);
+      if (!show || faintT >= 0 || spells.current.id !== 'cut') stopCut();
+      else if (!input.held('attack')) {
+        if (cutA.angleTo(cutB) >= CUT.minAngle) {
+          // Sluppet: lufta kuttes, og kuttet ligger fast fra nå
+          cutReach = CUT.reach * reachMul(build, 'cut');
+          cutMagic.release();
+          spells.trigger(cutIndex);
+          wizard.who.cast('cleave');
+          viewmodel.cast();
+          cutSounds.swing(true);
+        } else stopCut();
+      }
+    }
+    const beat = playing ? cutMagic.tick(dt) : null;
+    if (beat === 'slow') cutSounds.inhale();
+    else if (beat === 'split') cutSounds.rend();
+    else if (beat === 'impact') cleave();
+    cutMagic.update(dt, show, spells.current.id === 'cut', spells.ready(cutIndex));
+    // Selve kuttet tegnes i skjermbildet, der det ligger sett fra kameraet nå
+    const rift = gfx.post.rift;
+    if (show && cutMagic.visible) {
+      gfx.camera.updateMatrixWorld();
+      if (rift.aim(gfx.camera, cutEye, cutA, cutB)) cutMagic.apply(rift);
+    } else rift.on = false;
+    loop.timeScale = playing ? cutMagic.timeScale : 1;
+  }
+  /** Tiden slipper taket: alt langs kuttflaten kløyves, og trykket tar det som står nær den. */
+  function cleave(): void {
+    const wedge = strokeWedge(cutEye, cutA, cutB, cutReach);
     if (!wedge) return;
     const report = worldCutter.slice(wedge.geometry, wedge.normal);
-    // Monstre i kuttet deles
-    const dirA = rayThrough(gfx.camera, st.ax, st.ay, cutEye);
-    const dirB = rayThrough(gfx.camera, st.bx, st.by, cutEye);
-    const cutMonsters = monsters.cut(cutEye, dirA, dirB, cutReach).concat(swarm.cut(cutEye, dirA, dirB, cutReach));
-    report.cut += cutMonsters.length;
-    for (const c of cutMonsters) report.points.push(new THREE.Vector3(c.x, c.y, c.z));
-    spells.trigger(cutIndex);
-    wizard.turnTo(rig.yaw);
-    wizard.cast('cut');
-    viewmodel.cast();
-    cutSounds.swing(report.cut > 0);
-    if (!report.cut) return;
-    // Klang og glitter langs kuttet
-    const mid = new THREE.Vector3();
-    for (const p of report.points) mid.add(p);
-    if (report.points.length) mid.divideScalar(report.points.length);
-    cutSounds.slice(mid.x, mid.y, mid.z, Math.min(1, report.cut / 3), report.stone);
-    const step = Math.max(1, Math.floor(report.points.length / 120));
-    for (let i = 0; i < report.points.length; i += step) {
-      const p = report.points[i];
-      sparks.spawn({
-        x: p.x, y: p.y, z: p.z,
-        vx: (Math.random() - 0.5) * 1.2, vy: 0.3 + Math.random() * 0.9, vz: (Math.random() - 0.5) * 1.2,
-        color: CUT_SPARKS[Math.floor(Math.random() * CUT_SPARKS.length)], life: 0.35 + Math.random() * 0.35, size: 0.05 + Math.random() * 0.05, drag: 2,
-      });
+    monsters.cleave(cutEye, cutA, cutB, cutReach, CUT.core, CUT.aoe, CUT.bossShare);
+    swarm.cleave(cutEye, cutA, cutB, cutReach, CUT.aoe);
+    // Løse ting (også de nye halvdelene) slenges ut til hver sin side
+    cleaveBodies(physics, (p, out) => strokeDistance(cutEye, cutA, cutB, cutReach, p, out), wedge.normal, CUT.aoe, CUT.push);
+    cutFx.detonate(cutEye, cutA, cutB, cutReach, cutNear, report.points);
+    rig.shake(0.95);
+    rig.kick(5);
+    cutSounds.cleave();
+    if (report.cut > 0) {
+      cutMid.set(0, 0, 0);
+      for (const p of report.points) cutMid.add(p);
+      if (report.points.length) cutMid.divideScalar(report.points.length);
+      cutSounds.slice(cutMid.x, cutMid.y, cutMid.z, Math.min(1, report.cut / 3), report.stone);
     }
-  };
+  }
   // Meteor: faller fra himmelen, river opp alt rundt seg og graver et krater
   const meteor = new Meteor(physics, fireFlames, fireSmoke, dust, new MeteorSounds(audio), player.collider, (x, z) => forest.terrain.heightAt(x, z));
   gfx.scene.add(meteor.group);
@@ -1537,7 +1591,7 @@ async function main(): Promise<void> {
         hurt(20);
       }
     },
-    render: (alpha, frameDt) => {
+    render: (alpha, frameDt, realDt) => {
       time += frameDt;
       hud.update(frameDt, health);
       const heldByTroll = grabbedBy?.mashToEscape ? grabbedBy : null;
@@ -1565,15 +1619,12 @@ async function main(): Promise<void> {
           if (h !== null) selectSpell(h);
         }
       } else if (playing) {
-        // I tegnemodus står kameraet stille, og musa flytter markøren
-        if (!cutMagic.active) rig.look(m.dx, m.dy);
+        rig.look(m.dx, m.dy);
         // Hjulet endrer størrelsen på området når du merker et område
         if (area.mode === 'aim') area.wheel(m.wheel);
         else if (m.wheel) rig.zoom(m.wheel);
       }
       const drawOk = playing && faintT < 0 && !wheel.open && input.pointerLocked;
-      cutMagic.update(frameDt, drawOk ? m.dx : 0, drawOk ? m.dy : 0, input.held('attack'), drawOk);
-      crosshair.style.visibility = cutMagic.active ? 'hidden' : '';
       menus.showLockHint(playing && !input.pointerLocked);
 
       player.renderFeet(alpha, feet);
@@ -1649,6 +1700,8 @@ async function main(): Promise<void> {
         }
       }
       fireball.update(frameDt, alpha);
+      updateCut(realDt, playing, drawOk);
+      cutFx.update(frameDt);
       // Ringen som viser hvor meteoren treffer
       const meteorAim = playing && faintT < 0 && !wheel.open && spells.current.id === 'meteor';
       if (meteorAim) {
@@ -1740,7 +1793,7 @@ async function main(): Promise<void> {
         expSounds.update(frameDt);
         leveling.update(frameDt);
         // Nytt nivå: valgkortene kommer et lite øyeblikk etter «Nivå N!»
-        if (survival.active && cardsWaiting() && faintT < 0 && !health.dead && !wheel.open && !cutMagic.isDrawing) {
+        if (survival.active && cardsWaiting() && faintT < 0 && !health.dead && !wheel.open && !cutMagic.active) {
           cardDelay += frameDt;
           if (cardDelay > 0.45) {
             cardDelay = 0;
@@ -1757,7 +1810,7 @@ async function main(): Promise<void> {
       audio.updateListener(gfx.camera);
       // Bak det malte menybildet trengs ikke 3D-verdenen å tegnes
       if (!menuArt()?.covering) gfx.render();
-      fps.update(frameDt);
+      fps.update(realDt);
     },
   });
   // Bygg alle materialene med en gang (også de inne i husene og bitene etter

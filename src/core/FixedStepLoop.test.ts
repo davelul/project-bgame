@@ -52,4 +52,17 @@ describe('FixedStepLoop', () => {
     expect(alphas[0]).toBeGreaterThan(0.4);
     expect(alphas[0]).toBeLessThan(0.6);
   });
+
+  it('går saktere i spillet når timeScale er under 1, men melder den ekte tiden', () => {
+    const steps: number[] = [];
+    const seen: [number, number][] = [];
+    const loop = new FixedStepLoop({ fixedUpdate: (dt) => steps.push(dt), render: (_a, dt, real) => seen.push([dt, real]) });
+    loop.timeScale = 0.1;
+    for (let i = 0; i < 60; i++) loop.advance(1 / 60);
+    // Ett ekte sekund = en tidel i spillet = ca. 6 fysikk-steg
+    expect(steps.length).toBeGreaterThanOrEqual(5);
+    expect(steps.length).toBeLessThanOrEqual(6);
+    expect(seen[0]![0]).toBeCloseTo(1 / 600);
+    expect(seen[0]![1]).toBeCloseTo(1 / 60);
+  });
 });

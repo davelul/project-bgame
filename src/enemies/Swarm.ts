@@ -4,6 +4,7 @@ import type { SwarmSounds } from '../audio/SwarmSounds';
 import type { Particles } from '../fx/Particles';
 import type { Explosion } from '../magic/blast';
 import type { DamageElement } from '../fx/damageMath';
+import { strokeDistance } from '../magic/cutMath';
 import { pullAccel, VOID } from '../magic/voidMath';
 import { blastDamage, inStroke, MONSTERS, type Vec3 } from './monsterMath';
 import { curve, tube } from '../player/apprentice/build';
@@ -77,6 +78,11 @@ export class Swarm {
   /** De som nettopp døde: de blir liggende et øyeblikk (slimet klaskes flatt, edderkopper velter på ryggen). */
   private readonly corpses: { kind: number; x: number; y: number; z: number; yaw: number; color: number; size: number; phase: number; t: number }[] = [];
   private readonly outlines: THREE.InstancedMesh[] = [];
+  /** De som er kløyvd av Dimensjonskuttet: to halvdeler hver, som faller fra hverandre. */
+  private readonly halves: Half[] = [];
+  private readonly halfMeshes: THREE.InstancedMesh[] = [];
+  private readonly halfAnims: THREE.InstancedBufferAttribute[] = [];
+  private readonly halfCuts: THREE.InstancedBufferAttribute[] = [];
   /** Indeksene som er i live, tett pakket, og hvor i listen hver indeks er. */
   private readonly active = new Int32Array(this.cap);
   private readonly slot = new Int32Array(this.cap).fill(-1);
@@ -126,6 +132,25 @@ export class Swarm {
       outline.name = `swarm-${k}-outline`;
       this.outlines[ki] = outline;
       this.group.add(outline);
+      // Halvdelene av de som kløyves: samme form, men hver instans har sitt eget kuttplan
+      const hg = new THREE.BufferGeometry();
+      for (const name of Object.keys(geo.attributes)) if (name !== 'aAnim') hg.setAttribute(name, geo.getAttribute(name));
+      hg.setIndex(geo.getIndex());
+      const hAnim = new THREE.InstancedBufferAttribute(new Float32Array(HALF_CAP * 3), 3).setUsage(THREE.DynamicDrawUsage);
+      const hCut = new THREE.InstancedBufferAttribute(new Float32Array(HALF_CAP * 4), 4).setUsage(THREE.DynamicDrawUsage);
+      hg.setAttribute('aAnim', hAnim);
+      hg.setAttribute('aCut', hCut);
+      const hm = new THREE.InstancedMesh(hg, swarmHalfMaterial(k), HALF_CAP);
+      hm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      hm.setColorAt(0, new THREE.Color());
+      hm.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+      hm.count = 0;
+      hm.frustumCulled = false;
+      hm.name = `swarm-${k}-halves`;
+      this.halfMeshes[ki] = hm;
+      this.halfAnims[ki] = hAnim;
+      this.halfCuts[ki] = hCut;
+      this.group.add(hm);
     });
     this.group.name = 'swarm';
   }
@@ -182,6 +207,8 @@ export class Swarm {
     while (this.count) this.release(this.active[this.count - 1]!);
     this.defeated = 0;
     this.corpses.length = 0;
+    this.halves.length = 0;
+    for (const m of this.halfMeshes) m.count = 0;
     for (const m of this.meshes) m.count = 0;
     for (const m of this.outlines) m.count = 0;
   }
@@ -205,23 +232,49 @@ export class Swarm {
     return this.py[i]! + this.spec(i).centre;
   }
 
-  private kill(i: number): void {
+  /** `push`: kløyvd av Dimensjonskuttet, og trykket kaster halvdelene den veien (m/s). */
+  private kill(i: number, push?: Vec3): void {
     if (this.slot[i]! < 0) return;
     const kind = SWARM_KIND_LIST[this.kind[i]!]!;
     const x = this.px[i]!;
     const y = this.centreY(i);
     const z = this.pz[i]!;
     this.defeated++;
-    this.deathFx(kind, i, x, y, z);
-    if (this.corpses.length >= MAX_CORPSES) this.corpses.shift();
-    this.corpses.push({ kind: this.kind[i]!, x, y: this.py[i]!, z, yaw: this.yaw[i]!, color: this.color[i]!, size: this.size[i]!, phase: this.phase[i]!, t: 0 });
+    const sliced = !!push && this.halves.length + 2 <= HALF_CAP;
+    this.deathFx(kind, i, x, y, z, sliced);
+    if (sliced) this.slice(i, x, y, z, push!);
+    else if (this.corpses.length >= MAX_CORPSES) this.corpses.shift();
+    if (!sliced) this.corpses.push({ kind: this.kind[i]!, x, y: this.py[i]!, z, yaw: this.yaw[i]!, color: this.color[i]!, size: this.size[i]!, phase: this.phase[i]!, t: 0 });
     this.sounds.die(kind, x, y, z);
     this.release(i);
     this.onDeath?.(kind, x, y, z);
   }
 
-  private deathFx(kind: SwarmKind, i: number, x: number, y: number, z: number): void {
-    const n = Math.min(this.fxLeft, kind === 'beetle' ? 12 : kind === 'slimeling' ? 9 : 7);
+  /** Kløyver monster `i` i to halvdeler som faller fra hverandre. Planet går en tilfeldig vei. */
+  private slice(i: number, x: number, y: number, z: number, push: Vec3): void {
+    let nx = Math.random() * 2 - 1;
+    let ny = Math.random() * 1.6 - 0.8;
+    let nz = Math.random() * 2 - 1;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l;
+    ny /= l;
+    nz /= l;
+    // Planet i verden: kroppen er snudd `yaw` rundt y
+    const cs = Math.cos(this.yaw[i]!);
+    const sn = Math.sin(this.yaw[i]!);
+    const wx = cs * nx + sn * nz;
+    const wz = -sn * nx + cs * nz;
+    const k = 0.6 + Math.random() * 0.8;
+    for (const sign of [1, -1]) {
+      const sep = (1.6 + Math.random() * 1.6) * sign;
+      const q = new THREE.Quaternion().setFromAxisAngle(_up, this.yaw[i]!);
+      const axis = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+      this.halves.push({ kind: this.kind[i]!, x, y, z, vx: wx * sep + push.x * k, vy: ny * sep + push.y * k + 2 + Math.random() * 3, vz: wz * sep + push.z * k, q, axis, spin: (2 + Math.random() * 6) * sign, nx: nx * sign, ny: ny * sign, nz: nz * sign, color: this.color[i]!, size: this.size[i]!, phase: this.phase[i]!, t: 0, landed: false });
+    }
+  }
+
+  private deathFx(kind: SwarmKind, i: number, x: number, y: number, z: number, sliced = false): void {
+    const n = Math.min(this.fxLeft, (kind === 'beetle' ? 12 : kind === 'slimeling' ? 9 : 7) + (sliced ? 5 : 0));
     if (n <= 0) return;
     this.fxLeft -= n;
     const base = this.colors[this.kind[i]!]![this.color[i]!]!;
@@ -229,12 +282,14 @@ export class Swarm {
       const a = Math.random() * Math.PI * 2;
       const s = 1.5 + Math.random() * 3;
       const dark = kind !== 'slimeling' && k % 3 === 0;
+      // Kløyvd: edderkopper og biller spruter blod
+      const blood = sliced && kind !== 'slimeling' && k % 3 !== 0;
       this.goo.spawn({
         x, y, z,
         vx: Math.cos(a) * s,
         vy: 2 + Math.random() * 4,
         vz: Math.sin(a) * s,
-        color: dark ? new THREE.Color('#2a2433') : base.clone().multiplyScalar(0.75 + Math.random() * 0.45),
+        color: blood ? new THREE.Color(k % 2 ? '#a81c28' : '#6e101a') : dark ? new THREE.Color('#2a2433') : base.clone().multiplyScalar(0.75 + Math.random() * 0.45),
         life: 0.45 + Math.random() * 0.5,
         size: 0.08 + Math.random() * 0.1 + (kind === 'beetle' ? 0.05 : kind === 'slimeling' ? 0.07 : 0),
         gravity: 14,
@@ -309,6 +364,32 @@ export class Swarm {
       out.push({ ...p });
       this.damage(i, this.hp[i]!);
       this.kill(i);
+    }
+    return out;
+  }
+
+  /**
+   * Dimensjonskuttet: alle innenfor `aoe` meter fra kuttflaten kløyves i to,
+   * og trykket (`push`, m/s) kaster halvdelene ut til sin side. Gir hvor de var.
+   */
+  cleave(eye: Vec3, a: Vec3, b: Vec3, reach: number, aoe: number, push = 5): Vec3[] {
+    const out: Vec3[] = [];
+    const p = { x: 0, y: 0, z: 0 };
+    const d = { dist: 0, side: 1 };
+    const n = this.tmp.set(a.x, a.y, a.z).cross(this.from.set(b.x, b.y, b.z)).normalize();
+    const v = { x: 0, y: 0, z: 0 };
+    for (let k = this.count - 1; k >= 0; k--) {
+      const i = this.active[k]!;
+      p.x = this.px[i]!;
+      p.y = this.centreY(i);
+      p.z = this.pz[i]!;
+      if (strokeDistance(eye, a, b, reach, p, d).dist - this.spec(i).radius > aoe) continue;
+      out.push({ ...p });
+      this.damage(i, this.hp[i]!);
+      v.x = n.x * d.side * push;
+      v.y = n.y * d.side * push;
+      v.z = n.z * d.side * push;
+      this.kill(i, v);
     }
     return out;
   }
@@ -532,6 +613,31 @@ export class Swarm {
       body.t += dt;
       if (body.t > CORPSE_LIFE[body.kind]!) this.corpses.splice(c, 1);
     }
+    for (let c = this.halves.length - 1; c >= 0; c--) {
+      const h = this.halves[c]!;
+      h.t += dt;
+      if (h.t > HALF_LIFE) {
+        this.halves.splice(c, 1);
+        continue;
+      }
+      if (h.landed && h.spin === 0) continue;
+      h.vy -= 16 * dt;
+      h.x += h.vx * dt;
+      h.y += h.vy * dt;
+      h.z += h.vz * dt;
+      if (h.spin !== 0) h.q.premultiply(_q.setFromAxisAngle(h.axis, h.spin * dt));
+      const floor = w.groundAt(h.x, h.z) + BODY_HEIGHT[h.kind]! * 0.3 * h.size;
+      if (h.y < floor && h.vy < 0) {
+        h.y = floor;
+        const hard = -h.vy;
+        h.vy = hard > 3 ? hard * 0.25 : 0;
+        h.vx *= 0.4;
+        h.vz *= 0.4;
+        h.spin = hard > 3 ? h.spin * 0.3 : 0;
+        h.landed = true;
+        if (hard <= 3) h.vx = h.vz = 0;
+      }
+    }
     this.draw();
   }
 
@@ -652,6 +758,36 @@ export class Swarm {
       anims[k]![c * 3 + 1] = Math.max(0, 1 - t * 5);
       anims[k]![c * 3 + 2] = curl;
     }
+    // De kløyvde: hver halvdel snurrer om midten av kroppen, med sitt eget kuttplan
+    const hn = [0, 0, 0];
+    for (const h of this.halves) {
+      const k = h.kind;
+      const c = hn[k]!++;
+      const mid = BODY_HEIGHT[k]! * 0.5;
+      const sz = h.size * (1 - smooth(HALF_LIFE - 0.4, HALF_LIFE, h.t));
+      _m.compose(_p.set(h.x, h.y, h.z), h.q, _s.setScalar(sz));
+      // Kroppen står med føttene i origo: flytt midten dit først
+      _m.multiply(_t.makeTranslation(0, -mid, 0));
+      _m.toArray(this.halfMeshes[k]!.instanceMatrix.array, c * 16);
+      this.halfMeshes[k]!.setColorAt(c, this.colors[k]![h.color]!);
+      const cut = this.halfCuts[k]!.array as Float32Array;
+      cut[c * 4] = h.nx;
+      cut[c * 4 + 1] = h.ny;
+      cut[c * 4 + 2] = h.nz;
+      cut[c * 4 + 3] = -h.ny * mid;
+      const an = this.halfAnims[k]!.array as Float32Array;
+      an[c * 3] = h.phase;
+      an[c * 3 + 1] = Math.max(0, 1 - h.t * 6);
+      an[c * 3 + 2] = Math.min(1, h.t * 2);
+    }
+    this.halfMeshes.forEach((mesh, k) => {
+      mesh.count = hn[k]!;
+      if (!hn[k]) return;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.instanceColor!.needsUpdate = true;
+      this.halfAnims[k]!.needsUpdate = true;
+      this.halfCuts[k]!.needsUpdate = true;
+    });
     this.meshes.forEach((mesh, k) => {
       mesh.count = n[k]!;
       this.outlines[k]!.count = n[k]!;
@@ -691,6 +827,38 @@ const CORPSE_LIFE = [0.95, 1.7, 1.9];
 /** Høyden på kroppen (m), så den som velter havner oppå bakken. */
 const BODY_HEIGHT = [0.5, 0.42, 0.62];
 const MAX_CORPSES = 220;
+/** Flest halvdeler av kløyvde monstre på en gang, og hvor lenge de ligger (s). */
+const HALF_CAP = 700;
+const HALF_LIFE = 2.6;
+
+interface Half {
+  kind: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  q: THREE.Quaternion;
+  axis: THREE.Vector3;
+  spin: number;
+  /** Normalen inn i halvdelen, i kroppens egne koordinater. */
+  nx: number;
+  ny: number;
+  nz: number;
+  color: number;
+  size: number;
+  phase: number;
+  t: number;
+  landed: boolean;
+}
+
+const _up = new THREE.Vector3(0, 1, 0);
+const _q = new THREE.Quaternion();
+const _m = new THREE.Matrix4();
+const _t = new THREE.Matrix4();
+const _p = new THREE.Vector3();
+const _s = new THREE.Vector3();
 
 function smooth(a: number, b: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -940,6 +1108,42 @@ function swarmMaterial(kind: SwarmKind): THREE.MeshLambertMaterial {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.93, 0.85) * vFlash * 0.9;');
   };
   mat.customProgramCacheKey = () => `swarm-${kind}-${paintKey}`;
+  return mat;
+}
+
+/**
+ * Halvdelene av et kløyvd monster: som vanlig, men alt på feil side av
+ * instansens kuttplan (`aCut`) tegnes ikke, og innsiden får sin egen farge
+ * (slim: lysere enn kroppen, de andre: mørkerødt).
+ */
+function swarmHalfMaterial(kind: SwarmKind): THREE.MeshLambertMaterial {
+  const mat = swarmMaterial(kind);
+  const base = mat.onBeforeCompile;
+  const key = mat.customProgramCacheKey();
+  mat.side = THREE.DoubleSide;
+  const red = new THREE.Color('#7a1622').convertLinearToSRGB();
+  // w = hvor mye av kroppsfargen som blandes inn
+  const uInside = { value: kind === 'slimeling' ? new THREE.Vector4(1, 1, 1, 0.6) : new THREE.Vector4(red.r, red.g, red.b, 0) };
+  mat.onBeforeCompile = (shader, renderer) => {
+    base.call(mat, shader, renderer);
+    shader.uniforms.uInside = uInside;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 aCut;\nuniform vec4 uInside;\nvarying float vCut;\nvarying vec3 vInside;')
+      .replace(
+        '#include <begin_vertex>',
+        `vCut = dot(position, aCut.xyz) + aCut.w;
+        vInside = uInside.rgb;
+        #ifdef USE_INSTANCING_COLOR
+          vInside = mix(uInside.rgb, sqrt(instanceColor.rgb), uInside.w);
+        #endif
+        #include <begin_vertex>`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vCut;\nvarying vec3 vInside;')
+      .replace('#include <clipping_planes_fragment>', 'if (vCut < 0.0) discard;\n#include <clipping_planes_fragment>')
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\nif (!gl_FrontFacing) gl_FragColor = vec4(vInside, gl_FragColor.a);');
+  };
+  mat.customProgramCacheKey = () => `swarm-half-${kind}-${key}`;
   return mat;
 }
 

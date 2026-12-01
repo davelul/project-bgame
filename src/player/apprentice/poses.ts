@@ -567,18 +567,31 @@ function snap(t: number, time: number): Pose {
 
 const CUT_T = { wind: 0.34, swing: 0.56, hold: 0.9, end: 1.35 };
 
-function cutAt(k: number, extra: number): Pose {
+/**
+ * `roll` vrir hele svingen rundt retningen han ser (radianer, mot klokka sett
+ * bakfra): 0 = fra høyre mot venstre, π = fra venstre mot høyre, π/2 = ovenfra
+ * og ned, −π/2 = nedenfra og opp.
+ */
+function cutAt(k: number, extra: number, roll = 0): Pose {
   // k: 0 = staven trukket bak til høyre, 1 = svingt helt over til venstre
   const a = lerp(2.15, -1.85, k) - extra;
   const e = lerp(0.5, -0.22, k);
-  const dir: Vec = norm([Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)]);
+  const cr = Math.cos(roll);
+  const sr = Math.sin(roll);
+  // Vrir en retning rundt aksen han ser langs
+  const turn = (v: Vec): Vec => [v[0] * cr - v[1] * sr, v[0] * sr + v[1] * cr, v[2]];
+  const dir: Vec = turn(norm([Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)]));
   const ha = a * 0.5;
-  const g: Vec = [Math.sin(ha) * 0.4, 1.2 - 0.14 * k, -0.04 - Math.cos(ha) * 0.36];
+  // Grepet svinger rundt brystet
+  const off = turn([Math.sin(ha) * 0.4, -0.05 - 0.14 * k, 0]);
+  const g: Vec = [off[0], 1.25 + off[1] * (off[1] < 0 ? 0.7 : 1), -0.04 - Math.cos(ha) * 0.36];
+  const tw = lerp(-0.55, 0.62, k);
   return make(STAND, {
     pelvis: [lerp(0.04, -0.04, k), 0.83, lerp(0.03, -0.05, k)],
     pelvisRot: [-0.06, lerp(-0.3, 0.42, k), 0],
-    spine: [-0.1, lerp(-0.55, 0.62, k), 0],
-    head: [0.08, lerp(0.55, -0.6, k), 0],
+    // Vrir seg med hugget; i et loddrett hugg bøyer han seg bakover og så fram
+    spine: [-0.1 - tw * sr * 0.5, tw * cr, 0],
+    head: [0.08 + tw * sr * 0.3, -tw * cr, 0],
     footL: [-0.22, 0.09, -0.27],
     footR: [0.24, 0.09 + 0.04 * k, 0.3],
     footRotL: [0, 0.3, 0],
@@ -652,7 +665,7 @@ export const CLIPS: Record<ClipName, Clip> = {
 // --- Kjappe kast i spillet ------------------------------------------------------
 
 /** Formlene kastes midt i løpet: da legges bare overkroppen fra trylle-stillingen oppå gangen. */
-export type CastKind = 'thrust' | 'raise' | 'claw' | 'slam' | 'snap' | 'cut' | 'charge' | 'fire';
+export type CastKind = 'thrust' | 'raise' | 'claw' | 'slam' | 'snap' | 'cut' | 'charge' | 'fire' | 'cutAim' | 'cleave';
 
 /** Når kraftstøtet forlater staven (s etter at kastet startet). */
 export const THRUST_RELEASE = 0.08;
@@ -798,6 +811,34 @@ function fire(c: number, time: number): Pose {
   return seq(c, [[0, from], [FIRE_T.transfer, give, ease], [FIRE_T.launch, give], [FIRE_T.thrust, launch, snapOut], [0.5, recoil, overshoot], [FIRE_T.end, rest]]);
 }
 
+/** Dimensjonskuttet: hugget (0 til `swing`), og så lenge holder han etterhenget før han slapper av. */
+export const CLEAVE_T = { swing: 0.14, hold: 0.62, end: 1.05 };
+
+/** Mens kuttet merkes av: staven trukket tilbake, klar til å hugge den veien streken går. */
+function cutAim(roll: number, time: number): Pose {
+  const p = cutAt(-0.04 + Math.sin(time * 37) * 0.006, 0, roll);
+  p.glow = 0.75;
+  return p;
+}
+
+/** Dimensjonskuttet hugges: lynraskt gjennom, og så står han stille i etterhenget mens riften henger i lufta. */
+function cleave(c: number, roll: number): Pose {
+  const T = CLEAVE_T;
+  if (c < T.swing) {
+    const k = c / T.swing;
+    const p = cutAt(-0.04 + 1.04 * (1 - Math.pow(1 - k, 2.6)), 0, roll);
+    p.trail = 1;
+    p.glow = 1;
+    return p;
+  }
+  // Etterhenget: staven går så vidt forbi og blir stående
+  const k = clamp01((c - T.swing) / (T.hold - T.swing));
+  const p = cutAt(1, 0.16 * (1 - Math.exp(-9 * k)), roll);
+  p.trail = 1 - clamp01(k * 1.6);
+  p.glow = 1 - 0.5 * k;
+  return p;
+}
+
 const UPPER: (keyof Pose)[] = ['spine', 'head', 'handL', 'handR', 'handRotL', 'handRotR', 'elbowL', 'elbowR', 'gripL', 'gripR', 'tL', 'tR', 'staffPos', 'staffDir', 'fingersL', 'fingersR', 'glow', 'gold', 'spark', 'trail'];
 /** Kast med den ledige venstrehånden: staven bæres som før. */
 const LEFT: (keyof Pose)[] = ['head', 'handL', 'handRotL', 'elbowL', 'gripL', 'fingersL', 'glow', 'gold', 'spark'];
@@ -824,6 +865,8 @@ const CASTS: Record<CastKind, Cast> = {
   claw: { keys: LEFT, pose: (time) => claw(0.5, time), weight: quick, duration: 0.66 },
   snap: { keys: LEFT, pose: (time) => snap(0.52, time), weight: quick, duration: 0.66 },
   charge: { keys: UPPER, pose: (time, _c, level) => charge(level, time), weight: (c) => ease(c / 0.16), duration: Infinity },
+  cutAim: { keys: UPPER, pose: (time, _c, level) => cutAim(level, time), weight: (c) => ease(c / 0.14), duration: Infinity },
+  cleave: { keys: UPPER, pose: (_time, c, level) => cleave(c, level), weight: (c) => (c < CLEAVE_T.hold ? 1 : 1 - ease((c - CLEAVE_T.hold) / (CLEAVE_T.end - CLEAVE_T.hold))), duration: CLEAVE_T.end },
   fire: { keys: WITH_WIND, pose: (time, c) => fire(c, time), weight: (c) => (c < 0.6 ? 1 : 1 - ease((c - 0.6) / 0.34)), duration: 0.94 },
 };
 

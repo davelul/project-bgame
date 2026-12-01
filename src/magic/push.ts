@@ -15,6 +15,33 @@ export const blastListeners: ((point: THREE.Vector3, e: Explosion) => void)[] = 
 export const blastResist: { of: (body: RAPIER.RigidBody) => number } = { of: () => 1 };
 
 /**
+ * Dimensjonskuttet: løse ting nær kuttflaten slenges ut til hver sin side,
+ * vinkelrett på flaten. `distance` gir avstanden til flaten og hvilken side
+ * et punkt ligger på; `normal` er flatens normal.
+ */
+export function cleaveBodies(
+  physics: PhysicsWorld,
+  distance: (p: { x: number; y: number; z: number }, out: { dist: number; side: number }) => { dist: number; side: number },
+  normal: THREE.Vector3,
+  aoe: number,
+  speed: number,
+  exclude?: RAPIER.RigidBody | null,
+): void {
+  const d = { dist: 0, side: 1 };
+  const hit: [RAPIER.RigidBody, number][] = [];
+  physics.world.bodies.forEach((body) => {
+    if (!body.isDynamic() || body === exclude) return;
+    distance(body.translation(), d);
+    if (d.dist <= aoe) hit.push([body, d.side * (1 - (d.dist / aoe) * 0.6)]);
+  });
+  for (const [body, k] of hit) {
+    const m = body.mass() * blastResist.of(body) * speed;
+    const com = body.translation();
+    body.applyImpulseAtPoint({ x: normal.x * k * m, y: (0.35 + Math.abs(normal.y * k) * 0.3) * Math.abs(k) * m, z: normal.z * k * m }, { x: com.x, y: com.y - 0.1, z: com.z }, true);
+  }
+}
+
+/**
  * Dytter alle løse ting innenfor smellets radius bort fra `point`.
  * Rapier tillater ikke å endre legemer mens en spørring pågår, så alt
  * samles først og dyttes etterpå.

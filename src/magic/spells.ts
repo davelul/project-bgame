@@ -19,7 +19,7 @@ export const SPELLS: SpellInfo[] = tune('spells', 'SPELLS', [
   { id: 'fire', name: 'Fireball', ready: true, cooldown: 1.1 },
   { id: 'shield', name: 'Shield', ready: true, cooldown: 0.4 },
   { id: 'teleport', name: 'Teleport', ready: true, cooldown: 1.2 },
-  { id: 'cut', name: 'Cut', ready: true, cooldown: 0.5 },
+  { id: 'cut', name: 'Dimension Cut', ready: true, cooldown: 30 },
   { id: 'meteor', name: 'Meteor', ready: true, cooldown: 6 },
   { id: 'void', name: 'Black Hole', ready: true, cooldown: 10 },
 ]);

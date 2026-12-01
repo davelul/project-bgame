@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { bakeMesh, ConvexCutter } from '../world/cut/sphereCut';
-import { rayThrough, strokeWedge } from './cutMath';
+import { CUT_SLOW, CUT_T, cutLook, cutTimeScale, rayThrough, strokeDistance, strokeWedge, type CutLook } from './cutMath';
 
 const mat = new THREE.MeshStandardMaterial({ color: '#a9713f' });
 const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0) => {
@@ -85,5 +85,60 @@ describe('rayThrough', () => {
     expect(d.z).toBeCloseTo(-1, 5);
     const left = rayThrough(cam, -1, 0, cam.position.clone());
     expect(left.x).toBeLessThan(0);
+  });
+});
+
+describe('strokeDistance', () => {
+  // Vannrett vifte fra origo mot -z, 45° til hver side, 10 m lang
+  const o = { x: 0, y: 0, z: 0 };
+  const a = { x: -Math.SQRT1_2, y: 0, z: -Math.SQRT1_2 };
+  const b = { x: Math.SQRT1_2, y: 0, z: -Math.SQRT1_2 };
+  const at = (x: number, y: number, z: number) => strokeDistance(o, a, b, 10, { x, y, z }, { dist: 0, side: 0 });
+
+  it('måler høyden over flaten inne i vifta, og sier hvilken side', () => {
+    const up = at(0, 2, -5);
+    const down = at(0, -3, -5);
+    expect(up.dist).toBeCloseTo(2, 5);
+    expect(down.dist).toBeCloseTo(3, 5);
+    expect(up.side).toBe(-down.side);
+  });
+
+  it('måler fra enden når punktet ligger lenger ut enn kuttet rekker', () => {
+    expect(at(0, 0, -14).dist).toBeCloseTo(4, 5);
+    expect(at(0, 3, -14).dist).toBeCloseTo(5, 5);
+  });
+
+  it('måler fra den nærmeste kanten når punktet ligger utenfor vifta', () => {
+    // Rett til høyre for øyet: nærmeste punkt på kanten b er 45° unna
+    expect(at(4, 0, 0).dist).toBeCloseTo(4 * Math.SQRT1_2, 5);
+    // Bak øyet: nærmest selve øyet
+    expect(at(0, 0, 6).dist).toBeCloseTo(6, 5);
+  });
+});
+
+describe('tidslinja i kuttet', () => {
+  const look = (t: number) => cutLook(t, {} as CutLook);
+
+  it('lar tiden gå som vanlig i hugget, nesten stå mens kuttet henger, og slippe taket etter smellet', () => {
+    expect(cutTimeScale(0)).toBe(1);
+    expect(cutTimeScale(CUT_T.frozen + 0.01)).toBe(CUT_SLOW);
+    expect(cutTimeScale(CUT_T.impact - 0.01)).toBe(CUT_SLOW);
+    expect(cutTimeScale(CUT_T.impact + 0.2)).toBe(1);
+  });
+
+  it('holder rommet helt til det revner, og åpent til tiden slipper taket', () => {
+    expect(look(CUT_T.split - 0.01).gap).toBe(0);
+    expect(look(CUT_T.split + 0.2).gap).toBeGreaterThan(0.03);
+    expect(look(CUT_T.impact - 0.01).shear).toBeGreaterThan(0.05);
+    expect(look(CUT_T.impact + 0.3).gap).toBe(0);
+    expect(look(CUT_T.impact + 0.3).shear).toBeCloseTo(0, 5);
+  });
+
+  it('gjør verden svart-hvit mens tiden henger og negativ i de tre harde slagene', () => {
+    expect(look((CUT_T.frozen + CUT_T.split) / 2).mono).toBe(1);
+    for (const at of [CUT_T.draw, CUT_T.split, CUT_T.impact]) expect(look(at + 0.01).invert).toBe(1);
+    expect(look((CUT_T.split + CUT_T.impact) / 2).invert).toBe(0);
+    expect(look(CUT_T.end).mono).toBe(0);
+    expect(look(CUT_T.end).line).toBeCloseTo(0, 5);
   });
 });

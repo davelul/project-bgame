@@ -1,216 +1,137 @@
 /**
- * Kuttemagien: tegnemodus der du tegner en strek over skjermen, og alt
- * streken går over blir kuttet i to langs den.
+ * Dimensjonskuttet (ultimatet): gangen i kastet.
  *
- * Med Kutt valgt slår ekstra-tasten (E) tegnemodus av og på. I tegnemodus
- * står kameraet stille, og musa flytter en markør i stedet. Hold venstre
- * museknapp og dra for å tegne; slipp for å kutte.
+ * Med Kutt valgt holder du venstre museknapp og sveiper siktet over det du
+ * vil kutte. Kameraet snur som vanlig; kuttet går fra der siktet pekte da
+ * du trykket til der det peker når du slipper.
+ *
+ * Når du slipper kutter magikeren lufta: en sylskarp strek. Tiden bremser
+ * til den nesten står, og verden blir svart-hvit. Så revner rommet langs
+ * streken, og de to halvdelene av bildet sklir fra hverandre med tomrom
+ * imellom. Tiden henger fortsatt. Først når den slipper taket kommer
+ * skaden, vinden og alt det andre.
+ *
+ * Denne klassen holder tidslinja (`tick`), sier hvor fort verden skal gå
+ * (`timeScale`) og hvordan kuttet ser ut på skjermen (`apply`). Bildet
+ * tegnes av render/PostFx, det som skjer i skogen av CutEffects, og selve
+ * kuttingen gjør spillet (main).
  */
-import { CUT } from './cutMath';
+import { CUT_T, cutLook, cutTimeScale, type CutLook } from './cutMath';
 
-/** En ferdig strek, i skjermens koordinater (NDC, -1..1). */
-export interface Stroke {
-  ax: number;
-  ay: number;
-  bx: number;
-  by: number;
-}
-
-/** Hvor lenge streken lyser etter at du har kuttet (s). */
-const AFTERGLOW = 0.45;
+export type CutPhase = 'idle' | 'mark' | 'hang' | 'after';
+export type CutBeat = 'slow' | 'split' | 'impact' | null;
 
 export class CutMagic {
-  /** Tegnemodus er på. */
-  active = false;
-  /** Teksten for ekstra-tasten i hjelpelinja. */
-  altKey = () => 'E';
-  /** Kalles når en strek er tegnet ferdig. */
-  onStroke?: (s: Stroke) => void;
-  /** Kalles når du begynner å tegne (for lyd). */
-  onStart?: () => void;
-
-  private readonly canvas: HTMLCanvasElement;
-  private readonly ctx: CanvasRenderingContext2D;
+  phase: CutPhase = 'idle';
+  /** Tiden siden knappen ble sluppet (ekte sekunder). */
+  t = 0;
+  /** Teksten nederst (tom = ingen). */
+  private text = '';
   private readonly hint: HTMLDivElement;
-  /** Markøren (CSS-piksler). */
-  private x = 0;
-  private y = 0;
-  private drawing = false;
-  /** Må slippe knappen før neste strek (f.eks. rett etter at modusen slo seg på). */
-  private waitRelease = false;
-  private sx = 0;
-  private sy = 0;
-  /** Streken som lyser etter et kutt. */
-  private glow: { ax: number; ay: number; bx: number; by: number; t: number } | null = null;
+  private focus = 0;
   private time = 0;
-  private dirty = true;
+  private readonly look: CutLook = { line: 0, draw: 2, gap: 0, shear: 0, tail: 0.22, mono: 0, invert: 0, flash: 0, waveR: 0, waveK: 0 };
 
   constructor() {
-    this.canvas = document.createElement('canvas');
-    this.canvas.className = 'cut-overlay';
-    this.ctx = this.canvas.getContext('2d')!;
-    document.body.append(this.canvas);
     this.hint = document.createElement('div');
     this.hint.className = 'area-hint cut-hint hidden';
     document.body.append(this.hint);
   }
 
-  /** Slår tegnemodus av og på. */
-  toggle(): void {
-    if (this.active) this.cancel();
-    else this.enter();
+  /** Knappen trykkes: du begynner å merke av kuttet. */
+  begin(): void {
+    if (this.phase !== 'idle') return;
+    this.phase = 'mark';
   }
 
-  enter(): void {
-    if (this.active) return;
-    this.active = true;
-    this.drawing = false;
-    this.waitRelease = true;
-    this.x = window.innerWidth / 2;
-    this.y = window.innerHeight / 2;
-    this.dirty = true;
+  /** Merker du av et kutt nå? */
+  get marking(): boolean {
+    return this.phase === 'mark';
   }
 
+  /** Er et kutt på gang (merkes av, eller tiden henger)? */
+  get active(): boolean {
+    return this.phase === 'mark' || this.phase === 'hang';
+  }
+
+  /** Skal kuttet tegnes på skjermen nå? */
+  get visible(): boolean {
+    return this.phase !== 'idle' || this.focus > 0;
+  }
+
+  /** Knappen slippes med en lang nok strek: lufta kuttes. */
+  release(): void {
+    if (this.phase !== 'mark') return;
+    this.phase = 'hang';
+    this.t = 0;
+  }
+
+  /** Avbryter mens du merker av (byttet formel, hjulet, besvimt). */
   cancel(): void {
-    if (!this.active) return;
-    this.active = false;
-    this.drawing = false;
-    this.dirty = true;
+    if (this.phase === 'mark') this.phase = 'idle';
   }
 
-  /** Er du midt i en strek? */
-  get isDrawing(): boolean {
-    return this.drawing;
+  /** Stopper alt (ny runde). */
+  reset(): void {
+    this.phase = 'idle';
+    this.focus = 0;
+  }
+
+  /** Hvor fort verden skal gå nå (1 = vanlig). */
+  get timeScale(): number {
+    return this.phase === 'hang' || this.phase === 'after' ? cutTimeScale(this.t) : 1;
   }
 
   /**
-   * Hver ramme. `dx`/`dy` = musebevegelse, `held` = venstre knapp holdes,
-   * `show` = spillet er i gang og ikke dekket av hjulet eller menyen.
+   * Flytter tidslinja med ekte tid. Gir «slow» når tiden bremser, «split»
+   * når rommet revner og «impact» når tiden slipper taket og skaden kommer.
    */
-  update(dt: number, dx: number, dy: number, held: boolean, show: boolean): void {
+  tick(dt: number): CutBeat {
+    if (this.phase !== 'hang' && this.phase !== 'after') return null;
+    const before = this.t;
+    this.t += dt;
+    const passed = (at: number) => before < at && this.t >= at;
+    if (this.phase === 'hang') {
+      if (this.t >= CUT_T.impact) {
+        this.phase = 'after';
+        return 'impact';
+      }
+      if (passed(CUT_T.split)) return 'split';
+      if (passed(CUT_T.slow)) return 'slow';
+    } else if (this.t >= CUT_T.end) this.phase = 'idle';
+    return null;
+  }
+
+  /**
+   * Hver ramme, med ekte tid. `show` = spillet er i gang og ikke dekket av
+   * hjulet eller menyen, `selected` = Kutt er valgt, `ready` = det er klart.
+   */
+  update(dt: number, show: boolean, selected: boolean, ready: boolean): void {
     this.time += dt;
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    if (this.active && show) {
-      if (dx || dy) {
-        this.x = Math.min(w - 2, Math.max(2, this.x + dx));
-        this.y = Math.min(h - 2, Math.max(2, this.y + dy));
-        this.dirty = true;
-      }
-      if (!held) this.waitRelease = false;
-      if (held && !this.drawing && !this.waitRelease) {
-        this.drawing = true;
-        this.sx = this.x;
-        this.sy = this.y;
-        this.onStart?.();
-      } else if (!held && this.drawing) {
-        this.drawing = false;
-        if (Math.hypot(this.x - this.sx, this.y - this.sy) >= CUT.minStroke) {
-          this.glow = { ax: this.sx, ay: this.sy, bx: this.x, by: this.y, t: 0 };
-          this.onStroke?.({
-            ax: (this.sx / w) * 2 - 1, ay: -(this.sy / h) * 2 + 1,
-            bx: (this.x / w) * 2 - 1, by: -(this.y / h) * 2 + 1,
-          });
-        }
-        this.dirty = true;
-      }
-    } else if (this.drawing) {
-      // Hjulet eller menyen kom i veien: streken blir borte
-      this.drawing = false;
-      this.dirty = true;
+    const want = this.phase === 'mark' ? 1 : 0;
+    this.focus += (want - this.focus) * Math.min(1, dt * (want ? 9 : 14));
+    if (this.focus < 0.004) this.focus = 0;
+    const text = !show ? '' : this.phase === 'mark' ? 'Release to cut' : selected && ready && this.phase === 'idle' ? 'Hold the left mouse button and sweep the crosshair across what you want to cut' : '';
+    if (text !== this.text) {
+      this.text = text;
+      this.hint.classList.toggle('hidden', !text);
+      if (text) this.hint.textContent = text;
     }
-    if (this.glow) {
-      this.glow.t += dt;
-      if (this.glow.t >= AFTERGLOW) this.glow = null;
-      this.dirty = true;
-    }
-    if (this.drawing) this.dirty = true;
-
-    const text = this.active
-      ? this.drawing
-        ? 'Release to cut'
-        : `Hold the left mouse button and draw a line · ${this.altKey()}: cancel`
-      : '';
-    this.hint.classList.toggle('hidden', !show || !text);
-    if (text && this.hint.textContent !== text) this.hint.textContent = text;
-    this.draw(show);
   }
 
-  private draw(show: boolean): void {
-    if (!this.dirty) return;
-    this.dirty = false;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {
-      this.canvas.width = Math.round(w * dpr);
-      this.canvas.height = Math.round(h * dpr);
+  /** Skriver utseendet akkurat nå til skjermbildet (RiftLook i render/PostFx). */
+  apply(rift: CutLook & { time: number }): void {
+    const l = this.look;
+    if (this.phase === 'hang' || this.phase === 'after') cutLook(this.t, l);
+    else {
+      // Mens du sikter: en tynn, dirrende strek, og verden mister litt farge
+      l.line = this.focus * (0.5 + 0.08 * Math.sin(this.time * 31));
+      l.draw = 2;
+      l.gap = l.shear = l.invert = l.flash = l.waveK = l.waveR = 0;
+      l.tail = 0.1;
+      l.mono = this.focus * 0.3;
     }
-    const c = this.ctx;
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.clearRect(0, 0, w, h);
-    const visible = show && (this.active || this.glow);
-    this.canvas.classList.toggle('hidden', !visible);
-    if (!visible) return;
-    c.lineCap = 'round';
-
-    // Streken som lyser etter kuttet: blir tynnere og blekner
-    if (this.glow) {
-      const k = 1 - this.glow.t / AFTERGLOW;
-      blade(c, this.glow.ax, this.glow.ay, this.glow.bx, this.glow.by, k, 1 + (1 - k) * 0.06);
-    }
-    if (!this.active) return;
-    if (this.drawing) {
-      // Streken du tegner: lysende, med en svak skjelving i glansen
-      const shimmer = 0.85 + 0.15 * Math.sin(this.time * 30);
-      blade(c, this.sx, this.sy, this.x, this.y, 0.75 * shimmer, 1);
-      c.fillStyle = 'rgba(230, 250, 255, 0.9)';
-      c.beginPath();
-      c.arc(this.sx, this.sy, 3, 0, Math.PI * 2);
-      c.fill();
-    }
-    // Markøren: en liten ring med et kors
-    c.shadowColor = 'rgba(120, 220, 255, 0.9)';
-    c.shadowBlur = 8;
-    c.strokeStyle = 'rgba(225, 248, 255, 0.95)';
-    c.lineWidth = 1.6;
-    c.beginPath();
-    c.arc(this.x, this.y, 7, 0, Math.PI * 2);
-    c.moveTo(this.x - 12, this.y);
-    c.lineTo(this.x - 4, this.y);
-    c.moveTo(this.x + 4, this.y);
-    c.lineTo(this.x + 12, this.y);
-    c.moveTo(this.x, this.y - 12);
-    c.lineTo(this.x, this.y - 4);
-    c.moveTo(this.x, this.y + 4);
-    c.lineTo(this.x, this.y + 12);
-    c.stroke();
-    c.shadowBlur = 0;
+    Object.assign(rift, l);
+    rift.time = this.time;
   }
-}
-
-/** En lysende strek, som et sverdhugg av lys. */
-function blade(c: CanvasRenderingContext2D, ax: number, ay: number, bx: number, by: number, alpha: number, stretch: number): void {
-  const mx = (ax + bx) / 2;
-  const my = (ay + by) / 2;
-  const x0 = mx + (ax - mx) * stretch;
-  const y0 = my + (ay - my) * stretch;
-  const x1 = mx + (bx - mx) * stretch;
-  const y1 = my + (by - my) * stretch;
-  c.shadowColor = `rgba(90, 200, 255, ${alpha})`;
-  c.shadowBlur = 18;
-  c.strokeStyle = `rgba(110, 210, 255, ${0.45 * alpha})`;
-  c.lineWidth = 9 * Math.max(0.3, alpha);
-  c.beginPath();
-  c.moveTo(x0, y0);
-  c.lineTo(x1, y1);
-  c.stroke();
-  c.shadowBlur = 6;
-  c.strokeStyle = `rgba(240, 252, 255, ${alpha})`;
-  c.lineWidth = 2.4 * Math.max(0.4, alpha);
-  c.beginPath();
-  c.moveTo(x0, y0);
-  c.lineTo(x1, y1);
-  c.stroke();
-  c.shadowBlur = 0;
 }

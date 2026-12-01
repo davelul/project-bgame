@@ -65,6 +65,16 @@ export abstract class Monster {
   readonly fx: THREE.Object3D | null = null;
   /** Hvor mye av dyttet fra smell det tar imot (1 = alt). */
   readonly pushResist: number = 1;
+  /** Hva som spruter når det kløyves av Dimensjonskuttet: slim, blod eller stein. */
+  readonly gore: 'slime' | 'blood' | 'stone' = 'blood';
+  /** Fargen på det som spruter (slim). */
+  get goreColor(): string {
+    return '#8a1420';
+  }
+  /** Rett før det kløyves: det som ikke skal følge med halvdelene, tas bort. */
+  prepareCleave(): void {
+    this.bar.visible = false;
+  }
   /** Er døden alt telt og tatt hånd om? */
   handled = false;
   mode: MonsterMode = 'wander';

@@ -23,6 +23,8 @@ export class Renderer {
   constructor(container: HTMLElement) {
     // Kantutjevning gjøres i PostFx (sceneRT); på lav kvalitet er den av uansett.
     this.renderer = new THREE.WebGLRenderer({ antialias: false });
+    // Monstre som kløyves tegnes med et kuttplan hver (se enemies/Cleaved)
+    this.renderer.localClippingEnabled = true;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.shadowMap.enabled = true;

@@ -13,6 +13,8 @@ import type { TrollSounds } from '../audio/TrollSounds';
 import type { Explosion } from '../magic/blast';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Monster, MonsterWorld } from './Monster';
+import { strokeDistance } from '../magic/cutMath';
+import { Cleaved } from './Cleaved';
 import { blastDamage, inStroke, MONSTERS, pickSpawn, roomFor, splitInto, threatOf, type SlimeSize, type Vec3 } from './monsterMath';
 import { Slime, SLIME_COLORS } from './Slime';
 import { Spider, SPIDER_COLORS, type SpiderColors } from './Spider';
@@ -50,6 +52,10 @@ export class Monsters {
   /** Tegnet støv og jord fra trollenes slag (ett tegnekall for alle). */
   /** Tegnet støv fra troll som slår og edderkopper som velter. */
   private readonly dust = new Strokes(400);
+  /** Monstre som er kløyvd i to av Dimensjonskuttet. */
+  readonly cleaved = new Cleaved();
+  /** Verden slik den var i forrige steg (kuttet kommer utenom stegene). */
+  private world: MonsterWorld | null = null;
   /** De små trollene The Troll har vekket. */
   private readonly summoned = new Set<Monster>();
   /** En eggsekk klekkes: lag `n` små edderkopper her (settes av main, svermen). */
@@ -69,6 +75,7 @@ export class Monsters {
     private readonly spawnOk: (x: number, z: number) => boolean,
   ) {
     this.group.name = 'monsters';
+    this.group.add(this.cleaved.group);
     this.group.add(this.puddles.mesh);
     this.webs = new SpiderWebs(physics);
     this.webs.onLand = (x, y, z) => this.spiderBossSounds.splat(x, y, z);
@@ -209,6 +216,7 @@ export class Monsters {
   }
 
   fixedUpdate(dt: number, w: MonsterWorld): void {
+    this.world = w;
     if (!this.enabled) {
       if (this.list.length) this.clear();
       return;
@@ -331,6 +339,42 @@ export class Monsters {
     return hit;
   }
 
+  /**
+   * Dimensjonskuttet: vanlige monstre innenfor `aoe` meter fra kuttflaten
+   * kløyves i to (planet går en tilfeldig vei gjennom hvert av dem), og en
+   * sjef mister en del av livet. Gir hvor de som ble truffet var.
+   */
+  cleave(eye: Vec3, a: Vec3, b: Vec3, reach: number, core: number, aoe: number, bossShare: number, push = 5): Vec3[] {
+    const hit: Vec3[] = [];
+    const d = { dist: 0, side: 1 };
+    const n = new THREE.Vector3(a.x, a.y, a.z).cross(new THREE.Vector3(b.x, b.y, b.z)).normalize();
+    const w = this.world;
+    for (const m of [...this.list]) {
+      if (m.dead) continue;
+      const c = m.centre();
+      strokeDistance(eye, a, b, reach, c, d);
+      const gap = d.dist - m.radius;
+      if (gap > aoe) continue;
+      hit.push({ ...c });
+      if (m.boss) {
+        m.damage(m.maxHp * bossShare * (gap <= core ? 1 : 0.5));
+        continue;
+      }
+      m.damage(Math.max(m.cutDamage, m.maxHp * 2));
+      if (!m.dead || !w) continue;
+      // Død med en gang, uten å dele seg eller bli liggende: halvdelene tar over
+      if (!m.handled) this.die(m, w, false);
+      m.prepareCleave();
+      this.cleaved.groundAt = (x, z) => w.groundAt(x, z);
+      const at = new THREE.Vector3(c.x, c.y, c.z);
+      // Trykket fra kuttet kaster halvdelene ut til sin side av flaten
+      this.cleaved.split(m.root, at, m.radius, m.gore, new THREE.Color(m.goreColor), n.clone().multiplyScalar(d.side * push * (0.6 + Math.random() * 0.8)));
+      m.onRemoved(w);
+      this.remove(m);
+    }
+    return hit;
+  }
+
   /** Det svarte hullet spiser et monster: borte, ingen deling. */
   eat(body: RAPIER.RigidBody): boolean {
     const m = this.list.find((x) => x.body === body);
@@ -433,6 +477,7 @@ export class Monsters {
   /** Fjerner alle monstrene (monstre slått av, eller ny verden). */
   clear(): void {
     for (const m of [...this.list]) this.remove(m);
+    this.cleaved.clear();
     this.puddles.clear();
     this.webs.clear();
     this.hazards.clear();
@@ -442,6 +487,7 @@ export class Monsters {
 
   update(dt: number, camera: THREE.Camera): void {
     for (const m of this.list) m.update(dt, camera);
+    this.cleaved.update(dt);
     this.dust.update(dt);
   }
 }

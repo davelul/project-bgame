@@ -40,6 +40,10 @@ export class Slime extends Monster {
   private readonly face = new THREE.Group();
   /** Blir liggende som en dam et øyeblikk etter at det sprekker. */
   readonly linger = 0.55;
+  readonly gore = 'slime';
+  get goreColor(): string {
+    return this.color;
+  }
   private hopT: number;
   private squash = 0;
   private squashV = 0;
