@@ -67,7 +67,7 @@ export class WeatherFx {
     private readonly sun: THREE.DirectionalLight,
     private readonly hemi: THREE.HemisphereLight,
     private readonly gl: THREE.WebGLRenderer,
-    terrain: THREE.Mesh,
+    terrain: { material: THREE.Material },
     private readonly dust: Particles,
     private readonly heightAt: (x: number, z: number) => number,
     private readonly rng: () => number = Math.random,

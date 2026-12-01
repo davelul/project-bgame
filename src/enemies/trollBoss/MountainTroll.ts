@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import { DEATH, ease, easeIn, easeOut, ForestTroll, idle, make, mix, REEL, TROLL_GAIT, walk, type TrollPose } from '../forestTroll/ForestTroll';
-import { MOUNTAIN_SCALE, TROLL_BODY, TrollModel } from '../forestTroll/TrollModel';
+import { MOUNTAIN_SCALE, mountainTrollModel, TROLL_BODY } from '../forestTroll/TrollModel';
 
 export type BossAct = 'walk' | 'slam' | 'swipe' | 'grab' | 'hold' | 'throw' | 'boulder' | 'tree' | 'stomp' | 'roar' | 'transform';
 
@@ -162,7 +162,7 @@ export class MountainTroll extends ForestTroll {
   jolt = 0;
 
   constructor() {
-    super(new TrollModel(true), MOUNTAIN_SCALE);
+    super(mountainTrollModel(), MOUNTAIN_SCALE);
     this.group.name = 'mountainTroll';
     this.reelPose = make(REEL, { py: 0.5, pz: 0.14, sx: 0.26, hx: 0.55, aRx: 0.1, aRz: 0.55, eR: 0.9, gR: 1.3, club: 1.2, rz: 0.3 });
     this.model.eyeMaterial.color.copy(AMBER);

@@ -781,12 +781,23 @@ export class Swarm {
       an[c * 3 + 2] = Math.min(1, h.t * 2);
     }
     this.halfMeshes.forEach((mesh, k) => {
-      mesh.count = hn[k]!;
-      if (!hn[k]) return;
+      const hc = hn[k]!;
+      mesh.count = hc;
+      if (!hc) return;
+      mesh.instanceMatrix.clearUpdateRanges();
+      mesh.instanceMatrix.addUpdateRange(0, hc * 16);
       mesh.instanceMatrix.needsUpdate = true;
+      mesh.instanceColor!.clearUpdateRanges();
+      mesh.instanceColor!.addUpdateRange(0, hc * 3);
       mesh.instanceColor!.needsUpdate = true;
-      this.halfAnims[k]!.needsUpdate = true;
-      this.halfCuts[k]!.needsUpdate = true;
+      const ha = this.halfAnims[k]!;
+      ha.clearUpdateRanges();
+      ha.addUpdateRange(0, hc * 3);
+      ha.needsUpdate = true;
+      const hcut = this.halfCuts[k]!;
+      hcut.clearUpdateRanges();
+      hcut.addUpdateRange(0, hc * 4);
+      hcut.needsUpdate = true;
     });
     this.meshes.forEach((mesh, k) => {
       mesh.count = n[k]!;
@@ -805,9 +816,12 @@ export class Swarm {
     });
   }
 
-  /** Ett av hver type langt under bakken, så materialene kan bygges før spillet starter. */
+  /** Ett av hver type (og én kløyvd halvdel) langt under bakken, så materialene kan bygges før spillet starter. */
   warmup(): void {
-    SWARM_KIND_LIST.forEach((k, i) => this.spawn(k, i * 3, -60, 0));
+    SWARM_KIND_LIST.forEach((k, i) => {
+      this.spawn(k, i * 3, -60, 0);
+      this.halves.push({ kind: i, x: i * 3, y: -60, z: 3, vx: 0, vy: 0, vz: 0, q: new THREE.Quaternion(), axis: new THREE.Vector3(1, 0, 0), spin: 0, nx: 1, ny: 0, nz: 0, color: 0, size: 1, phase: 0, t: 0, landed: true });
+    });
     this.draw();
   }
 
