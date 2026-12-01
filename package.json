@@ -7,6 +7,7 @@
     "dev": "vite",
     "balance": "vite --open /balance.html",
     "tree": "vite --open /tree.html",
+    "wizard": "vite --open /wizard.html",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
