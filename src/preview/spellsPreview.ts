@@ -8,6 +8,9 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 import type { MagicSounds } from '../audio/MagicSounds';
 import type { FireSounds } from '../audio/FireSounds';
+import { CutEffects } from '../magic/CutEffects';
+import { CutMagic } from '../magic/CutMagic';
+import { CUT } from '../magic/cutMath';
 import { Fireball } from '../magic/Fireball';
 import { FireCast } from '../magic/FireCast';
 import { ForceBlast } from '../magic/ForceBlast';
@@ -81,9 +84,25 @@ scene.add(blast.group);
 const fireball = new Fireball(physics, quiet as unknown as FireSounds, self);
 const fireCast = new FireCast();
 scene.add(fireball.group, fireCast.group);
+// Dimensjonskuttet: øyet er der kameraet står i spillet (bak magikeren)
+const cutFx = new CutEffects(() => 0);
+const cutMagic = new CutMagic();
+scene.add(cutFx.group);
+const CUT_EYE = new THREE.Vector3(0.9, 2.5, 4.6);
+const CUTS: Record<string, [from: [number, number, number], to: [number, number, number]]> = {
+  cutSide: [[-9, 2.0, -12], [9, 1.3, -12]],
+  cutDiagonal: [[-7, 7, -12], [6, -1.5, -12]],
+  cutDown: [[0.4, 9, -12], [-0.3, -3, -12]],
+};
+const cutA = new THREE.Vector3();
+const cutB = new THREE.Vector3();
+const cutTo = new THREE.Vector3();
+const cutScreen = new THREE.Vector3();
+/** Hvor lenge knappen har vært holdt i kuttet (s), eller −1. */
+let cutHeld = -1;
 
 // --- Regissøren ---------------------------------------------------------------------
-type Spell = 'force' | 'fire' | 'fizzle';
+type Spell = 'force' | 'fire' | 'fizzle' | 'cutSide' | 'cutDiagonal' | 'cutDown';
 let spell: Spell = 'force';
 let running = false;
 let again = 0.6;
@@ -115,7 +134,7 @@ function direct(dt: number): void {
     }
   }
   // Ildkula: knappen holdes til flammen er under kontroll (og litt til), eller slippes for tidlig
-  if (spell !== 'force' && again <= 0 && !fireCast.busy) {
+  if ((spell === 'fire' || spell === 'fizzle') && again <= 0 && !fireCast.busy) {
     fireCast.begin();
     who.cast('charge');
     held = 0;
@@ -124,7 +143,7 @@ function direct(dt: number): void {
   if (held >= 0) {
     held += dt;
     who.castLevel = fireCast.level;
-    if (held >= (spell === 'fire' ? 1.35 : 0.42) || spell === 'force') {
+    if (held >= (spell === 'fire' ? 1.35 : 0.42) || (spell !== 'fire' && spell !== 'fizzle')) {
       held = -1;
       if (fireCast.ready) {
         fireCast.release();
@@ -135,6 +154,47 @@ function direct(dt: number): void {
       }
     }
   }
+  // Dimensjonskuttet: siktet sveipes fra A til B mens knappen holdes, og slippes
+  const stroke = CUTS[spell];
+  if (stroke && again <= 0 && cutMagic.phase === 'idle' && !cutFx.busy) {
+    cutMagic.begin();
+    who.castLevel = 0;
+    who.cast('cutAim');
+    cutHeld = 0;
+    again = 3.4;
+  }
+  if (cutHeld >= 0 && stroke) {
+    cutHeld += dt;
+    const k = Math.min(1, cutHeld / 0.5);
+    cutA.set(...stroke[0]).sub(CUT_EYE).normalize();
+    cutTo.set(...stroke[1]).sub(CUT_EYE).normalize();
+    cutB.copy(cutA).lerp(cutTo, k * k * (3 - 2 * k)).normalize();
+    if (k > 0.05) who.castLevel = Math.atan2(cutB.y - cutA.y, cutB.x - cutA.x) - Math.PI;
+    cutFx.mark(true, CUT_EYE, cutA, cutB, 7.5);
+    if (cutHeld >= 0.68) {
+      cutHeld = -1;
+      cutMagic.release();
+      who.cast('cleave');
+    }
+  } else if (cutHeld >= 0) {
+    cutHeld = -1;
+    cutMagic.cancel();
+    cutFx.mark(false);
+    who.stopCast();
+  }
+  if (cutMagic.phase === 'swing') cutFx.mark(true, CUT_EYE, cutA, cutB, 7.5);
+  const beat = cutMagic.tick(dt);
+  if (beat === 'lock') cutFx.lock(CUT_EYE, cutA, cutB, CUT.reach, 7.5);
+  else if (beat === 'impact') {
+    cutFx.detonate();
+    const px = (v: THREE.Vector3): [number, number] => {
+      cutScreen.copy(CUT_EYE).addScaledVector(v, 30).project(camera);
+      return [(cutScreen.x * 0.5 + 0.5) * view.clientWidth, (-cutScreen.y * 0.5 + 0.5) * view.clientHeight];
+    };
+    cutMagic.impact(...px(cutA), ...px(cutB));
+  }
+  cutFx.update(dt);
+  cutMagic.update(dt, true, false, false);
   who.setLoop(running ? 'run' : 'idle');
 }
 /** Etter at figuren er flyttet: flammen følger hånden, og ildkula skytes når den er på staven. */
@@ -153,7 +213,7 @@ controls.maxDistance = 40;
 controls.maxPolarAngle = Math.PI * 0.52;
 type Cam = 'behind' | 'side' | 'close' | 'impact' | 'front';
 const CAMS: Record<Cam, { label: string; pos: [number, number, number]; target: [number, number, number] }> = {
-  behind: { label: 'Behind (in game)', pos: [1.3, 2.5, 4.6], target: [0, 1.3, -4] },
+  behind: { label: 'Behind (in game)', pos: [0.9, 2.5, 4.6], target: [0, 1.5, -4] },
   side: { label: 'Side', pos: [-12, 2.6, -4.8], target: [0, 1.2, -4.9] },
   close: { label: 'Wizard close', pos: [-2.3, 1.6, -1.5], target: [0, 1.2, -0.3] },
   front: { label: 'Front', pos: [-1.6, 1.5, -3.6], target: [0, 1.15, 0] },
@@ -206,6 +266,9 @@ const KEYS: [string, Spell, string][] = [
   ['1', 'force', 'Force Blast'],
   ['2', 'fire', 'Fireball'],
   ['3', 'fizzle', 'Fireball: let go too early'],
+  ['4', 'cutSide', 'Cut: sideways'],
+  ['5', 'cutDiagonal', 'Cut: diagonal'],
+  ['6', 'cutDown', 'Cut: overhead'],
 ];
 for (const [key, name, label] of KEYS) {
   const b = button('', () => spell === name, () => choose(name));

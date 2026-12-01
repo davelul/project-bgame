@@ -26,7 +26,7 @@ import { bakeMesh, ConvexCutter, mergeTouching, splitConnected, SphereCutter } f
 const ANCHOR = 0.25;
 const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
 /** Hvor fort to halvdeler skilles etter en kuttestrek (m/s). */
-const CUT_SEPARATE = 0.6;
+const CUT_SEPARATE = 1.5;
 /** Tettheter (kg/m³) for ting som ikke har noen fra før. */
 const DENSITY = { tree: 260, rock: 900, fence: 380 } as const;
 

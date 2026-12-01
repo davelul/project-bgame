@@ -4,6 +4,7 @@ import type { SwarmSounds } from '../audio/SwarmSounds';
 import type { Particles } from '../fx/Particles';
 import type { Explosion } from '../magic/blast';
 import type { DamageElement } from '../fx/damageMath';
+import { strokeDistance } from '../magic/cutMath';
 import { pullAccel, VOID } from '../magic/voidMath';
 import { blastDamage, inStroke, MONSTERS, type Vec3 } from './monsterMath';
 import { curve, tube } from '../player/apprentice/build';
@@ -306,6 +307,24 @@ export class Swarm {
       p.y = this.centreY(i);
       p.z = this.pz[i]!;
       if (!inStroke(eye, a, b, reach, p, this.spec(i).radius)) continue;
+      out.push({ ...p });
+      this.damage(i, this.hp[i]!);
+      this.kill(i);
+    }
+    return out;
+  }
+
+  /** Dimensjonskuttet: alle innenfor `aoe` meter fra kuttflaten dør. Gir hvor de var. */
+  cleave(eye: Vec3, a: Vec3, b: Vec3, reach: number, aoe: number): Vec3[] {
+    const out: Vec3[] = [];
+    const p = { x: 0, y: 0, z: 0 };
+    const d = { dist: 0, side: 1 };
+    for (let n = this.count - 1; n >= 0; n--) {
+      const i = this.active[n]!;
+      p.x = this.px[i]!;
+      p.y = this.centreY(i);
+      p.z = this.pz[i]!;
+      if (strokeDistance(eye, a, b, reach, p, d).dist - this.spec(i).radius > aoe) continue;
       out.push({ ...p });
       this.damage(i, this.hp[i]!);
       this.kill(i);

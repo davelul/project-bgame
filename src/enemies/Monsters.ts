@@ -13,6 +13,7 @@ import type { TrollSounds } from '../audio/TrollSounds';
 import type { Explosion } from '../magic/blast';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Monster, MonsterWorld } from './Monster';
+import { strokeDistance } from '../magic/cutMath';
 import { blastDamage, inStroke, MONSTERS, pickSpawn, roomFor, splitInto, threatOf, type SlimeSize, type Vec3 } from './monsterMath';
 import { Slime, SLIME_COLORS } from './Slime';
 import { Spider, SPIDER_COLORS, type SpiderColors } from './Spider';
@@ -327,6 +328,27 @@ export class Monsters {
         m.damage(m.boss ? Math.min(m.cutDamage, m.maxHp * 0.05) : m.cutDamage);
         hit.push({ ...c });
       }
+    }
+    return hit;
+  }
+
+  /**
+   * Dimensjonskuttet: vanlige monstre innenfor `aoe` meter fra kuttflaten
+   * dør (de i kjernen kløyves, de lenger ut tas av trykket), og en sjef
+   * mister en del av livet. Gir hvor de som ble truffet var.
+   */
+  cleave(eye: Vec3, a: Vec3, b: Vec3, reach: number, core: number, aoe: number, bossShare: number): Vec3[] {
+    const hit: Vec3[] = [];
+    const d = { dist: 0, side: 1 };
+    for (const m of this.list) {
+      if (m.dead) continue;
+      const c = m.centre();
+      strokeDistance(eye, a, b, reach, c, d);
+      const gap = d.dist - m.radius;
+      if (gap > aoe) continue;
+      if (m.boss) m.damage(m.maxHp * bossShare * (gap <= core ? 1 : 0.5));
+      else m.damage(Math.max(m.cutDamage, m.maxHp * 2));
+      hit.push({ ...c });
     }
     return hit;
   }

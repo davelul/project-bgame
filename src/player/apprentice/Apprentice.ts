@@ -314,7 +314,7 @@ export class Apprentice {
     this.castT = 0;
   }
 
-  /** Hvor langt ladingen er kommet (0–1) for kast som holdes (se `charge`). */
+  /** Hvor langt ladingen er kommet (0–1) for kast som holdes (se `charge`), eller vinkelen på hugget for kuttet (se `cutAt`). */
   castLevel = 0;
 
   /** Avbryter et kast som holdes (flammen sluknet): kroppen glir tilbake. */
@@ -409,7 +409,7 @@ export class Apprentice {
       else target = castOver(target, this.castKind, this.castT, this.time, this.castLevel);
     }
     // Et kast er kjappere enn fjærene: staven og armene får henge mindre etter mens det snerter til
-    const snappy = this.castKind !== null && this.castKind !== 'charge' && this.castT < 0.4;
+    const snappy = this.castKind !== null && this.castKind !== 'charge' && this.castKind !== 'cutAim' && this.castT < 0.4;
     this.haste += ((snappy ? 2.4 : 1) - this.haste) * Math.min(1, dt * (snappy ? 40 : 6));
     this.pose = this.follow(target, dt);
     this.apply(this.pose, dt);
