@@ -5,7 +5,8 @@ import { Apprentice } from './Apprentice';
 import { BODY } from './ApprenticeModel';
 import { blend, CLIPS, footPath, GAITS, gaitSpeed, STAND, type ClipName } from './poses';
 
-describe('lærlingen', () => {
+// Å bygge modellen tar et par sekunder uten skjermkort, så testene får god tid
+describe('lærlingen', { timeout: 20000 }, () => {
   it('står med føttene på bakken og er omtrent 1,75 m høy', () => {
     const who = new Apprentice();
     for (let i = 0; i < 30; i++) who.update(1 / 60);
