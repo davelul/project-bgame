@@ -29,8 +29,8 @@ const scene = new THREE.Scene();
 scene.fog = new THREE.Fog('#cde6f5', 40, 150);
 const camera = new THREE.PerspectiveCamera(38, view.clientWidth / view.clientHeight, 0.05, 600);
 const sunDirection = new THREE.Vector3(-0.72, 0.66, -0.2).normalize();
-const hemi = new THREE.HemisphereLight('#d6ecff', '#5d8a45', 1.25);
-const sun = new THREE.DirectionalLight('#fff0d0', 2.6);
+const hemi = new THREE.HemisphereLight('#c4ece6', '#4f8a68', 1.25);
+const sun = new THREE.DirectionalLight('#ffe6bc', 2.6);
 sun.position.copy(sunDirection).multiplyScalar(30);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -166,9 +166,31 @@ function section(title: string, ...bs: HTMLButtonElement[]): void {
   r.append(...bs);
   panel.append(h, r);
 }
-const clipButton = (name: ClipName) => button(CLIPS[name].label.replace('Cast: ', ''), () => who.clip === name, () => who.play(name));
-section('Movement', ...(['idle', 'walk', 'run', 'sprint', 'jump', 'hover'] as ClipName[]).map(clipButton));
-section('Spellcasting', ...(['raise', 'claw', 'slam', 'snap', 'cut'] as ClipName[]).map(clipButton));
+// Knapperad nederst: alle animasjonene, med tastene 1–9 og 0 (I = stå i ro)
+const bar = document.getElementById('bar')!;
+let chosen: ClipName = 'idle';
+const choose = (name: ClipName) => {
+  chosen = name;
+  who.play(name);
+  refresh();
+};
+const KEYS: [string, ClipName][] = [
+  ['I', 'idle'], ['1', 'walk'], ['2', 'run'], ['3', 'sprint'], ['4', 'jump'], ['5', 'hover'],
+  ['6', 'raise'], ['7', 'claw'], ['8', 'slam'], ['9', 'snap'], ['0', 'cut'],
+];
+for (const [key, name] of KEYS) {
+  const b = button('', () => chosen === name, () => choose(name));
+  const k = document.createElement('kbd');
+  k.textContent = key;
+  const label = CLIPS[name].label.replace('Cast: ', '');
+  b.append(k, label.charAt(0).toUpperCase() + label.slice(1));
+  bar.append(b);
+}
+window.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const hit = KEYS.find(([key]) => key.toLowerCase() === e.key.toLowerCase());
+  if (hit) choose(hit[1]);
+});
 section('Camera', ...(Object.keys(CAMS) as Cam[]).map((c) => button(CAMS[c].label, () => cam === c, () => setCam(c))));
 section(
   'Playback',
@@ -181,7 +203,7 @@ const hint = document.createElement('small');
 hint.textContent = 'Drag to look around, scroll to zoom, right-drag to move.';
 panel.append(hint);
 const params = new URLSearchParams(location.search);
-if (params.get('ui') === '0') panel.style.display = 'none';
+if (params.get('ui') === '0') panel.style.display = bar.style.display = 'none';
 refresh();
 
 window.addEventListener('resize', () => {
@@ -228,7 +250,7 @@ frame();
 (window as unknown as { __preview: unknown }).__preview = {
   who, fx, camera, controls, scene, renderer, setCam, ready: true,
   manual: () => (auto = false),
-  play: (name: ClipName) => (who.play(name), refresh()),
+  play: (name: ClipName) => choose(name),
   advance: (seconds: number) => {
     for (let t = 0; t < seconds - 1e-6; t += 1 / 60) step(1 / 60);
   },

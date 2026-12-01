@@ -1,13 +1,57 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-import { outlineMaterial } from '../../world/painted/outline';
-
 /**
  * Verktøy for å «skulpturere» en figur i kode: myke kuler, dreide former,
  * rør langs en bue, og en samler som slår sammen alt som sitter på samme
  * ledd til få tegnekall.
  */
+const ramp = new THREE.DataTexture(new Uint8Array([92, 168, 255]), 3, 1, THREE.RedFormat);
+ramp.minFilter = THREE.NearestFilter;
+ramp.magFilter = THREE.NearestFilter;
+ramp.needsUpdate = true;
+
+export interface ToonOptions {
+  emissive?: string;
+  emissiveIntensity?: number;
+  side?: THREE.Side;
+  map?: THREE.Texture | null;
+  transparent?: boolean;
+  opacity?: number;
+}
+const toons = new Map<string, THREE.MeshToonMaterial>();
+
+/** Tegnefilm-materiale: lyset deles i tre trinn (skygge, mellomtone, lys). Like farger deler materiale. */
+export function toon(color: string, o: ToonOptions = {}): THREE.MeshToonMaterial {
+  const key = o.map || o.transparent ? '' : `${color}|${o.emissive ?? ''}|${o.emissiveIntensity ?? 1}|${o.side ?? 0}`;
+  let m = key ? toons.get(key) : undefined;
+  if (!m) {
+    m = new THREE.MeshToonMaterial({ color, gradientMap: ramp, emissive: o.emissive ?? '#000000', emissiveIntensity: o.emissiveIntensity ?? 1, side: o.side ?? THREE.FrontSide, transparent: !!o.transparent, opacity: o.opacity ?? 1, depthWrite: !o.transparent });
+    if (o.map) m.map = o.map;
+    if (key) toons.set(key, m);
+  }
+  return m;
+}
+
+/** Konturfarger: varm mørkebrun til hud, hår og lær, mørk skoggrønn til tunikaen. */
+export const LINE = { brown: '#3d261a', green: '#1f3522', dark: '#24201c' };
+const lines = new Map<string, THREE.MeshBasicMaterial>();
+
+/** Tynn, farget kontur: formen tegnes vrengt og litt større bak figuren. */
+export function lineMaterial(color: string, thickness: number): THREE.MeshBasicMaterial {
+  const key = `${color}|${thickness}`;
+  let m = lines.get(key);
+  if (!m) {
+    m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide });
+    m.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = position + normalize(normal) * ${thickness.toFixed(5)};`);
+    };
+    m.customProgramCacheKey = () => `apprentice-line-${thickness.toFixed(5)}`;
+    lines.set(key, m);
+  }
+  return m;
+}
+
 export const v3 = (x = 0, y = 0, z = 0): THREE.Vector3 => new THREE.Vector3(x, y, z);
 
 /** En kule strukket til en myk klump. */
@@ -134,6 +178,7 @@ interface Item {
   geo: THREE.BufferGeometry;
   material: THREE.Material;
   outline: number;
+  line: string;
 }
 
 /**
@@ -143,28 +188,31 @@ interface Item {
  */
 export class Sculpt {
   private readonly items = new Map<THREE.Object3D, Item[]>();
-  static readonly OUTLINE = 0.0055;
+  static readonly OUTLINE = 0.0032;
+  /** Konturfargen til delene som legges til fra nå. */
+  line = LINE.brown;
 
   /** `outline`: tykkelse på konturen i meter, 0 = ingen. */
   add(joint: THREE.Object3D, geo: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0, outline = Sculpt.OUTLINE): void {
     if (x !== 0 || y !== 0 || z !== 0) geo.translate(x, y, z);
     let list = this.items.get(joint);
     if (!list) this.items.set(joint, (list = []));
-    list.push({ geo, material, outline });
+    list.push({ geo, material, outline, line: this.line });
   }
 
   finish(): void {
     for (const [joint, list] of this.items) {
       const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
-      const byOutline = new Map<number, THREE.BufferGeometry[]>();
+      const byOutline = new Map<string, THREE.BufferGeometry[]>();
       for (const it of list) {
         const g = prep(it.geo);
         let a = byMat.get(it.material);
         if (!a) byMat.set(it.material, (a = []));
         a.push(g);
         if (it.outline > 0) {
-          let o = byOutline.get(it.outline);
-          if (!o) byOutline.set(it.outline, (o = []));
+          const key = `${it.line}|${it.outline}`;
+          let o = byOutline.get(key);
+          if (!o) byOutline.set(key, (o = []));
           o.push(g);
         }
       }
@@ -173,8 +221,9 @@ export class Sculpt {
         m.castShadow = !material.transparent;
         joint.add(m);
       }
-      for (const [thickness, geos] of byOutline) {
-        const o = new THREE.Mesh(geos.length === 1 ? geos[0]! : mergeGeometries(geos)!, outlineMaterial(thickness, '#2a1c1a'));
+      for (const [key, geos] of byOutline) {
+        const [color, thickness] = key.split('|');
+        const o = new THREE.Mesh(geos.length === 1 ? geos[0]! : mergeGeometries(geos)!, lineMaterial(color!, Number(thickness)));
         o.name = 'outline';
         o.raycast = () => {};
         joint.add(o);

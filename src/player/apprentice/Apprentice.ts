@@ -139,11 +139,33 @@ class Dangle {
         this.bob.copy(l);
       }
     }
+    this.orient();
+  }
+
+  /** Dytter tuppen (to flasker som dulter borti hverandre). */
+  push(delta: THREE.Vector3, dt: number): void {
+    this.bob.add(delta);
+    this.vel.addScaledVector(delta, 0.5 / dt);
+  }
+
+  /** Snur leddet så det peker mot tuppen. */
+  orient(): void {
+    const j = this.spec.joint;
+    const parent = j.parent!;
+    const pq = parent.getWorldQuaternion(_q);
+    const A = parent.localToWorld(_a.copy(j.position));
+    const restDir = _b.copy(DOWN).applyQuaternion(pq);
     const cur = _x.subVectors(this.bob, A).normalize();
     _q2.setFromUnitVectors(restDir, cur);
     j.quaternion.copy(_q3.copy(pq).invert()).multiply(_q2).multiply(pq);
   }
 }
+
+/** Navnene fra animasjonsbeskrivelsen → klippene. */
+const STATES: Record<string, ClipName> = {
+  idle: 'idle', walk: 'walk', run: 'run', sprint: 'sprint', hover: 'hover', jump: 'jump',
+  cast_raise: 'raise', cast_claw: 'claw', cast_slam: 'slam', cast_snap: 'snap', cast_slash: 'cut',
+};
 
 export class Apprentice {
   readonly group = new THREE.Group();
@@ -158,11 +180,17 @@ export class Apprentice {
   /** Tid i animasjonen som spilles nå. */
   t = 0;
   private time = 0;
+  /** Tilstanden som går i løkke (stå, gå, løpe, sveve): engangsanimasjoner går tilbake hit. */
+  private loop: ClipName = 'idle';
+  private again: ClipName | null = null;
+  private wait = 0;
+  private readonly bumpers: Dangle[];
   private from: Pose | null = null;
   private fade = 1;
   private readonly dangles: Dangle[];
   private readonly skirtBob: Dangle;
   private readonly air = new THREE.Vector3();
+  private moving = false;
 
   constructor() {
     this.group.add(this.model.root);
@@ -172,14 +200,27 @@ export class Apprentice {
     const bob = new THREE.Group();
     bob.position.set(0, 0.05, 0);
     pelvis.add(bob);
+    this.bumpers = this.dangles.filter((d) => d.spec.radius !== undefined);
     this.skirtBob = new Dangle({ joint: bob, len: 0.3, gravity: 9.8, stiff: 40, drag: 1.6, light: 0.7 }, 40, null);
   }
 
   play(name: ClipName): void {
+    this.again = null;
+    this.start(name);
+  }
+
+  /** Samme som `play`, med navnene fra animasjonsbeskrivelsen (`cast_slam`, `cast_slash`, ...). */
+  setState(state: string): void {
+    const name = STATES[state] ?? (state in CLIPS ? (state as ClipName) : null);
+    if (name) this.play(name);
+  }
+
+  private start(name: ClipName): void {
     this.from = this.pose;
     this.fade = 0;
     this.clip = name;
     this.t = 0;
+    if (CLIPS[name].duration === 0) this.loop = name;
   }
 
   /** Hvor magien kommer ut: toppen av staven. */
@@ -187,10 +228,24 @@ export class Apprentice {
     return this.model.weaponTip.getWorldPosition(out);
   }
 
-  update(dt: number): void {
+  /**
+   * `velocity` (verden, m/s) er farten figuren faktisk flytter seg med. Uten
+   * den (forhåndsvisningen står på stedet) brukes farten animasjonen tilsvarer,
+   * så hår, flasker og tunika likevel blåser bakover.
+   */
+  update(dt: number, velocity?: THREE.Vector3): void {
     dt = Math.min(dt, 1 / 20);
     if (dt <= 0) return;
     this.time += dt;
+    this.moving = velocity !== undefined;
+    if (this.again) {
+      this.wait -= dt;
+      if (this.wait <= 0) {
+        const name = this.again;
+        this.again = null;
+        this.start(name);
+      }
+    }
     const clip = CLIPS[this.clip];
     const prev = this.t;
     this.t += dt;
@@ -199,8 +254,13 @@ export class Apprentice {
       for (const [at, name] of clip.events) if (prev < at && this.t >= at) this.onEvent?.(name);
       if (this.t < clip.duration) target = clip.pose(this.t, this.time);
       else {
-        target = CLIPS.idle.pose(0, this.time);
-        if (this.repeat && this.t > clip.duration + 0.75) this.t = 0;
+        // Ferdig: gli tilbake til det han holdt på med
+        if (this.repeat) {
+          this.again = this.clip;
+          this.wait = 0.9;
+        }
+        this.start(this.loop);
+        target = CLIPS[this.loop].pose(0, this.time);
       }
     } else target = clip.pose(this.t, this.time);
     if (this.fade < 1 && this.from) {
@@ -305,7 +365,9 @@ export class Apprentice {
     fingers(m.fingers.R, p.fingersR, p.gripR, -1);
 
     // Runene og krystallen lyser opp når han tryller
-    const glow = Math.min(1, Math.max(0, p.glow));
+    // Svakt i ro, sterkt og pulserende i svev og trylling
+    const raw = Math.min(1, Math.max(0, p.glow));
+    const glow = Math.min(1, 0.1 + 0.03 * Math.sin(this.time * 1.7) + raw * (0.9 + 0.14 * Math.sin(this.time * 9)));
     const color = _colA.copy(CYAN).lerp(GOLD, Math.min(1, Math.max(0, p.gold)));
     m.runeMaterial.color.copy(INK).lerp(color, glow);
     m.runeMaterial.opacity = 0.8 + 0.2 * glow;
@@ -325,8 +387,26 @@ export class Apprentice {
 
     // Alt som dingler
     this.group.updateMatrixWorld(true);
-    this.air.set(0, 0, p.wind).applyQuaternion(rootQ);
+    if (this.moving) this.air.set(0, 0, 0);
+    else this.air.set(0, 0, p.wind).applyQuaternion(rootQ);
     for (const d of this.dangles) d.update(dt, this.air, p.updraft, this.time);
+    // Flaskene dulter borti hverandre i stedet for å gå gjennom hverandre
+    const bs = this.bumpers;
+    for (let a = 0; a < bs.length; a++) {
+      for (let b = a + 1; b < bs.length; b++) {
+        const A = bs[a]!;
+        const B = bs[b]!;
+        const min = A.spec.radius! + B.spec.radius!;
+        const gap = _a.subVectors(B.tip, A.tip);
+        const dist = gap.length();
+        if (dist >= min || dist < 1e-6) continue;
+        gap.multiplyScalar(((min - dist) / dist) * 0.5);
+        B.push(gap, dt);
+        A.push(gap.negate(), dt);
+        A.orient();
+        B.orient();
+      }
+    }
     this.skirtBob.update(dt, this.air, p.updraft, this.time);
     this.shapeSkirt(p);
   }

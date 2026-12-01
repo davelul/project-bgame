@@ -27,162 +27,184 @@ function finish(c: HTMLCanvasElement): THREE.CanvasTexture {
 }
 
 /**
- * Ansiktet, sett rett forfra: 512 px dekker 20 cm i bredden og 25 cm i
- * høyden rundt midten av hodet. Grønne øyne med et alvorlig, fokusert blikk.
+ * Ansiktet, sett rett forfra og tegnet for hånd: 1024 px dekker 24 × 24 cm
+ * rundt midten av hodet. Rene, grønne øyne med mørk brun vippekant og hvitt
+ * lysglimt, myke bryn, en svak neseskygge, rødme og en rolig munn.
  */
 export function faceTexture(): THREE.Texture | null {
-  const k = canvas(512, 512);
+  const N = 1024;
+  const k = canvas(N, N);
   if (!k) return null;
   const { c, g } = k;
-  const X = (m: number) => 256 + (m / 0.2) * 512;
-  const Y = (m: number) => 256 - (m / 0.25) * 512;
+  /** Piksler per meter: teksturen dekker 24 × 24 cm rundt midten av hodet. */
+  const S = N / 0.24;
+  const X = (m: number) => N / 2 + m * S;
+  const Y = (m: number) => N / 2 - m * S;
   g.fillStyle = SKIN;
-  g.fillRect(0, 0, 512, 512);
+  g.fillRect(0, 0, N, N);
 
-  // Skyggen fra luggen i panna, og litt varme i kinnene
-  const shade = g.createLinearGradient(0, Y(0.11), 0, Y(0.035));
-  shade.addColorStop(0, 'rgba(150,96,74,0.75)');
-  shade.addColorStop(1, 'rgba(150,96,74,0)');
+  const soft = (x: number, y: number, rx: number, ry: number, color: string, alpha: number) => {
+    g.save();
+    g.translate(X(x), Y(y));
+    g.scale(rx * S, ry * S);
+    const grad = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    grad.addColorStop(0, `rgba(${color},${alpha})`);
+    grad.addColorStop(1, `rgba(${color},0)`);
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(0, 0, 1, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  };
+
+  // Myk skygge fra luggen i panna og under haka, og varm rødme i kinnene
+  const shade = g.createLinearGradient(0, Y(0.085), 0, Y(0.04));
+  shade.addColorStop(0, 'rgba(176,112,86,0.55)');
+  shade.addColorStop(1, 'rgba(176,112,86,0)');
   g.fillStyle = shade;
-  g.fillRect(0, 0, 512, Y(0.03));
-  for (const s of [-1, 1]) {
-    const blush = g.createRadialGradient(X(s * 0.046), Y(-0.04), 2, X(s * 0.046), Y(-0.04), 46);
-    blush.addColorStop(0, 'rgba(226,128,104,0.34)');
-    blush.addColorStop(1, 'rgba(226,128,104,0)');
-    g.fillStyle = blush;
-    g.fillRect(0, 0, 512, 512);
-  }
-  // Skygge under kjeven og langs kinnbeina
-  const jaw = g.createLinearGradient(0, Y(-0.085), 0, Y(-0.125));
-  jaw.addColorStop(0, 'rgba(160,104,82,0)');
-  jaw.addColorStop(1, 'rgba(160,104,82,0.6)');
+  g.fillRect(0, 0, N, Y(0.04));
+  const jaw = g.createLinearGradient(0, Y(-0.092), 0, Y(-0.118));
+  jaw.addColorStop(0, 'rgba(176,112,86,0)');
+  jaw.addColorStop(1, 'rgba(176,112,86,0.5)');
   g.fillStyle = jaw;
-  g.fillRect(0, Y(-0.085), 512, 512);
+  g.fillRect(0, Y(-0.092), N, N);
+  for (const s of [-1, 1]) {
+    soft(s * 0.043, -0.04, 0.023, 0.015, '232,120,98', 0.26);
+    // Litt dybde rundt øyet
+    soft(s * 0.031, -0.004, 0.024, 0.017, '190,128,100', 0.22);
+  }
 
   g.lineCap = 'round';
   g.lineJoin = 'round';
+  const u = S / 1000; // piksler per millimeter
   for (const s of [-1, 1]) {
-    const ex = X(s * 0.0335);
-    const ey = Y(-0.01);
-    const w = 40;
-    const h = 17.5;
     g.save();
-    g.translate(ex, ey);
-    g.scale(s, 1);
-    // Øyet: mandelformet, litt smalere ytterst
-    const almond = () => {
+    g.translate(X(s * 0.0325), Y(-0.012));
+    // Speilvendt for det andre øyet; +x er ut mot tinningen
+    g.scale(s * u * 1.16, u * 1.16);
+    const w = 12.5;
+    const h = 7.6;
+    const shape = () => {
       g.beginPath();
-      g.moveTo(-w, 3);
-      g.bezierCurveTo(-w * 0.55, -h * 1.25, w * 0.45, -h * 1.3, w, -2);
-      g.bezierCurveTo(w * 0.5, h * 0.95, -w * 0.5, h * 1.05, -w, 3);
+      g.moveTo(-w, 1.6);
+      g.bezierCurveTo(-w * 0.6, -h * 1.15, w * 0.45, -h * 1.25, w, -1.2);
+      g.bezierCurveTo(w * 0.62, h * 0.95, -w * 0.45, h * 1.05, -w, 1.6);
       g.closePath();
     };
-    almond();
-    g.fillStyle = '#f7f1e8';
+    shape();
+    g.fillStyle = '#fbf6ee';
     g.fill();
     g.save();
-    almond();
+    shape();
     g.clip();
-    // Skygge fra øyelokket øverst i øyet
-    g.fillStyle = 'rgba(96,74,84,0.3)';
-    g.fillRect(-w, -h * 1.4, w * 2, h * 0.75);
-    // Iris: grønn med mørk kant og lysere felt nederst
-    const iris = g.createRadialGradient(-1, 3, 2, -1, 0, 19);
-    iris.addColorStop(0, '#7fca6c');
-    iris.addColorStop(0.5, '#3f8a4a');
-    iris.addColorStop(0.88, '#1f5234');
-    iris.addColorStop(1, '#17382a');
+    // Iris: klar grønn, mørkere øverst, lysere nederst, med mørk ring
+    const iris = g.createLinearGradient(0, -7.4, 0, 7.4);
+    iris.addColorStop(0, '#1d5a3a');
+    iris.addColorStop(0.45, '#35934f');
+    iris.addColorStop(1, '#8fdc7a');
     g.fillStyle = iris;
     g.beginPath();
-    g.arc(-1, -1, 19, 0, Math.PI * 2);
+    g.arc(-0.4, -0.4, 7.4, 0, Math.PI * 2);
     g.fill();
-    g.fillStyle = '#10151a';
+    g.strokeStyle = '#143d2a';
+    g.lineWidth = 1.1;
+    g.stroke();
+    g.fillStyle = '#0d1512';
     g.beginPath();
-    g.arc(-1, -1.5, 8.5, 0, Math.PI * 2);
+    g.arc(-0.4, -0.8, 3.3, 0, Math.PI * 2);
     g.fill();
+    // Skyggen fra øyelokket
+    g.fillStyle = 'rgba(70,50,60,0.28)';
+    g.fillRect(-w, -h * 1.4, w * 2, h * 0.72);
+    g.restore();
+    // Hvitt lysglimt, alltid oppe til venstre på skjermen
     g.fillStyle = '#ffffff';
     g.beginPath();
-    g.arc(-7, -7, 4.3, 0, Math.PI * 2);
+    g.arc(s * -3.1 - 0.4, -3.6, 2.2, 0, Math.PI * 2);
     g.fill();
     g.beginPath();
-    g.arc(5, 5, 2, 0, Math.PI * 2);
+    g.arc(s * 2.6 - 0.4, 2.7, 0.95, 0, Math.PI * 2);
+    g.fill();
+    // Øvre vippekant: ren, mørk brun strek som blir tykkere utover og ender i en liten sving
+    g.fillStyle = '#2b1a12';
+    g.beginPath();
+    g.moveTo(-w - 0.6, 2.0);
+    g.bezierCurveTo(-w * 0.6, -h * 1.22, w * 0.45, -h * 1.38, w + 1.2, -1.6);
+    g.lineTo(w + 3.4, -3.6);
+    g.lineTo(w + 1.0, 0.6);
+    g.bezierCurveTo(w * 0.45, -h * 0.98, -w * 0.55, -h * 0.9, -w - 0.6, 2.0);
+    g.closePath();
+    g.fill();
+    // Tynn nedre kant og folden over øyelokket
+    g.strokeStyle = 'rgba(120,72,54,0.7)';
+    g.lineWidth = 0.75;
+    g.beginPath();
+    g.moveTo(-w * 0.45, h * 0.86);
+    g.quadraticCurveTo(w * 0.2, h * 1.08, w * 0.82, h * 0.42);
+    g.stroke();
+    g.strokeStyle = 'rgba(140,86,64,0.55)';
+    g.lineWidth = 0.8;
+    g.beginPath();
+    g.moveTo(-w * 0.75, -h * 1.05);
+    g.quadraticCurveTo(0, -h * 1.75, w * 0.9, -h * 0.95);
+    g.stroke();
+    // Bryn: mykt, tykkest innerst, smalner utover
+    g.fillStyle = '#4a2c1c';
+    g.beginPath();
+    g.moveTo(-w * 0.95, -14.6);
+    g.bezierCurveTo(-w * 0.3, -18.6, w * 0.6, -18.4, w * 1.22, -13.6);
+    g.bezierCurveTo(w * 0.6, -15.6, -w * 0.3, -14.6, -w * 0.9, -10.6);
+    g.closePath();
     g.fill();
     g.restore();
-    // Øvre øyelokk: kraftig, mørk strek med en liten sving ytterst
-    g.strokeStyle = '#21140f';
-    g.lineWidth = 9.5;
-    g.beginPath();
-    g.moveTo(-w - 1, 4);
-    g.bezierCurveTo(-w * 0.55, -h * 1.3, w * 0.45, -h * 1.38, w + 4, -3);
-    g.stroke();
-    g.lineWidth = 3;
-    g.beginPath();
-    g.moveTo(w + 3, -3);
-    g.lineTo(w + 9, -8);
-    g.stroke();
-    // Nedre kant og folden over øyet
-    g.strokeStyle = 'rgba(96,58,46,0.75)';
-    g.lineWidth = 2.5;
-    g.beginPath();
-    g.moveTo(-w * 0.55, h * 0.78);
-    g.quadraticCurveTo(w * 0.1, h * 1.08, w * 0.8, h * 0.4);
-    g.stroke();
-    g.strokeStyle = 'rgba(122,74,58,0.6)';
-    g.lineWidth = 2.5;
-    g.beginPath();
-    g.moveTo(-w * 0.8, -h * 1.05);
-    g.quadraticCurveTo(0, -h * 2.05, w * 0.95, -h * 1.0);
-    g.stroke();
-    // Øyenbryn: rett og bestemt, lavest inn mot nesa
-    g.strokeStyle = '#2e1e15';
-    g.lineWidth = 11;
-    g.beginPath();
-    g.moveTo(-w - 4, -h * 2.05);
-    g.quadraticCurveTo(-4, -h * 3.05, w + 9, -h * 2.5);
-    g.stroke();
-    g.lineWidth = 5;
-    g.beginPath();
-    g.moveTo(w + 9, -h * 2.5);
-    g.lineTo(w + 20, -h * 1.9);
-    g.stroke();
-    g.restore();
   }
-  // Nese: en myk skygge på den ene siden og to små nesebor
-  g.strokeStyle = 'rgba(150,92,70,0.7)';
-  g.lineWidth = 3;
+
+  // Nesa: bare en svak skygge langs den ene siden og under tippen
+  g.save();
+  g.translate(X(0), Y(-0.046));
+  g.scale(u, u);
+  g.strokeStyle = 'rgba(170,100,76,0.55)';
+  g.lineWidth = 1.1;
   g.beginPath();
-  g.moveTo(X(0.007), Y(0.002));
-  g.quadraticCurveTo(X(0.012), Y(-0.03), X(0.014), Y(-0.045));
+  g.moveTo(-2.6, 1.2);
+  g.quadraticCurveTo(0, 3.0, 2.8, 1.0);
   g.stroke();
-  g.strokeStyle = 'rgba(112,62,48,0.85)';
-  g.lineWidth = 3;
-  for (const s of [-1, 1]) {
-    g.beginPath();
-    g.moveTo(X(s * 0.004), Y(-0.0525));
-    g.quadraticCurveTo(X(s * 0.01), Y(-0.056), X(s * 0.014), Y(-0.05));
-    g.stroke();
-  }
-  // Munn: en rolig, lukket strek med en liten skygge under leppa
-  g.strokeStyle = '#6a3530';
-  g.lineWidth = 5;
+  g.strokeStyle = 'rgba(176,110,84,0.3)';
+  g.lineWidth = 1.4;
   g.beginPath();
-  g.moveTo(X(-0.021), Y(-0.0755));
-  g.quadraticCurveTo(X(-0.008), Y(-0.0735), X(0), Y(-0.0755));
-  g.quadraticCurveTo(X(0.008), Y(-0.0735), X(0.021), Y(-0.0755));
+  g.moveTo(3.2, -20);
+  g.quadraticCurveTo(4.6, -8, 4.4, -2.5);
   g.stroke();
-  g.strokeStyle = 'rgba(190,112,98,0.55)';
-  g.lineWidth = 7;
+  g.restore();
+  soft(0, -0.039, 0.0045, 0.006, '255,226,200', 0.5);
+
+  // Munnen: en rolig strek med et lite smil, og en anelse farge på leppene
+  g.save();
+  g.translate(X(0), Y(-0.0735));
+  g.scale(u, u);
+  g.fillStyle = 'rgba(206,112,96,0.18)';
   g.beginPath();
-  g.moveTo(X(-0.011), Y(-0.0815));
-  g.quadraticCurveTo(X(0), Y(-0.0845), X(0.011), Y(-0.0815));
-  g.stroke();
-  g.strokeStyle = 'rgba(150,92,70,0.5)';
-  g.lineWidth = 3;
+  g.moveTo(-9, 0);
+  g.bezierCurveTo(-4, -2.6, 4, -2.6, 9, 0);
+  g.bezierCurveTo(5, 4.2, -5, 4.2, -9, 0);
+  g.fill();
+  g.strokeStyle = '#7a3f30';
+  g.lineWidth = 1.25;
   g.beginPath();
-  g.moveTo(X(-0.009), Y(-0.091));
-  g.quadraticCurveTo(X(0), Y(-0.0935), X(0.009), Y(-0.091));
+  g.moveTo(-10.5, -0.9);
+  g.bezierCurveTo(-5, 1.5, 5, 1.5, 10.5, -0.9);
   g.stroke();
-  return finish(c);
+  g.strokeStyle = 'rgba(170,100,76,0.45)';
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(-4, 6.4);
+  g.quadraticCurveTo(0, 7.6, 4, 6.4);
+  g.stroke();
+  g.restore();
+
+  const t = finish(c);
+  t.anisotropy = 8;
+  return t;
 }
 
 /**
@@ -223,12 +245,12 @@ export function torsoTexture(): THREE.Texture | null {
   const V = (v: number) => (1 - v) * 512;
   // Halsen øverst
   g.fillStyle = SKIN;
-  g.fillRect(0, 0, 512, V(0.955));
+  g.fillRect(256 - 52, 0, 104, V(0.955));
   // V-åpningen foran
   const cx = 256;
   const top = V(0.955);
   const apex = V(0.71);
-  const half = 44;
+  const half = 52;
   g.beginPath();
   g.moveTo(cx - half, top - 2);
   g.lineTo(cx + half, top - 2);
@@ -246,20 +268,20 @@ export function torsoTexture(): THREE.Texture | null {
   g.lineJoin = 'round';
   g.lineCap = 'round';
   g.beginPath();
-  g.moveTo(0, top);
+  g.moveTo(cx - half, 0);
   g.lineTo(cx - half, top);
   g.lineTo(cx, apex);
   g.lineTo(cx + half, top);
-  g.lineTo(512, top);
+  g.lineTo(cx + half, 0);
   g.stroke();
   g.strokeStyle = 'rgba(160,184,112,0.55)';
   g.lineWidth = 2;
   g.beginPath();
-  g.moveTo(0, top + 7);
-  g.lineTo(cx - half - 5, top + 7);
+  g.moveTo(cx - half - 6, 0);
+  g.lineTo(cx - half - 6, top + 5);
   g.lineTo(cx, apex + 12);
-  g.lineTo(cx + half + 5, top + 7);
-  g.lineTo(512, top + 7);
+  g.lineTo(cx + half + 6, top + 5);
+  g.lineTo(cx + half + 6, 0);
   g.stroke();
   // Snøringen: lærsnor i kryss gjennom små hull
   g.strokeStyle = '#3a2a1e';
