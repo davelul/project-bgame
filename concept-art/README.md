@@ -16,6 +16,8 @@
 | **4. Små Edderkopper & Spiderlings** | [character-sheet.jpg](./small-spiders/character-sheet.jpg) | *(inkludert i arket: lur, byks, død)* | [small-spiders/spec.md](./small-spiders/spec.md) |
 | **5. Starter-skill: Kraftstøt (Force Blast)** | [force-blast.jpg](./spells/force-blast.jpg) | *(inkludert i arket: sikt → støt → rekyl)* | [spells/spec.md](./spells/spec.md) |
 | **6. Ildkule (Fireball + Lading & Overføring)** | [fireball-vfx.jpg](./spells/fireball-vfx.jpg) | [fireball-casting.jpg](./spells/fireball-casting.jpg) | [spells/spec.md](./spells/spec.md) |
+| **7. Dimensjonskutt (Anime Cut Magic)** | [cut-slash-vfx.jpg](./spells/cut-slash-vfx.jpg) | [cut-slash-casting.jpg](./spells/cut-slash-casting.jpg) | [spells/cut-magic-spec.md](./spells/cut-magic-spec.md) |
+| **8. Ultimate: Solformørkelse & Planetskred** | [ultimate-eclipse-vfx.jpg](./spells/ultimate-eclipse-vfx.jpg) | [ultimate-eclipse-casting.jpg](./spells/ultimate-eclipse-casting.jpg) | [spells/ultimate-eclipse-spec.md](./spells/ultimate-eclipse-spec.md) |
 
 ---
 
