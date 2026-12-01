@@ -58,7 +58,7 @@ import { SwarmSounds } from './audio/SwarmSounds';
 import { Survival } from './game/Survival';
 import { Forest } from './world/Forest';
 import { Destruction } from './world/destruction/Destruction';
-import { Props } from './world/Props';
+import { Props, type Prop } from './world/Props';
 import { Wildfire } from './world/fire/Wildfire';
 import { Chunks } from './world/cut/Chunks';
 import { Buildings } from './world/buildings/Buildings';
@@ -1365,14 +1365,27 @@ async function main(): Promise<void> {
   const eclipseTarget = new THREE.Vector3();
   const eclipseChest = new THREE.Vector3();
   const eclipseCam: EclipseCam = { weight: 0, pitch: 0, back: 4.2, fov: 0 };
-  const eclipseScreen: EclipseScreen = { sun: 0, lens: 0, lines: 0, duo: 0, invert: 0, flash: 0, aberr: 0 };
+  const eclipseScreen: EclipseScreen = { sun: 0, lens: 0, lines: 0, duo: 0, invert: 0, flash: 0, aberr: 0, shock: 0, shockAmount: 0 };
+  /** Dit løvet suges: der planeten samles. */
+  const eclipsePull = new THREE.Vector4();
+  /** Trærne som mister løvet mens planeten samles (nærmest først), og hvor mange som er tatt. */
+  let eclipseLeafTrees: number[] = [];
+  let eclipseLeafDone = 0;
+  /** Sjokkbølgen: trær og ting i den rekkefølgen bølgen når dem, hvor langt vi er kommet, og hvor langt ut bølgen var sist. */
+  let eclipseWaveTrees: { i: number; d: number }[] = [];
+  let eclipseWaveProps: { prop: Prop; d: number }[] = [];
+  let eclipseTreeDone = 0;
+  let eclipsePropDone = 0;
+  let eclipseWaveR = -1;
+  const eclipseBlastAt = new THREE.Vector3();
+  const ECLIPSE_BLAST: Explosion = { radius: 60, strength: 30, lift: 1.3, damage: 0, damageReach: 0, selfDamage: 0, selfReach: 0 };
   /** Hvor formørket det er (0–1), til stemningen. */
   let eclipseDark = 0;
   const earth = [new THREE.Color('#6b4a30'), new THREE.Color('#8a6a48'), new THREE.Color('#4a3a2c')];
   eclipseFx.cb = {
     // Ekte trær rives opp med rot: borte resten av runden
     uproot: (s) => {
-      if (s.kind === 'tree' && s.index !== undefined) forest.trees.uproot(s.index, physics.world, R);
+      if (s.kind === 'tree' && s.index !== undefined) forest.trees.uproot(s.index, physics.world, R, eclipsePull);
     },
     dust: (x, y, z, size) => {
       const n = Math.round(8 + size * 16);
@@ -1384,6 +1397,16 @@ async function main(): Promise<void> {
     },
   };
   eclipseFx.onThud = (at) => eclipseSounds.thud(at.x, at.y, at.z, Math.random() < 0.3);
+  // Trær som veltes av sjokkbølgen: støv og et dunk der krona slår i bakken
+  forest.trees.onTreeDown = (x, y, z, height) => {
+    const n = Math.round(10 + height * 0.5);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 1.5 + Math.random() * 4;
+      dust.spawn({ x: x + (Math.random() - 0.5) * 4, y: y + 0.3, z: z + (Math.random() - 0.5) * 4, vx: Math.cos(a) * sp, vy: 1 + Math.random() * 3, vz: Math.sin(a) * sp, color: earth[i % 3]!.clone(), life: 0.8 + Math.random() * 0.9, size: 0.3 + Math.random() * 0.5, gravity: 5 });
+    }
+    eclipseSounds.treeDown(x, y, z);
+  };
   /** Det som kan rives opp: de nærmeste trærne i skogen, og jord og kampestein fra bakken rundt deg. */
   function eclipseSources(): EclipseSource[] {
     const out: EclipseSource[] = [];
@@ -1392,7 +1415,7 @@ async function main(): Promise<void> {
     const near: { i: number; d: number }[] = [];
     t.trees.forEach((info, i) => {
       // (Kjempetreet med døra blir stående)
-      if (!t.colliders[i] || info.height < 2 || info.height > 48) return;
+      if (!t.colliders[i] || t.fallen[i] || info.height < 2 || info.height > 48) return;
       const d = Math.hypot(info.x - feet.x, info.z - feet.z);
       if (d < ECLIPSE.gatherRadius && d > 3) near.push({ i, d });
     });
@@ -1421,6 +1444,19 @@ async function main(): Promise<void> {
     eclipseTarget.multiplyScalar(dist).add(player.feet);
     eclipseTarget.y = forest.terrain.heightAt(eclipseTarget.x, eclipseTarget.z);
     eclipseHit.clear();
+    eclipsePull.set(eclipseTarget.x, eclipseTarget.y + ECLIPSE.height, eclipseTarget.z, 1);
+    // Trekronene rundt deg og rundt nedslaget suges opp i planeten, så himmelen er fri
+    const lt = forest.trees;
+    const near: { i: number; d: number }[] = [];
+    lt.trees.forEach((info, i) => {
+      if (info.height <= 0) return;
+      const d = Math.min(Math.hypot(info.x - player.feet.x, info.z - player.feet.z), Math.hypot(info.x - eclipseTarget.x, info.z - eclipseTarget.z));
+      if (d < ECLIPSE.leafRadius) near.push({ i, d });
+    });
+    near.sort((a, b) => a.d - b.d);
+    eclipseLeafTrees = near.map((n) => n.i);
+    eclipseLeafDone = 0;
+    eclipseWaveR = -1;
     gfx.camera.getWorldPosition(aimFrom);
     eclipseFx.start(player.feet, eclipseTarget, aimFrom, eclipseSources());
     spells.trigger(eclipseIndex);
@@ -1434,6 +1470,7 @@ async function main(): Promise<void> {
     if (!eclipse.active) return;
     eclipse.reset();
     eclipseFx.reset();
+    eclipseWaveR = -1;
     eclipseSounds.breakOff();
     wizard.who.stopCast();
   }
@@ -1454,14 +1491,20 @@ async function main(): Promise<void> {
     const beat = playing ? eclipse.tick(dt) : null;
     if (beat === 'release') eclipseSounds.release();
     else if (beat === 'impact') eclipseImpact();
-    // Sjokkbølgen tar monstrene etter hvert som den når dem, og til slutt alle på kartet
-    if ((eclipse.phase === 'auto' || beat === 'done') && eclipse.t >= ECLIPSE_T.impact) {
-      const r = eclipse.t >= ECLIPSE_T.waveEnd || beat === 'done' ? Infinity : eclipseFx.waveRadius;
-      const tx = eclipseTarget.x;
-      const tz = eclipseTarget.z;
-      eclipseFx.vapor(monsters.eclipse(tx, tz, r, ECLIPSE.bossShare, eclipseHit));
-      eclipseFx.vapor(swarm.eclipse(tx, tz, r));
+    else if (beat === 'burst') eclipseBurst();
+    // Mens planeten samles: trekronene rundt rakner og suges opp, de nærmeste først
+    if (eclipse.channeling && eclipseLeafDone < eclipseLeafTrees.length) {
+      const k = Math.min(1, Math.max(0, (eclipse.t - ECLIPSE_T.darkFrom) / (ECLIPSE_T.gatherTo - 0.8 - ECLIPSE_T.darkFrom)));
+      const want = Math.ceil(k * eclipseLeafTrees.length);
+      // Noen få per bilde, så det ikke hakker
+      for (let n = 0; n < 3 && eclipseLeafDone < want; n++) forest.trees.stripLeaves(eclipseLeafTrees[eclipseLeafDone++]!, eclipsePull);
     }
+    // Sjokkbølgen tar alt etter hvert som den når det: monstre, trær, hus og løse ting
+    if (eclipseWaveR >= 0 && (eclipse.phase === 'auto' || beat === 'done')) {
+      eclipseWave(eclipse.t >= ECLIPSE_T.waveEnd || beat === 'done' ? Infinity : eclipseFx.waveRadius);
+      if (beat === 'done') eclipseWaveR = -1;
+    }
+    forest.trees.tickFalls(worldDt, physics.world, R);
     eclipse.update(show, spells.current.id === 'eclipse', spells.ready(eclipseIndex));
     if (eclipse.active) {
       // Han snur seg mot der planeten skal treffe
@@ -1491,13 +1534,15 @@ async function main(): Promise<void> {
       look.invert = eclipseScreen.invert;
       look.flash = eclipseScreen.flash;
       look.aberr = eclipseScreen.aberr;
+      look.shock = eclipseScreen.shock;
+      look.shockAmount = eclipseScreen.shockAmount;
       look.time += dt;
       gfx.camera.updateMatrixWorld();
-      look.aim(gfx.camera, eclipseFx.sunAt, eclipseFx.sunRadius, eclipseFx.centre);
+      look.aim(gfx.camera, eclipseFx.sunAt, eclipseFx.sunRadius, eclipse.t >= ECLIPSE_T.impact ? eclipseTarget : eclipseFx.centre);
     }
     if (playing) loop.timeScale *= eclipse.timeScale;
   }
-  /** Planeten treffer: krater, alt løst kastes ut, og blitsen. */
+  /** Planeten treffer: den borer seg ned og graver et krater, og så står tiden stille. */
   function eclipseImpact(): void {
     const p = eclipseTarget;
     const terrain = forest.terrain;
@@ -1508,12 +1553,66 @@ async function main(): Promise<void> {
     forest.grass.reshape(p.x, p.z, ECLIPSE.craterRadius * 0.85, reach, (x, z) => terrain.heightAt(x, z));
     biteQ.setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6));
     worldCutter.cut(p.clone().setY(p.y + 1), ECLIPSE.craterRadius * 0.8, biteQ);
-    const blastAt = p.clone().setY(p.y + 1.5);
-    const e: Explosion = { radius: 40, strength: 26, lift: 1.2, damage: 0, damageReach: 0, selfDamage: 0, selfReach: 0 };
-    pushBodies(physics, blastAt, e);
-    destruction.blast(blastAt, { ...e, damage: 400, damageReach: 24 });
     eclipseSounds.impact();
-    rig.kick(10);
+  }
+  /** Smellet etter stillstanden: sjokkbølgen farer ut. Her legges det fram hva den skal ta, i den rekkefølgen den når det. */
+  function eclipseBurst(): void {
+    const p = eclipseTarget;
+    eclipseBlastAt.set(p.x, p.y + 1.5, p.z);
+    const t = forest.trees;
+    eclipseWaveTrees = [];
+    t.trees.forEach((info, i) => {
+      if (t.canTopple(i)) eclipseWaveTrees.push({ i, d: Math.hypot(info.x - p.x, info.z - p.z) });
+    });
+    eclipseWaveTrees.sort((a, b) => a.d - b.d);
+    eclipseWaveProps = [];
+    for (const prop of props.list) {
+      if (prop.broken) continue;
+      const at = prop.body.translation();
+      eclipseWaveProps.push({ prop, d: Math.hypot(at.x - p.x, at.z - p.z) });
+    }
+    eclipseWaveProps.sort((a, b) => a.d - b.d);
+    eclipseTreeDone = eclipsePropDone = 0;
+    eclipseWaveR = 0;
+    // Alt løst rundt nedslaget kastes til værs med en gang
+    pushBodies(physics, eclipseBlastAt, ECLIPSE_BLAST);
+    eclipseSounds.burst();
+    rig.kick(14);
+  }
+  const eclipsePushed: [RAPIER.RigidBody, number, number, number][] = [];
+  /** Sjokkbølgen er kommet `r` m ut: alt mellom forrige og denne radiusen veltes, knuses, drepes og slenges av gårde. */
+  function eclipseWave(r: number): void {
+    const p = eclipseTarget;
+    const from = eclipseWaveR;
+    eclipseWaveR = r;
+    eclipseFx.vapor(monsters.eclipse(p.x, p.z, r, ECLIPSE.bossShare, eclipseHit));
+    eclipseFx.vapor(swarm.eclipse(p.x, p.z, r));
+    // Trærne knekker og deiser i bakken, bort fra smellet (kjempetreet med døra blir stående)
+    const terrain = forest.terrain;
+    while (eclipseTreeDone < eclipseWaveTrees.length && eclipseWaveTrees[eclipseTreeDone]!.d <= r) {
+      forest.trees.topple(eclipseWaveTrees[eclipseTreeDone++]!.i, p.x, p.z, physics.world, (x, z) => terrain.heightAt(x, z));
+    }
+    // Hus, gjerder, kasser og tønner knuses
+    while (eclipsePropDone < eclipseWaveProps.length && eclipseWaveProps[eclipsePropDone]!.d <= r) {
+      const { prop } = eclipseWaveProps[eclipsePropDone++]!;
+      if (!prop.broken) destruction.damage(prop, 1e6, eclipseBlastAt, ECLIPSE_BLAST);
+    }
+    // Løse ting (biter, steiner, det som nettopp ble knust) slenges utover idet bølgen passerer
+    eclipsePushed.length = 0;
+    physics.world.bodies.forEach((body) => {
+      if (!body.isDynamic() || body.handle === player.body.handle) return;
+      const at = body.translation();
+      const dx = at.x - p.x;
+      const dz = at.z - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d <= from || d > r || d < 1e-3) return;
+      const m = body.mass() * blastResist.of(body) * ECLIPSE.wavePush * Math.max(0.4, 1 - d / 260);
+      eclipsePushed.push([body, (dx / d) * m, m * 0.55, (dz / d) * m]);
+    });
+    for (const [body, x, y, z] of eclipsePushed) {
+      const at = body.translation();
+      body.applyImpulseAtPoint({ x, y, z }, { x: at.x, y: at.y - 0.15, z: at.z }, true);
+    }
   }
   // Meteor: faller fra himmelen, river opp alt rundt seg og graver et krater
   const meteor = new Meteor(physics, fireFlames, fireSmoke, dust, new MeteorSounds(audio), player.collider, (x, z) => forest.terrain.heightAt(x, z));

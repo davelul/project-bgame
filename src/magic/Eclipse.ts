@@ -5,8 +5,10 @@
  * Lærlingen løfter seg i en gyllen aura (immun mot all skade), sola
  * formørkes, og trær og steiner rives opp og samles til en planet i lufta.
  * Når planeten er samlet går resten av seg selv: et øyeblikks stillhet, han
- * slår hånden ned, og planeten styrter. Nedslaget dreper alle vanlige
- * monstre på hele kartet, og sjefer mister en stor del av livet.
+ * slår hånden ned, og planeten styrter. Tiden stopper i treffet, og så
+ * farer sjokkbølgen ut over hele kartet: den river ned trærne, knuser alt
+ * som kan knuses, dreper alle vanlige monstre og tar en stor del av livet
+ * til sjefene.
  *
  * Slipper du knappen før planeten er samlet, brytes formelen: alt trekker
  * seg tilbake, og du får en kortere ventetid.
@@ -19,7 +21,7 @@
 import { BREAK_T, ECLIPSE_T, breakFade, eclipseCam, eclipseScreen, eclipseShake, eclipseTimeScale, type EclipseCam, type EclipseScreen } from './eclipseMath';
 
 export type EclipsePhase = 'idle' | 'channel' | 'auto' | 'broken';
-export type EclipseBeat = 'release' | 'impact' | 'done' | null;
+export type EclipseBeat = 'release' | 'impact' | 'burst' | 'done' | null;
 
 export class Eclipse {
   phase: EclipsePhase = 'idle';
@@ -80,7 +82,7 @@ export class Eclipse {
     this.t = 0;
   }
 
-  /** Flytter tidslinja med ekte tid. Gir «release» når planeten slippes, «impact» når den treffer og «done» når alt er over. */
+  /** Flytter tidslinja med ekte tid. Gir «release» når planeten slippes, «impact» når den treffer, «burst» når sjokkbølgen smeller ut og «done» når alt er over. */
   tick(dt: number): EclipseBeat {
     if (this.phase === 'idle') return null;
     if (this.phase === 'broken') {
@@ -97,6 +99,7 @@ export class Eclipse {
     if (this.phase === 'channel' && this.t >= ECLIPSE_T.hold) this.phase = 'auto';
     if (passed(ECLIPSE_T.release)) return 'release';
     if (passed(ECLIPSE_T.impact)) return 'impact';
+    if (passed(ECLIPSE_T.burst)) return 'burst';
     if (this.t >= ECLIPSE_T.end) {
       this.phase = 'idle';
       return 'done';
@@ -134,7 +137,7 @@ export class Eclipse {
     const f = this.fade;
     out.sun *= f;
     out.lens *= f;
-    if (this.phase === 'broken') out.lines = out.duo = out.invert = out.flash = out.aberr = 0;
+    if (this.phase === 'broken') out.lines = out.duo = out.invert = out.flash = out.aberr = out.shockAmount = 0;
     return out;
   }
 

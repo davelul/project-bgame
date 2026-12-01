@@ -168,6 +168,8 @@ const forestRocks: { x: number; z: number; r: number }[] = [];
     forestRocks.push({ x, z, r: 0.35 + rng() * rng() * 1.3 });
   }
 }
+/** Trær som sjokkbølgen har veltet: hvor lenge siden, og hvilken vei de faller. */
+const felled = new Map<number, { t: number; time: number; axis: THREE.Vector3; yaw: number }>();
 const toonV = () => new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp });
 const rockGeo = rockGeometry(5);
 const treeKit = new TreeKit();
@@ -185,8 +187,10 @@ forestStones.castShadow = forestStones.receiveShadow = true;
 const placeForest = (show: boolean) => {
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
+  felled.clear();
   forestTrees.forEach((t, i) => {
     forestObjs[i]!.scale.setScalar(t.h / KIT_HEIGHT);
+    forestObjs[i]!.rotation.set(0, i * 2.4, 0);
     forestObjs[i]!.visible = show;
   });
   forestRocks.forEach((r, i) => {
@@ -244,7 +248,28 @@ const hitBosses = new Set<Monster>();
 let eclipseKind: 'full' | 'break' = 'full';
 let eclipseDark = 0;
 const eclCam: EclipseCam = { weight: 0, pitch: 0, back: 4.4, fov: 0 };
-const eclScreen: EclipseScreen = { sun: 0, lens: 0, lines: 0, duo: 0, invert: 0, flash: 0, aberr: 0 };
+const eclScreen: EclipseScreen = { sun: 0, lens: 0, lines: 0, duo: 0, invert: 0, flash: 0, aberr: 0, shock: 0, shockAmount: 0 };
+const fellQ = new THREE.Quaternion();
+const fellYaw = new THREE.Quaternion();
+const UP_Y = new THREE.Vector3(0, 1, 0);
+/** Bølgen er kommet `r` m ut fra nedslaget: trærne den når knekker og deiser i bakken, bort fra smellet. */
+function fellForest(r: number, dt: number): void {
+  forestTrees.forEach((t, i) => {
+    const obj = forestObjs[i]!;
+    if (!obj.visible || felled.has(i)) return;
+    const dx = t.x - ECL_TARGET.x;
+    const dz = t.z - ECL_TARGET.z;
+    const d = Math.hypot(dx, dz) || 1;
+    if (d > r) return;
+    felled.set(i, { t: 0, time: 0.5 + t.h * 0.02 + Math.random() * 0.25, axis: new THREE.Vector3(dz / d, 0, -dx / d), yaw: i * 2.4 });
+  });
+  for (const [i, f] of felled) {
+    f.t += dt;
+    const k = Math.min(1, f.t / f.time);
+    fellQ.setFromAxisAngle(f.axis, 1.5 * Math.pow(k, 1.9));
+    forestObjs[i]!.quaternion.copy(fellQ).multiply(fellYaw.setFromAxisAngle(UP_Y, f.yaw));
+  }
+}
 function populateWide(): void {
   monsters.clear();
   swarm.clear();
@@ -363,7 +388,8 @@ function direct(dt: number, real: number): void {
     who.stopCast();
   }
   const beat = eclipse.tick(real);
-  if (eclipse.phase !== 'idle' && eclipse.t >= ECLIPSE_T.impact && eclipseKind === 'full') {
+  if (eclipseKind === 'full' && eclipse.t >= ECLIPSE_T.burst) fellForest(eclipse.phase === 'idle' ? Infinity : eclipseFx.waveRadius, dt);
+  if (eclipse.phase !== 'idle' && eclipse.t >= ECLIPSE_T.burst && eclipseKind === 'full') {
     const r = eclipseFx.waveRadius;
     eclipseFx.vapor(monsters.eclipse(ECL_TARGET.x, ECL_TARGET.z, r, ECLIPSE.bossShare, hitBosses));
     eclipseFx.vapor(swarm.eclipse(ECL_TARGET.x, ECL_TARGET.z, r));
@@ -580,8 +606,10 @@ function applyEclipseLook(real: number): void {
   look.invert = eclScreen.invert;
   look.flash = eclScreen.flash;
   look.aberr = eclScreen.aberr;
+  look.shock = eclScreen.shock;
+  look.shockAmount = eclScreen.shockAmount;
   look.time += real;
-  look.aim(camera, eclipseFx.sunAt, eclipseFx.sunRadius, eclipseFx.centre);
+  look.aim(camera, eclipseFx.sunAt, eclipseFx.sunRadius, eclipse.t >= ECLIPSE_T.impact ? ECL_TARGET : eclipseFx.centre);
 }
 const SUN = new THREE.Vector3(0.4, 0.8, 0.3).normalize();
 const clock = new THREE.Clock();

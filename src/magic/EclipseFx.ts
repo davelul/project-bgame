@@ -401,6 +401,113 @@ function dustWallMaterial(): THREE.ShaderMaterial {
   });
 }
 
+/**
+ * Sprekkene i bakken mens tiden står etter treffet: taggete, glødende årer
+ * som skyter ut fra planeten (`uGrow` 0–1), hvit-gull innerst og fiolett ytterst.
+ */
+function cracksMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uGrow: { value: 0 }, uAlpha: { value: 0 } },
+    vertexShader: QUAD_VERT,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uGrow;
+      uniform float uAlpha;
+      varying vec2 vUv;
+      ${HASH}
+      float cracks(float r, float a, float n, float seed, float grow) {
+        // Årene slingrer mer jo lenger ut de kommer
+        float t = a / 6.28318 * n + (vnoise(vec2(r * 13.0, a * 2.0 + seed)) - 0.5) * (0.5 + r * 1.6);
+        float cell = floor(t);
+        float f = abs(fract(t) - 0.5);
+        float len = (0.3 + 0.7 * hash(vec2(cell, seed))) * grow;
+        float w = 0.006 / max(r, 0.02) * n * (1.0 - r / max(len, 1e-3) * 0.7);
+        return smoothstep(w, w * 0.25, f) * step(r, len) * step(0.25, hash(vec2(cell, seed + 4.0)));
+      }
+      void main() {
+        vec2 p = (vUv - 0.5) * 2.0;
+        float r = length(p);
+        float a = atan(p.y, p.x);
+        float c = cracks(r, a, 17.0, 1.0, uGrow) + cracks(r, a, 41.0, 7.0, uGrow * 0.6) * 0.6;
+        float glow = exp(-r / (0.05 + 0.1 * uGrow)) * 1.6;
+        float flick = 0.8 + 0.2 * vnoise(vec2(a * 9.0, uTime * 22.0));
+        vec3 col = mix(vec3(1.0, 0.96, 0.84), vec3(0.62, 0.36, 1.0), smoothstep(0.1, 0.8, r / max(uGrow, 0.05)));
+        gl_FragColor = vec4((col * c * flick + vec3(1.0, 0.92, 0.7) * glow) * uAlpha * smoothstep(1.0, 0.85, r), 0.0);
+      }`,
+    ...ADD,
+  });
+}
+
+/** Trykkbølgen som en kuppel av lys over nedslaget: lysest langs kanten og nede ved bakken. */
+function domeMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uAlpha: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec3 vN;
+      varying vec3 vW;
+      varying vec3 vP;
+      void main() {
+        vP = position;
+        vN = normalize(mat3(modelMatrix) * normal);
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vW = w.xyz;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uAlpha;
+      varying vec3 vN;
+      varying vec3 vW;
+      varying vec3 vP;
+      ${HASH}
+      void main() {
+        float f = pow(1.0 - abs(dot(normalize(vN), normalize(cameraPosition - vW))), 2.2);
+        float a = atan(vP.z, vP.x);
+        float rip = vnoise(vec2(a * 7.0, vP.y * 9.0 - uTime * 5.0)) * 0.6 + vnoise(vec2(a * 19.0, vP.y * 22.0 - uTime * 9.0)) * 0.4;
+        float low = exp(-vP.y * 7.0);
+        vec3 col = mix(vec3(0.5, 0.3, 1.0), vec3(1.0, 0.95, 0.82), clamp(f * 1.2 + low * 0.6, 0.0, 1.0));
+        float near = smoothstep(4.0, 25.0, distance(vW, cameraPosition));
+        gl_FragColor = vec4(col * (f * f * (0.5 + rip) + low * f * (0.4 + rip * 0.5)) * uAlpha * near, 0.0);
+      }`,
+    ...ADD,
+  });
+}
+
+/** Lyssøyla som står rett til værs der planeten traff: hvit kjerne, gull og fiolett som strømmer oppover. */
+function pillarMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uAlpha: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vN;
+      varying vec3 vW;
+      void main() {
+        vUv = uv;
+        vN = normalize(mat3(modelMatrix) * vec3(position.x, 0.0, position.z));
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vW = w.xyz;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uAlpha;
+      varying vec2 vUv;
+      varying vec3 vN;
+      varying vec3 vW;
+      ${HASH}
+      void main() {
+        vec3 v = normalize(cameraPosition - vW);
+        v.y = 0.0;
+        float core = pow(abs(dot(normalize(vN), normalize(v))), 1.6);
+        float streak = vnoise(vec2(vUv.x * 60.0, vUv.y * 9.0 - uTime * 7.0)) * 0.6 + vnoise(vec2(vUv.x * 17.0, vUv.y * 3.0 - uTime * 3.0)) * 0.4;
+        float top = 1.0 - smoothstep(0.25, 1.0, vUv.y);
+        vec3 col = mix(vec3(0.55, 0.32, 1.0), vec3(1.0, 0.85, 0.5), streak) * (0.5 + streak) + vec3(1.0, 0.97, 0.9) * core * core * 1.5;
+        gl_FragColor = vec4(col * core * top * uAlpha, 0.0);
+      }`,
+    ...ADD,
+  });
+}
+
 /** Lyset i nedslaget sett rett forfra: en blendende kjerne og ringer av hvitt-gull lys og fiolett elektrisitet. */
 function gloryMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -545,10 +652,17 @@ export class EclipseFx {
   private readonly dustWall: THREE.Mesh;
   private readonly dustWall2: THREE.Mesh;
   private readonly glory: THREE.Mesh;
+  private readonly cracks: THREE.Mesh;
+  private readonly dome: THREE.Mesh;
+  private readonly pillar: THREE.Mesh;
+  private readonly pillarCore: THREE.Mesh;
   private readonly flare: THREE.Mesh;
   private readonly flareMat: THREE.ShaderMaterial;
-  private readonly glints = new Glints(1400, glowTexture());
+  private readonly glints = new Glints(2200, glowTexture());
   private readonly rng = createRng(77);
+  /** Planeten har truffet bakken (tiden står). */
+  private landed = false;
+  /** Smellet har gått: kloden er knust, og sjokkbølgen er på vei ut. */
   private impacted = false;
   /** Hvor lyst støvet er (følger dagslyset: mørkt mens sola er formørket). */
   dustLight = 1;
@@ -621,13 +735,20 @@ export class EclipseFx {
     this.flareMat = blazeMaterial(['#ffffff', '#fff6d6', '#ffe08a', '#ffb347', '#a66bff', '#3a1a70'], 5, true);
     this.flare = new THREE.Mesh(blazeGeometry(4), this.flareMat);
     this.flare.renderOrder = 6;
-    for (const m of [this.shadow, this.warn, this.waveGold, this.waveArc, this.arcWall, this.dustWall, this.dustWall2, this.glory, this.flare]) {
+    // Stillstanden og smellet: sprekker i bakken, kuppelen av trykk og lyssøyla
+    this.cracks = new THREE.Mesh(flat, cracksMaterial());
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 20, 0, Math.PI * 2, 0, Math.PI / 2), domeMaterial());
+    const pillarGeo = new THREE.CylinderGeometry(1, 1, 1, 40, 1, true).translate(0, 0.5, 0);
+    this.pillar = new THREE.Mesh(pillarGeo, pillarMaterial());
+    this.pillarCore = new THREE.Mesh(pillarGeo, pillarMaterial());
+    for (const m of [this.dome, this.pillar, this.pillarCore]) m.renderOrder = 7;
+    for (const m of [this.shadow, this.warn, this.waveGold, this.waveArc, this.arcWall, this.dustWall, this.dustWall2, this.glory, this.flare, this.cracks, this.dome, this.pillar, this.pillarCore]) {
       m.frustumCulled = false;
-      if (m !== this.glory && m !== this.flare) m.renderOrder = 3;
+      if (m.renderOrder === 0) m.renderOrder = 3;
     }
     // Den indre bølgen stikker i lufta som en lav vegg av lys
     (this.arcWall.material as THREE.ShaderMaterial).uniforms.uJag!.value = 0.25;
-    this.group.add(this.planet, this.treeGroup, this.rocks, this.rockLines, this.atmo, this.aura, this.sun, this.shadow, this.warn, this.waveGold, this.waveArc, this.arcWall, this.dustWall, this.dustWall2, this.glory, this.flare, this.glints.mesh);
+    this.group.add(this.planet, this.treeGroup, this.rocks, this.rockLines, this.atmo, this.aura, this.sun, this.shadow, this.warn, this.waveGold, this.waveArc, this.arcWall, this.dustWall, this.dustWall2, this.cracks, this.dome, this.pillar, this.pillarCore, this.glory, this.flare, this.glints.mesh);
     this.hideAll();
   }
 
@@ -736,6 +857,7 @@ export class EclipseFx {
   reset(): void {
     this.active = false;
     this.broken = -1;
+    this.landed = false;
     this.impacted = false;
     this.pieces.length = 0;
     this.rocks.count = this.rockLines.count = 0;
@@ -777,7 +899,9 @@ export class EclipseFx {
     const amount = (this.broken >= 0 ? eclipseAmount(Math.min(this.brokenAt, T.darkTo)) * brokenK : eclipseAmount(t));
     const fall = this.broken >= 0 ? 0 : planetFall(t);
     this.dustLight = 1 - 0.45 * amount;
-    this.rim.value = amount * 1.1 + (this.broken < 0 && t > T.release && t < T.impact ? 0.8 : 0);
+    // I stillstanden etter treffet gløder kloden hvitere og hvitere, til den ryker
+    const hang = this.landed && !this.impacted ? clamp01((t - T.impact) / (T.burst - T.impact)) : 0;
+    this.rim.value = amount * 1.1 + (this.broken < 0 && t > T.release && t < T.impact ? 0.8 : 0) + (this.landed && !this.impacted ? 1.2 + 3 * hang * hang : 0);
     const R = planetRadius(this.broken >= 0 ? this.brokenAt : t);
     // Kloden: svever og roterer tungt, og faller
     const y0 = this.target.y + ECLIPSE.height;
@@ -807,7 +931,7 @@ export class EclipseFx {
     // Bitene
     this.updatePieces(t, dt, R);
     // Atmosfæren mens kloden faller
-    const burn = this.broken < 0 && t > T.release && !this.impacted ? smooth((t - T.release) / 0.35) : 0;
+    const burn = this.broken < 0 && t > T.release && !this.landed ? smooth((t - T.release) / 0.35) : 0;
     this.atmo.visible = burn > 0.01;
     if (this.atmo.visible) {
       this.atmoMat.uniforms.uTime!.value = this.time * 3;
@@ -823,7 +947,7 @@ export class EclipseFx {
       }
     }
     // Skyggen og varselsringen under
-    const warnA = this.broken < 0 && !this.impacted ? smooth((t - T.gatherFrom - 0.5) / 1) : 0;
+    const warnA = this.broken < 0 && !this.landed ? smooth((t - T.gatherFrom - 0.5) / 1) : 0;
     const gy = this.target.y + 0.25;
     this.shadow.visible = this.warn.visible = warnA > 0.01;
     if (this.shadow.visible) {
@@ -836,8 +960,10 @@ export class EclipseFx {
       this.warn.position.set(this.target.x, gy + 0.05, this.target.z);
       this.warn.scale.setScalar(ECLIPSE.craterRadius * 1.7 * (1 + 0.04 * Math.sin(this.time * 9)));
     }
-    if (!this.impacted && this.broken < 0 && t >= T.impact) this.impact();
+    if (!this.landed && this.broken < 0 && t >= T.impact) this.land();
+    if (!this.impacted && this.broken < 0 && t >= T.burst) this.impact();
     this.updateImpact(t);
+    this.updateHang(t);
     // Auraen: runeringene kretser rundt ham mens han svever
     const auraA = (this.broken >= 0 ? brokenK : 1) * smooth(t / 0.5) * (1 - smooth((t - T.landFrom) / (T.end - T.landFrom)));
     this.aura.visible = auraA > 0.01;
@@ -1000,7 +1126,52 @@ export class EclipseFx {
   /** Kalles når en bit smeller inn i kloden (til lyden). */
   onThud?: (at: THREE.Vector3) => void;
 
-  /** Nedslaget: kloden knuses, og bitene kastes ut over dalen. */
+  /** Treffet: kloden borer seg ned i bakken, og jord og glør spruter opp og blir hengende mens tiden står. */
+  private land(): void {
+    this.landed = true;
+    const r = this.rng;
+    const R = ECLIPSE.endRadius;
+    for (let i = 0; i < 240; i++) {
+      const a = r() * Math.PI * 2;
+      const up = rnd(r, 0.25, 1);
+      const s = rnd(r, 40, 150);
+      this.glints.spawn({ x: this.target.x + Math.cos(a) * R * 0.9, y: this.target.y + 0.6, z: this.target.z + Math.sin(a) * R * 0.9, vx: Math.cos(a) * s * (1 - up * 0.6), vy: up * s * 0.7, vz: Math.sin(a) * s * (1 - up * 0.6), gravity: 9, drag: 1.4, life: rnd(r, 0.9, 2), size: rnd(r, 0.35, 1.1), color: r() < 0.45 ? WHITE : r() < 0.6 ? GOLD : EMBER, streak: r() < 0.7 ? 5 : 0 });
+    }
+  }
+
+  /** Stillstanden: sprekkene skyter ut over bakken mens verden står, og blekner etter smellet. */
+  private updateHang(t: number): void {
+    const T = ECLIPSE_T;
+    const s = t - T.impact;
+    const after = t - T.burst;
+    this.cracks.visible = this.landed && after < 1.6;
+    if (!this.cracks.visible) return;
+    const m = this.cracks.material as THREE.ShaderMaterial;
+    const k = clamp01(s / (T.burst - T.impact));
+    m.uniforms.uTime!.value = t;
+    m.uniforms.uGrow!.value = 1 - Math.pow(1 - k, 2.2);
+    m.uniforms.uAlpha!.value = (1 + 2.4 * k) * (after > 0 ? 1 - smooth(after / 1.6) : 1);
+    this.cracks.position.set(this.target.x, this.target.y + 0.45, this.target.z);
+    this.cracks.scale.setScalar(ECLIPSE.craterRadius * 7);
+    if (after >= 0) return;
+    // Lyset presser seg ut av bakken: en voksende, blendende kjerne og en tynn stråle rett til værs
+    this.glory.visible = this.pillarCore.visible = true;
+    this.glory.position.set(this.target.x, this.target.y + 2, this.target.z);
+    this.glory.quaternion.copy(this.sun.quaternion);
+    this.glory.scale.setScalar(14 + 50 * k * k);
+    const gu = (this.glory.material as THREE.ShaderMaterial).uniforms;
+    gu.uK!.value = 0.1 + 0.25 * k;
+    gu.uTime!.value = t * 2;
+    gu.uAlpha!.value = 0.35 + 0.65 * k;
+    const pu = (this.pillarCore.material as THREE.ShaderMaterial).uniforms;
+    pu.uTime!.value = t * 2;
+    pu.uAlpha!.value = 0.3 + 1.2 * k * k;
+    const w = 0.35 + 1.4 * k * k;
+    this.pillarCore.position.set(this.target.x, this.target.y, this.target.z);
+    this.pillarCore.scale.set(w, 320, w);
+  }
+
+  /** Smellet: kloden knuses, og bitene kastes ut over dalen. */
   private impact(): void {
     this.impacted = true;
     const r = this.rng;
@@ -1014,36 +1185,36 @@ export class EclipseFx {
       p.pos.y = Math.max(p.pos.y, this.target.y + 0.5);
       p.rot.copy(_q);
       _w.copy(_v).sub(this.target).setY(0).normalize();
-      const s = rnd(r, 6, 16);
-      p.vel.set(_w.x * s, rnd(r, 10, 22), _w.z * s);
+      const s = rnd(r, 14, 42);
+      p.vel.set(_w.x * s, rnd(r, 16, 36), _w.z * s);
       p.spinAxis.copy(p.tumble);
-      p.spinRate = rnd(r, 2, 6);
+      p.spinRate = rnd(r, 3, 9);
     }
     // Glør og lys som spruter ut
-    for (let i = 0; i < 260; i++) {
+    for (let i = 0; i < 700; i++) {
       const a = r() * Math.PI * 2;
-      const up = rnd(r, 0.1, 1);
-      const s = rnd(r, 12, 45);
-      this.glints.spawn({ x: this.target.x, y: this.target.y + 1.5, z: this.target.z, vx: Math.cos(a) * s * (1 - up * 0.5), vy: up * s * 0.8, vz: Math.sin(a) * s * (1 - up * 0.5), gravity: 9, drag: 1.2, life: rnd(r, 0.6, 1.6), size: rnd(r, 0.3, 0.9), color: r() < 0.4 ? WHITE : r() < 0.6 ? GOLD : r() < 0.5 ? EMBER : VIOLET, streak: r() < 0.6 ? 6 : 0 });
+      const up = rnd(r, 0.05, 1);
+      const s = rnd(r, 20, 120);
+      this.glints.spawn({ x: this.target.x, y: this.target.y + 1.5, z: this.target.z, vx: Math.cos(a) * s * (1 - up * 0.5), vy: up * s * 0.8, vz: Math.sin(a) * s * (1 - up * 0.5), gravity: 9, drag: 1.1, life: rnd(r, 0.8, 2.4), size: rnd(r, 0.4, 1.5), color: r() < 0.4 ? WHITE : r() < 0.6 ? GOLD : r() < 0.5 ? EMBER : VIOLET, streak: r() < 0.6 ? 6 : 0 });
     }
   }
 
   private updateImpact(t: number): void {
     const T = ECLIPSE_T;
     const on = this.impacted;
-    const s = t - T.impact;
-    for (const m of [this.waveGold, this.waveArc, this.arcWall, this.dustWall, this.dustWall2, this.glory, this.flare]) m.visible = on;
+    const s = t - T.burst;
+    for (const m of [this.waveGold, this.waveArc, this.arcWall, this.dustWall, this.dustWall2, this.glory, this.flare, this.dome, this.pillar, this.pillarCore]) m.visible = on;
     if (!on) return;
     const k = waveAt(t);
     const rad = Math.max(0.5, k * ECLIPSE.waveRadius);
     const gy = this.target.y + 0.4;
-    const fadeOut = 1 - smooth((s - 0.9) / 1.2);
+    const fadeOut = 1 - smooth((s - 1.6) / 1.5);
     // 1. Den indre, blendende hvit-gull ringen (raskest)
-    const kg = 1 - Math.pow(1 - clamp01(s / 1.0), 3);
+    const kg = 1 - Math.pow(1 - clamp01(s / 1.7), 3);
     this.waveGold.position.set(this.target.x, gy, this.target.z);
     this.waveGold.scale.setScalar(Math.max(0.5, kg * ECLIPSE.waveRadius * 1.05));
     const gm = this.waveGold.material as THREE.ShaderMaterial;
-    gm.uniforms.uAlpha!.value = (1 - smooth((s - 0.4) / 0.8)) * 1.4;
+    gm.uniforms.uAlpha!.value = (1 - smooth((s - 0.7) / 1.0)) * 1.6;
     gm.uniforms.uTime!.value = this.time;
     // 2. Den fiolette arkan-bølgen med elektrisk kant
     this.waveArc.position.set(this.target.x, gy + 0.1, this.target.z);
@@ -1052,7 +1223,7 @@ export class EclipseFx {
     am.uniforms.uAlpha!.value = fadeOut * 1.2;
     am.uniforms.uTime!.value = this.time;
     this.arcWall.position.set(this.target.x, gy - 0.4, this.target.z);
-    this.arcWall.scale.set(rad, 1.2 + 2.5 * (1 - k), rad);
+    this.arcWall.scale.set(rad, 2.5 + 6 * (1 - k), rad);
     const wm = this.arcWall.material as THREE.ShaderMaterial;
     wm.uniforms.uAlpha!.value = fadeOut * 0.4;
     wm.uniforms.uTime!.value = this.time;
@@ -1062,9 +1233,9 @@ export class EclipseFx {
       const dm = wall.material as THREE.ShaderMaterial;
       dm.uniforms.uTime!.value = this.time + i * 7;
       dm.uniforms.uAlpha!.value = smooth(s / 0.15) * (i === 0 ? 0.85 : 0.6);
-      dm.uniforms.uErode!.value = smooth((s - 0.3) / 2.0) * 1.05;
+      dm.uniforms.uErode!.value = smooth((s - 0.6) / 2.6) * 1.05;
       wall.position.set(this.target.x, this.target.y - 1, this.target.z);
-      const h = (11 - i * 4) * (0.5 + 0.5 * smooth(s / 0.5)) * (1 - 0.4 * k);
+      const h = (30 - i * 11) * (0.5 + 0.5 * smooth(s / 0.5)) * (1 - 0.35 * k);
       dm.uniforms.uLight!.value = this.dustLight;
       wall.scale.set(Math.max(0.5, rad * lag), h, Math.max(0.5, rad * lag));
       wall.rotation.y = i * 1.3 + s * 0.05;
@@ -1073,17 +1244,36 @@ export class EclipseFx {
     this.glory.position.set(this.target.x, this.target.y + 3, this.target.z);
     this.glory.quaternion.copy(this.sun.quaternion);
     const gk = clamp01(s / 0.9);
-    this.glory.scale.setScalar(26 + 70 * gk);
+    this.glory.scale.setScalar(60 + 150 * gk);
     const glm = this.glory.material as THREE.ShaderMaterial;
     glm.uniforms.uK!.value = 1 - Math.pow(1 - gk, 2);
     glm.uniforms.uTime!.value = this.time;
-    glm.uniforms.uAlpha!.value = 0.8 * (1 - smooth((s - 0.2) / 0.6));
+    glm.uniforms.uAlpha!.value = 0.9 * (1 - smooth((s - 0.12) / 0.55));
     this.flare.position.set(this.target.x, this.target.y + 2, this.target.z);
     const fk = clamp01(s / 0.35);
-    this.flare.scale.setScalar(3 + 8 * Math.sqrt(fk));
+    this.flare.scale.setScalar(4 + 9 * Math.sqrt(fk));
     this.flareMat.uniforms.uTime!.value = this.time * 2;
     this.flareMat.uniforms.uBurn!.value = smooth(s / 1.2) * 0.9;
-    this.flareMat.uniforms.uErode!.value = smooth((s - 0.25) / 0.9);
-    if (s > 2) this.flare.visible = this.glory.visible = false;
+    this.flareMat.uniforms.uErode!.value = smooth((s - 0.12) / 0.6);
+    if (s > 0.8) this.flare.visible = this.glory.visible = false;
+    // Kuppelen av trykk: vokser med bølgen til den er høyere enn skogen, og løses opp
+    const dk = 1 - Math.pow(1 - clamp01(s / 1.5), 2.4);
+    const dm2 = this.dome.material as THREE.ShaderMaterial;
+    dm2.uniforms.uTime!.value = this.time;
+    dm2.uniforms.uAlpha!.value = smooth(s / 0.06) * (1 - smooth((s - 0.2) / 1.1)) * 0.5;
+    this.dome.position.set(this.target.x, this.target.y - 1, this.target.z);
+    this.dome.scale.set(8 + 190 * dk, 6 + 120 * dk, 8 + 190 * dk);
+    this.dome.visible = s < 1.6;
+    // Lyssøyla: smeller til værs og smalner bort
+    const pa = smooth(s / 0.05) * (1 - smooth((s - 0.5) / 1.7));
+    this.pillar.visible = this.pillarCore.visible = pa > 0.005;
+    for (const [i, pm] of [this.pillar, this.pillarCore].entries()) {
+      const u = (pm.material as THREE.ShaderMaterial).uniforms;
+      u.uTime!.value = this.time + i * 3;
+      u.uAlpha!.value = pa * (i ? 1.3 : 0.75);
+      const w = (i ? 3.2 : 9) * (0.5 + 0.5 * smooth(s / 0.12)) * (1 - 0.6 * smooth((s - 0.4) / 1.8));
+      pm.position.set(this.target.x, this.target.y - 2, this.target.z);
+      pm.scale.set(w, 320, w);
+    }
   }
 }

@@ -66,7 +66,7 @@ export class TreeLeaves {
   private readonly n = new THREE.Vector3();
   private readonly rot = new THREE.Matrix3();
   private readonly opts: PaintOptions;
-  private readonly falling: { mesh: THREE.Mesh; material: THREE.Material; t: number }[] = [];
+  private readonly falling: { mesh: THREE.Mesh; material: THREE.Material; t: number; life: number }[] = [];
 
   /**
    * @param palettes  fargene trærne kan ha (se `LeafTree.palette`)
@@ -147,8 +147,10 @@ export class TreeLeaves {
    * Treet er kuttet: klasene som ikke lenger har en grein å sitte på tas
    * bort. `supported` får midten og størrelsen på hver klase (i verden) og
    * sier om den fortsatt sitter fast. Gir tilbake midten av de som falt av.
+   * Med `pull` daler ikke løvet: det suges mot punktet (w = 1) eller blåses
+   * bort fra det (w = -1).
    */
-  prune(i: number, supported: (centre: THREE.Vector3, radius: number) => boolean): THREE.Vector3[] {
+  prune(i: number, supported: (centre: THREE.Vector3, radius: number) => boolean, pull?: THREE.Vector4): THREE.Vector3[] {
     const tree = this.trees[i];
     const alive = this.alive[i];
     const lost: THREE.Vector3[] = [];
@@ -165,7 +167,7 @@ export class TreeLeaves {
     if (lost.length) {
       const s = this.sectors[this.sectorOf[i]!];
       if (s) s.dirty = true;
-      this.drop(i, gone);
+      this.drop(i, gone, pull);
     }
     return lost;
   }
@@ -285,7 +287,7 @@ export class TreeLeaves {
   }
 
   /** Løvet fra klasene som nettopp mistet greina si, daler ned for seg selv. */
-  private drop(tree: number, lost: Set<number>): void {
+  private drop(tree: number, lost: Set<number>, pull?: THREE.Vector4): void {
     const t = this.trees[tree]!;
     const entries: Entry[] = [];
     t.cards.forEach((card, k) => {
@@ -293,13 +295,14 @@ export class TreeLeaves {
     });
     if (!entries.length) return;
     const material = this.fallingMaterial();
+    if (pull) (material.userData.paint as { uPull: { value: THREE.Vector4 } }).uPull.value.copy(pull);
     const mesh = new THREE.Mesh(this.build(entries, true), material);
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     mesh.raycast = () => undefined;
     this.group.add(mesh);
-    this.falling.push({ mesh, material, t: 0 });
+    this.falling.push({ mesh, material, t: 0, life: pull ? (pull.w > 0 ? 3 : 4.2) : FALL_TIME });
   }
 
   private fallingMaterial(): THREE.MeshLambertMaterial {
@@ -332,7 +335,7 @@ export class TreeLeaves {
       const fl = this.falling[i]!;
       fl.t += dt;
       (fl.material.userData.paint as { uFall: { value: number } }).uFall.value = fl.t;
-      if (fl.t < FALL_TIME) continue;
+      if (fl.t < fl.life) continue;
       this.group.remove(fl.mesh);
       fl.mesh.geometry.dispose();
       fl.material.dispose();

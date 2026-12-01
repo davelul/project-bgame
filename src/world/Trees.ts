@@ -23,6 +23,24 @@ const MAGIC_INDEX = PINE_INDEX + 1;
 /** Hvor enkel formen er i spillet (1 = som i forhåndsvisningen). */
 const DETAIL = 0.85;
 
+interface Topple {
+  t: number;
+  /** Hvor lenge fallet varer (s). */
+  time: number;
+  axis: THREE.Vector3;
+  /** Hvor langt det tipper (radianer). */
+  angle: number;
+  /** Slik sto det. */
+  from: THREE.Quaternion;
+  dx: number;
+  dz: number;
+  down: boolean;
+}
+
+const _pull = new THREE.Vector4();
+const _q = new THREE.Quaternion();
+const _v = new THREE.Vector3();
+
 export interface TreeInfo {
   x: number;
   z: number;
@@ -239,7 +257,7 @@ export class Trees {
     place(270, WORLD.deepForest.min, WORLD.deepForest.max, false, true);
     this.group.name = 'trees';
     // Et tre som er kuttet eller borte tegnes for seg selv
-    this.batch = new SectorBatch(this.group.children as THREE.Mesh[], material, 32, (i) => this.trees[i]!.height > 0 && !this.parts[i]);
+    this.batch = new SectorBatch(this.group.children as THREE.Mesh[], material, 32, (i) => this.trees[i]!.height > 0 && !this.parts[i] && !this.toppling.has(i));
 
     this.leaves = new TreeLeaves(LEAF_PALETTES, this.trees.length, 32, (x, z) => terrain.heightAt(x, z));
     builts.forEach(({ built, scale, lift }, i) => {
@@ -353,12 +371,107 @@ export class Trees {
     info.height = Math.max(0, top - (this.groundY[i] ?? mesh.position.y));
   }
 
-  /** Treet rives opp med rot (Eclipse): borte resten av runden, løvet blir med. */
-  uproot(i: number, world: RAPIER.World, R: typeof RAPIER): void {
+  /** Treet rives opp med rot (Eclipse): borte resten av runden. Med `pull` suges løvet mot det punktet. */
+  uproot(i: number, world: RAPIER.World, R: typeof RAPIER, pull?: THREE.Vector4): void {
+    if (pull) this.stripLeaves(i, pull);
     const lost = this.onLeavesLost;
     this.onLeavesLost = undefined;
     this.setRemains(i, [], world, R);
     this.onLeavesLost = lost;
+  }
+
+  /** Trærne som ligger veltet (Eclipse). */
+  readonly fallen: boolean[] = [];
+  /** Trær som er i ferd med å velte: de tegnes for seg selv til de ligger. */
+  private readonly toppling = new Map<number, Topple>();
+  /** Kalles når et veltet tre slår i bakken (der toppen lander). */
+  onTreeDown?: (x: number, y: number, z: number, height: number) => void;
+
+  /**
+   * Alt løvet på tre `i` slipper taket på en gang: det suges mot punktet
+   * (`pull.w` = 1) eller blåses bort fra det (`pull.w` = -1). Gir false om
+   * treet ikke hadde løv igjen.
+   */
+  stripLeaves(i: number, pull: THREE.Vector4): boolean {
+    return this.leaves.prune(i, () => false, pull).length > 0;
+  }
+
+  /** Kan treet veltes? (Ikke kjempetreet med døra, og ikke trær som er kuttet, borte eller alt ligger.) */
+  canTopple(i: number): boolean {
+    const t = this.trees[i];
+    return !!t && t.height > 2 && !this.parts[i] && !this.fallen[i] && this.hollow?.index !== i;
+  }
+
+  /**
+   * Treet veltes bort fra (`fromX`, `fromZ`) av sjokkbølgen: løvet blåses av,
+   * og stammen knekker ved rota og deiser i bakken, der den blir liggende.
+   */
+  topple(i: number, fromX: number, fromZ: number, world: RAPIER.World, groundAt: (x: number, z: number) => number, rng: () => number = Math.random): boolean {
+    if (!this.canTopple(i)) return false;
+    const info = this.trees[i]!;
+    const mesh = this.group.children[i] as THREE.Mesh;
+    let dx = info.x - fromX;
+    let dz = info.z - fromZ;
+    const d = Math.hypot(dx, dz) || 1;
+    // Litt til siden, så de ikke ligger som fyrstikker på rekke
+    const skew = (rng() - 0.5) * 0.5;
+    const c = Math.cos(skew);
+    const sn = Math.sin(skew);
+    [dx, dz] = [(dx * c - dz * sn) / d, (dx * sn + dz * c) / d];
+    this.stripLeaves(i, _pull.set(fromX, 0, fromZ, -1));
+    const old = this.colliders[i];
+    if (old) world.removeCollider(old, false);
+    this.colliders[i] = null;
+    // Hvor toppen lander avgjør hvor langt treet tipper (bakken er sjelden flat)
+    const reach = info.height * 0.8;
+    const base = this.groundY[i] ?? mesh.position.y;
+    const slope = Math.atan2(groundAt(info.x + dx * reach, info.z + dz * reach) - base, reach);
+    this.fallen[i] = true;
+    this.toppling.set(i, {
+      t: 0,
+      time: 0.5 + info.height * 0.014 + rng() * 0.25,
+      axis: new THREE.Vector3(dz, 0, -dx),
+      angle: Math.min(1.72, Math.max(1.25, Math.PI / 2 - slope - 0.03)),
+      from: mesh.quaternion.clone(),
+      dx,
+      dz,
+      down: false,
+    });
+    return true;
+  }
+
+  /** Flytter trærne som velter. Når et tre ligger, får det en kollider langs stammen og tegnes samlet igjen. */
+  tickFalls(dt: number, world: RAPIER.World, R: typeof RAPIER): void {
+    for (const [i, f] of this.toppling) {
+      f.t += dt;
+      const mesh = this.group.children[i] as THREE.Mesh;
+      const k = Math.min(1, f.t / f.time);
+      // Slått ned av trykket: fortere og fortere, og et lite dunk når det treffer
+      const after = f.t - f.time;
+      const bounce = after > 0 ? -0.05 * Math.sin(Math.min(1, after / 0.45) * Math.PI) * (1 - Math.min(1, after / 0.45)) : 0;
+      _q.setFromAxisAngle(f.axis, f.angle * Math.pow(k, 1.9) + bounce);
+      mesh.quaternion.copy(_q).multiply(f.from);
+      const info = this.trees[i]!;
+      if (after >= 0 && !f.down) {
+        f.down = true;
+        const reach = info.height * 0.8;
+        this.onTreeDown?.(info.x + f.dx * reach, mesh.position.y + Math.cos(f.angle) * reach, info.z + f.dz * reach, info.height);
+      }
+      if (after < 0.45) continue;
+      this.toppling.delete(i);
+      mesh.updateMatrixWorld();
+      // Stammen blir liggende som en stokk du kan hoppe opp på
+      const len = info.height * 0.62;
+      const up = _v.set(0, 1, 0).applyQuaternion(_q);
+      const r = info.trunkRadius * 0.8;
+      const at = mesh.position;
+      const desc = R.ColliderDesc.capsule(Math.max(0.1, len / 2 - r), r)
+        .setTranslation(at.x + up.x * len * 0.5, at.y + up.y * len * 0.5 + r * 0.5, at.z + up.z * len * 0.5)
+        .setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w });
+      this.colliders[i] = world.createCollider(desc);
+      // Lavt nå: lynet og andre som ser etter høye trær bryr seg ikke om det
+      info.height = Math.max(1, info.trunkRadius * 2.5);
+    }
   }
 
   /** Løvklasene som ikke lenger har en grein i nærheten, faller av. */
