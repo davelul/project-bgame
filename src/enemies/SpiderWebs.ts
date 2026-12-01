@@ -18,6 +18,10 @@ import { GROUP, groups } from '../physics/groups';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { MonsterWorld } from './Monster';
 import { arc } from './kingMath';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { curve, tube } from '../player/apprentice/build';
+import { addOutline } from '../world/painted/outline';
+import { solidPaint } from '../world/painted/paint';
 import { segmentDistance, SPIDER_BOSS } from './spiderBossMath';
 
 const MAX_BLOBS = 16;
@@ -64,6 +68,72 @@ function roundWeb(): THREE.CanvasTexture {
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   return t;
+}
+
+/** Varselet der en nettklump skal lande: en sølvhvit spiral med noen løse tråder, malt med pensel. */
+function spiralRing(): THREE.CanvasTexture {
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  g.translate(S / 2, S / 2);
+  g.lineCap = 'round';
+  // Et svakt fyll, så ringen synes mot gresset
+  const fill = g.createRadialGradient(0, 0, S * 0.2, 0, 0, S * 0.47);
+  fill.addColorStop(0, 'rgba(255,255,255,0)');
+  fill.addColorStop(1, 'rgba(255,255,255,0.22)');
+  g.fillStyle = fill;
+  g.beginPath();
+  g.arc(0, 0, S * 0.47, 0, Math.PI * 2);
+  g.fill();
+  // Spiralen: to og en halv runde som blir tykkere utover
+  g.strokeStyle = 'rgba(255,255,255,0.95)';
+  for (let i = 0; i < 150; i++) {
+    const a0 = (i / 150) * Math.PI * 5;
+    const a1 = ((i + 1.4) / 150) * Math.PI * 5;
+    const r0 = S * (0.14 + 0.3 * (i / 150));
+    const r1 = S * (0.14 + 0.3 * ((i + 1.4) / 150));
+    g.lineWidth = 1.5 + 5 * (i / 150) + Math.sin(i * 0.7) * 1.2;
+    g.beginPath();
+    g.moveTo(Math.cos(a0) * r0, Math.sin(a0) * r0);
+    g.lineTo(Math.cos(a1) * r1, Math.sin(a1) * r1);
+    g.stroke();
+  }
+  // Ytterkanten i korte, ujevne strøk
+  let a = 0;
+  let k = 0;
+  while (a < Math.PI * 2) {
+    const len = 0.35 + ((k * 37) % 10) / 14;
+    g.lineWidth = 5 + ((k * 13) % 7);
+    g.beginPath();
+    g.arc(0, 0, S * 0.455, a, a + len);
+    g.stroke();
+    a += len + 0.1;
+    k++;
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** En nettklump i flukt: en myk silkedråpe (rund foran, spiss bak) med korte trådstumper etter seg. Flyr langs +z. */
+function blobGeometry(): THREE.BufferGeometry {
+  const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const parts: THREE.BufferGeometry[] = [];
+  const drop = new THREE.LatheGeometry([[0.001, 0.46], [0.2, 0.42], [0.36, 0.28], [0.42, 0.06], [0.38, -0.18], [0.26, -0.42], [0.13, -0.7], [0.04, -0.98], [0.001, -1.1]].map(([r, y]) => new THREE.Vector2(r!, y!)), 14);
+  drop.rotateX(Math.PI / 2);
+  drop.computeVertexNormals();
+  parts.push(drop.toNonIndexed());
+  // Trådstumper som henger etter
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + 0.4;
+    const r = 0.26;
+    const t = tube(curve([v(Math.cos(a) * r, Math.sin(a) * r, -0.3), v(Math.cos(a + 0.4) * r * 1.25, Math.sin(a + 0.4) * r * 1.25, -0.8), v(Math.cos(a + 0.9) * r * 0.9, Math.sin(a + 0.9) * r * 0.9, -1.3 - (i % 2) * 0.3)], 8), (k) => 0.04 * (1 - k) + 0.008, 5);
+    parts.push(t.toNonIndexed());
+  }
+  for (const g of parts) g.deleteAttribute('uv');
+  return mergeGeometries(parts)!;
 }
 
 /** Vegg-nett: loddrette tråder, kryssende skråtråder og noen tykke dotter. Gjentas bortover. */
@@ -195,16 +265,18 @@ export class SpiderWebs {
     this.patchMesh.renderOrder = 3;
     this.group.add(this.patchMesh);
 
-    const blobGeo = new THREE.IcosahedronGeometry(0.42, 1);
-    const blobMat = new THREE.MeshStandardMaterial({ color: '#f4f0ff', emissive: '#c9c0e6', emissiveIntensity: 0.35, roughness: 0.6, flatShading: true });
-    const warnGeo = new THREE.RingGeometry(0.85, 1, 40).rotateX(-Math.PI / 2);
+    const blobGeo = blobGeometry();
+    const blobMat = solidPaint('#f4f0ff', { wrap: 0.75, shade: 0.72, gloss: 0.4, rim: 0.4 }, { emissive: '#c9c0e6', emissiveIntensity: 0.4 });
+    const warnGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+    const warnMap = spiralRing();
     for (let i = 0; i < MAX_BLOBS; i++) {
-      const mesh = new THREE.Mesh(blobGeo, blobMat);
+      const mesh = addOutline(new THREE.Mesh(blobGeo, blobMat), 0.03, '#6f6690');
       mesh.castShadow = true;
       const warn = new THREE.Mesh(
         warnGeo,
-        new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+        new THREE.MeshBasicMaterial({ map: warnMap, color: '#f3f6ff', transparent: true, opacity: 0.7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
       );
+      warn.renderOrder = 4;
       mesh.visible = warn.visible = false;
       this.group.add(mesh, warn);
       this.blobs.push({ mesh, warn, x0: 0, y0: 0, z0: 0, x1: 0, z1: 0, t: 0, flight: 1, active: false });
@@ -272,6 +344,7 @@ export class SpiderWebs {
     const b = this.blobs.find((q) => !q.active) ?? this.blobs[0]!;
     Object.assign(b, { x0: x, y0: y, z0: z, x1: tx, z1: tz, t: 0, flight, active: true });
     b.mesh.visible = b.warn.visible = true;
+    b.mesh.position.set(x, y, z);
     const gy = w.groundAt(tx, tz);
     b.warn.position.set(tx, gy + 0.06, tz);
     b.warn.scale.setScalar(SPIDER_BOSS.webRadius);
@@ -434,10 +507,15 @@ export class SpiderWebs {
       const x = b.x0 + (b.x1 - b.x0) * k;
       const z = b.z0 + (b.z1 - b.z0) * k;
       const y = b.y0 + (gy - b.y0) * k + arc(b.t, b.flight, 5 + Math.hypot(b.x1 - b.x0, b.z1 - b.z0) * 0.25);
+      // Dråpen peker dit den flyr og strekker seg med farten
+      const speed = b.t > dt ? Math.hypot(x - b.mesh.position.x, y - b.mesh.position.y, z - b.mesh.position.z) / dt : 12;
+      if (b.t > dt) b.mesh.lookAt(this.p.set(x * 2 - b.mesh.position.x, y * 2 - b.mesh.position.y, z * 2 - b.mesh.position.z));
       b.mesh.position.set(x, y, z);
-      b.mesh.rotation.y += dt * 6;
-      (b.warn.material as THREE.MeshBasicMaterial).opacity = 0.35 + 0.5 * k;
+      const stretch = 1 + Math.min(0.6, speed * 0.025);
+      b.mesh.scale.set(1 / Math.sqrt(stretch), 1 / Math.sqrt(stretch), stretch);
+      (b.warn.material as THREE.MeshBasicMaterial).opacity = 0.4 + 0.55 * k;
       b.warn.scale.setScalar(SPIDER_BOSS.webRadius * (1.4 - 0.4 * k));
+      b.warn.rotation.y = b.t * 2.6 + b.x1;
       if (k >= 1) {
         b.active = false;
         b.mesh.visible = b.warn.visible = false;

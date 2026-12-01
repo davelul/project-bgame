@@ -7,6 +7,9 @@
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { addOutline } from '../world/painted/outline';
+import { solidPaint } from '../world/painted/paint';
 import { GROUP, groups } from '../physics/groups';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { arc } from './kingMath';
@@ -14,9 +17,41 @@ import { Monster, type MonsterWorld } from './Monster';
 import { SPIDER_BOSS } from './spiderBossMath';
 
 const R = 0.62;
-const sacGeo = new THREE.IcosahedronGeometry(1, 2);
-const strandGeo = new THREE.TorusGeometry(1, 0.035, 4, 18);
-const youngGeo = new THREE.IcosahedronGeometry(1, 0);
+const youngGeo = new THREE.SphereGeometry(1, 8, 6);
+
+/** Sekken: en avrundet pære (smalest øverst), med fire–fem skrå, ujevne silkebånd rundt. Én enhet i radius. */
+function sacGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const pear = (y: number) => {
+    // Bredden i høyden y (−1 nederst, 1,25 øverst)
+    const t = (y + 1) / 2.25;
+    return Math.sin(Math.PI * Math.min(1, t) ** 0.72) ** 0.8 * (1 - 0.28 * t) + 0.02;
+  };
+  const profile: THREE.Vector2[] = [];
+  for (let i = 0; i <= 14; i++) {
+    const y = -1 + (i / 14) * 2.25;
+    profile.push(new THREE.Vector2(i === 0 || i === 14 ? 0.001 : pear(y), y));
+  }
+  const body = new THREE.LatheGeometry(profile, 18);
+  body.computeVertexNormals();
+  parts.push(body.toNonIndexed());
+  for (let i = 0; i < 5; i++) {
+    const tilt = (i % 2 ? 1 : -1) * (0.22 + (i % 3) * 0.1);
+    const y0 = -0.62 + i * 0.36;
+    const pts: THREE.Vector3[] = [];
+    for (let k = 0; k <= 24; k++) {
+      const a = (k / 24) * Math.PI * 2 + i * 1.3;
+      const y = y0 + Math.sin(a) * tilt;
+      const r = pear(y) + 0.02;
+      pts.push(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r));
+    }
+    const band = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 32, 0.04 + (i % 2) * 0.018, 5, true);
+    parts.push(band.toNonIndexed());
+  }
+  for (const g of parts) g.deleteAttribute('uv');
+  return mergeGeometries(parts)!;
+}
+let sacGeo: THREE.BufferGeometry | null = null;
 
 export class EggSac extends Monster {
   readonly kind = 'egg' as const;
@@ -31,7 +66,7 @@ export class EggSac extends Monster {
   private readonly pivot = new THREE.Group();
   private readonly sac: THREE.Mesh;
   private readonly young: THREE.Mesh[] = [];
-  private readonly glow: THREE.MeshStandardMaterial;
+  private readonly glow: THREE.MeshLambertMaterial;
   private x: number;
   private z: number;
   private readonly fromX: number;
@@ -60,31 +95,28 @@ export class EggSac extends Monster {
     this.x = to.x;
     this.z = to.z;
 
-    const silk = new THREE.MeshStandardMaterial({ color: '#efe9f7', roughness: 0.85, flatShading: true, emissive: '#b8a9d6', emissiveIntensity: 0.12 });
+    // Lys, lavendelhvit silke med myk kontur
+    const silk = solidPaint('#efe9f7', { wrap: 0.7, shade: 0.66, rim: 0.35, soft: 0.1 }, { emissive: '#b8a9d6', emissiveIntensity: 0.12 });
     silk.userData.glow = 0.12;
     this.materials.push(silk);
-    this.sac = new THREE.Mesh(sacGeo, silk);
-    this.sac.scale.set(R, R * 1.15, R);
+    sacGeo ??= sacGeometry();
+    this.sac = addOutline(new THREE.Mesh(sacGeo, silk), 0.035, '#6f6690');
+    this.sac.scale.set(R, R * 0.92, R);
+    this.sac.position.y = -R * 0.12;
     this.sac.castShadow = true;
     this.pivot.add(this.sac);
-    // Silketråder viklet rundt
-    for (let i = 0; i < 3; i++) {
-      const s = new THREE.Mesh(strandGeo, silk);
-      s.scale.setScalar(R * 1.01);
-      s.rotation.set(Math.PI / 2 + (i - 1) * 0.55, i * 1.1, 0);
-      this.pivot.add(s);
-    }
-    // Ungene: lysende grønne prikker som skimter gjennom
-    this.glow = new THREE.MeshStandardMaterial({ color: '#8dff9a', emissive: '#5dff7a', emissiveIntensity: 0.9, roughness: 0.4, flatShading: true });
+    // Ungene: en klynge små, limegrønne øyeprikker som lyser gjennom silken
+    this.glow = solidPaint('#a8ff6a', { wrap: 0.9, shade: 0.9 }, { emissive: '#7dff4a', emissiveIntensity: 0.9 });
     this.glow.userData.glow = 0.9;
     this.materials.push(this.glow);
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 8; i++) {
       const m = new THREE.Mesh(youngGeo, this.glow);
-      const a = rng() * Math.PI * 2;
-      const u = rng() * 2 - 1;
-      const rr = R * 0.92;
-      m.position.set(Math.cos(a) * Math.sqrt(1 - u * u) * rr, u * rr * 1.1, Math.sin(a) * Math.sqrt(1 - u * u) * rr);
-      m.scale.setScalar(0.08 + rng() * 0.04);
+      // Samlet i to–tre klynger på forsiden og sidene
+      const a = Math.floor(i / 3) * 2.2 + (rng() - 0.5) * 0.7 + 0.4;
+      const y = (rng() - 0.5) * 0.7 - 0.15;
+      const rr = R * (0.94 - 0.2 * Math.abs(y));
+      m.position.set(Math.cos(a) * rr, y * R, Math.sin(a) * rr);
+      m.scale.setScalar(0.05 + rng() * 0.035);
       this.young.push(m);
       this.pivot.add(m);
     }
