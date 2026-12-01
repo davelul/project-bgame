@@ -9,6 +9,7 @@
     "tree": "vite --open /tree.html",
     "wizard": "vite --open /wizard.html",
     "meshy": "vite --open /meshy.html",
+    "glutton": "vite --open /glutton.html",
     "troll": "vite --open /troll.html",
     "king": "vite --open /king.html",
     "spider": "vite --open /spider.html",
