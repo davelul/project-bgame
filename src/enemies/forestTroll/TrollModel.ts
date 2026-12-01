@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 import { createRng, range, type Rng } from '../../core/random';
 import { lineMaterial, ramp, Sculpt, tube, v3 } from '../../player/apprentice/build';
@@ -176,6 +177,7 @@ function stoneable<T extends THREE.MeshToonMaterial>(m: T, u: StoneUniforms, bod
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = totalEmissiveRadiance * (1.0 - stoneAmt) + vec3(1.0, 0.5, 0.18) * crackAmt * 0.035 + trollGlow + diffuseColor.rgb * uFlash * 0.9;');
   };
   m.customProgramCacheKey = () => (body ? 'forest-troll-body' : 'forest-troll-part');
+  m.userData.stone = body ? 'body' : 'part';
   return m;
 }
 
@@ -189,6 +191,8 @@ export class TrollModel {
   private readonly eyeAt: THREE.Vector3[] = [];
   /** Soppen med lys i: slukner også. */
   readonly glowCaps!: THREE.MeshToonMaterial;
+  /** Huden (hele kroppen i ett stykke). Fargen ganges inn, så troll kan ha litt ulik tone. */
+  readonly bodyMaterial!: THREE.MeshToonMaterial;
   /** Skjegget og håret i nakken svaier litt etter. */
   readonly beard = new THREE.Group();
   readonly mane = new THREE.Group();
@@ -205,7 +209,11 @@ export class TrollModel {
   readonly pines: THREE.Group[] = [];
 
   /** `mountain`: det eldgamle fjelltrollet i stedet for skogstrollet (samme kropp, men fjellrygg, furuer, rotskjegg og klubbe). */
-  constructor(readonly mountain = false) {
+  constructor(
+    readonly mountain = false,
+    /** Hvor fint leira formes (m i modellens rom). Større tall = færre trekanter. */
+    cell = 0.011,
+  ) {
     const B = TROLL_BODY;
     const u = this.uniforms;
     const mat = (color: string, o: { emissive?: string; emissiveIntensity?: number; side?: THREE.Side } = {}) =>
@@ -342,10 +350,12 @@ export class TrollModel {
         clay(jaw, one(jaw), [-0.09, -0.03, -0.12], [0.09, -0.03, -0.12], 0.055, 0.055, 0.012),
       );
     }
-    const geo = sculpt(list, 0.011);
+    const geo = sculpt(list, cell);
     this.weather(geo, list);
     const skeleton = new THREE.Skeleton(bones);
     const body = stoneable(new THREE.MeshToonMaterial({ color: '#ffffff', vertexColors: true, gradientMap: ramp }), u, true);
+    (this as { bodyMaterial: THREE.MeshToonMaterial }).bodyMaterial = body;
+    for (const [g, name] of [[this.beard, 'beard'], [this.mane, 'mane'], [this.club, 'club'], [this.clubHead, 'clubHead'], [this.heldRock, 'heldRock'], [this.heldTree, 'heldTree']] as const) g.name = name;
     for (const material of [body, lineMaterial(OUTLINE, 0.0042)]) {
       const m = new THREE.SkinnedMesh(geo, material);
       m.frustumCulled = false;
@@ -424,6 +434,70 @@ export class TrollModel {
   }
 
   /** Grov, forvitret overflate og farger: stein, bark på beina, mose der flaten vender opp. */
+  /**
+   * Et nytt troll som deler all geometri med dette, men har sitt eget skjelett
+   * og sine egne materialer (så det kan bli til stein for seg selv). Å forme
+   * leira tar et par sekunder; en kopi tar nesten ingenting.
+   */
+  clone(): TrollModel {
+    const root = cloneSkinned(this.root) as THREE.Group;
+    const u: StoneUniforms = { petrify: { value: 0 }, crack: { value: 0 }, glow: { value: 0 }, flash: { value: 0 } };
+    const mats = new Map<THREE.Material, THREE.Material>();
+    const swap = (m: THREE.Material): THREE.Material => {
+      let n = mats.get(m);
+      if (!n) {
+        if (m.userData.stone) n = stoneable((m as THREE.MeshToonMaterial).clone(), u, m.userData.stone === 'body');
+        else if (m === this.eyeMaterial || m instanceof THREE.SpriteMaterial) n = m.clone();
+        else n = m;
+        mats.set(m, n);
+      }
+      return n;
+    };
+    const eyeGlow: THREE.Sprite[] = [];
+    const pines: THREE.Group[] = [];
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.material && !Array.isArray(mesh.material)) mesh.material = swap(mesh.material);
+      if (o.name === 'eyeGlow') eyeGlow.push(o as THREE.Sprite);
+      if (o.name === 'pine') pines.push(o as THREE.Group);
+    });
+    const find = <T extends THREE.Object3D>(name: string, fresh: () => T): T => (root.getObjectByName(name) as T | undefined) ?? fresh();
+    const joints = {} as TrollJoints;
+    for (const [key, bone] of Object.entries(this.joints) as [keyof TrollJoints, THREE.Bone][]) joints[key] = root.getObjectByName(bone.name) as THREE.Bone;
+    const copy = Object.create(TrollModel.prototype) as { -readonly [K in keyof TrollModel]: TrollModel[K] };
+    Object.assign(copy, {
+      mountain: this.mountain,
+      root,
+      joints,
+      uniforms: u,
+      eyeMaterial: swap(this.eyeMaterial),
+      eyeGlow,
+      eyeAt: [],
+      glowCaps: swap(this.glowCaps),
+      bodyMaterial: swap(this.bodyMaterial),
+      beard: find('beard', () => new THREE.Group()),
+      mane: find('mane', () => new THREE.Group()),
+      volume: this.volume.map((v) => ({ ...v, bone: root.getObjectByName(v.bone.name) as THREE.Bone })),
+      shoulders: this.shoulders,
+      club: find('club', () => new THREE.Group()),
+      clubHead: find('clubHead', () => new THREE.Object3D()),
+      heldRock: find('heldRock', () => new THREE.Group()),
+      heldTree: find('heldTree', () => new THREE.Group()),
+      pines,
+    });
+    return copy as TrollModel;
+  }
+
+  /** Frigjør materialene til en kopi (geometrien eies av malen og deles). */
+  disposeMaterials(): void {
+    const seen = new Set<THREE.Material>();
+    this.root.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+      if (m && (m.userData.stone || m === this.eyeMaterial || m instanceof THREE.SpriteMaterial)) seen.add(m);
+    });
+    for (const m of seen) m.dispose();
+  }
+
   private weather(geo: THREE.BufferGeometry, list: Clay[]): void {
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;
     const nor = geo.getAttribute('normal') as THREE.BufferAttribute;
@@ -547,6 +621,7 @@ export class TrollModel {
         const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: '#ffb52e', transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
         sp.position.copy(this.eyeAt[s < 0 ? 0 : 1]!);
         sp.scale.setScalar(0.085);
+        sp.name = 'eyeGlow';
         head.add(sp);
         this.eyeGlow.push(sp);
       }
@@ -847,6 +922,7 @@ export class TrollModel {
         tg.translate(c.x, c.y, c.z);
         sc.add(g, tg, needle[i % 2]!, 0, 0, 0, 0.003);
       }
+      g.name = 'pine';
       this.pines.push(g);
     };
     pine(-0.36, 0.34, 0.1, 0.5, -0.22, 0.05);
@@ -957,3 +1033,10 @@ function glowSprite(): THREE.Texture | null {
   return glowTex;
 }
 export { glowSprite };
+
+let template: TrollModel | null = null;
+/** Et skogstroll til spillet: formes én gang (litt grovere enn forhåndsvisningen), og kopieres siden. */
+export function forestTrollModel(): TrollModel {
+  template ??= new TrollModel(false, 0.015);
+  return template.clone();
+}

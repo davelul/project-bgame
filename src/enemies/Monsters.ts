@@ -16,6 +16,7 @@ import type { Monster, MonsterWorld } from './Monster';
 import { blastDamage, inStroke, MONSTERS, pickSpawn, roomFor, splitInto, threatOf, type SlimeSize, type Vec3 } from './monsterMath';
 import { Slime, SLIME_COLORS } from './Slime';
 import { Spider, SPIDER_COLORS } from './Spider';
+import { Strokes } from './spiderBoss/strokes';
 import { Troll, TROLL_SKINS } from './Troll';
 import { KING } from './kingMath';
 import { SlimeKing } from './SlimeKing';
@@ -46,6 +47,8 @@ export class Monsters {
   readonly webs: SpiderWebs;
   /** Kampesteiner, stammer, pigger og bølger fra The Troll. */
   readonly hazards: TrollHazards;
+  /** Tegnet støv og jord fra trollenes slag (ett tegnekall for alle). */
+  private readonly trollDust = new Strokes(400);
   /** De små trollene The Troll har vekket. */
   private readonly summoned = new Set<Monster>();
   /** En eggsekk klekkes: lag `n` små edderkopper her (settes av main, svermen). */
@@ -73,7 +76,7 @@ export class Monsters {
     this.webs.onStruggle = (x, y, z) => this.spiderBossSounds.struggle(x, y, z);
     this.group.add(this.webs.group);
     this.hazards = new TrollHazards(trollBossSounds);
-    this.group.add(this.hazards.group);
+    this.group.add(this.hazards.group, this.trollDust.mesh);
   }
 
   /** Monsteret med denne collideren, om noen. */
@@ -91,10 +94,10 @@ export class Monsters {
   }
 
   spawnTroll(skin: string, at: THREE.Vector3, rng: () => number): Troll {
-    const t = new Troll(this.physics, skin, at, this.trollSounds, rng);
+    const t = new Troll(this.physics, skin, at, this.trollSounds, rng, this.trollDust);
     this.list.push(t);
     this.byCollider.set(t.collider.handle, t);
-    this.group.add(t.root);
+    this.group.add(t.root, t.fx);
     return t;
   }
 
@@ -438,5 +441,6 @@ export class Monsters {
 
   update(dt: number, camera: THREE.Camera): void {
     for (const m of this.list) m.update(dt, camera);
+    this.trollDust.update(dt);
   }
 }

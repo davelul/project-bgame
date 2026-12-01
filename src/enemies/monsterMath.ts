@@ -176,8 +176,6 @@ export const TROLL = tune('monsters', 'TROLL', {
   cutDamage: 110,
   /** Hvor mye av dyttet fra smell trollet tar imot (det er tungt). */
   pushResist: 0.35,
-  /** Tiden den døde steinstatuen står før den smuldrer (s). */
-  linger: 4,
 } as const);
 
 export const TROLL_SENSES: Senses = tune('monsters', 'TROLL_SENSES', { notice: 18, giveUp: 32, reach: 1.3 });
