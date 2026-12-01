@@ -25,6 +25,7 @@
 | **Ikoner (alle 12 formler)** | [`../ikoner/preview.png`](../ikoner/preview.png) | — | [`../ikoner/README.md`](../ikoner/README.md) |
 | **Meny & Innlastingsbakgrunn** | [menu-background.jpg](./menu/menu-background.jpg) | *(Ken Burns + ildfluer + overgang til 3D)* | [menu/spec.md](./menu/spec.md) |
 | **Hytta i Skogen (Eksteriør & Interiør)** | [cottage-exterior.jpg](./buildings/cottage-exterior.jpg) | [cottage-interior.jpg](./buildings/cottage-interior.jpg) | [buildings/spec.md](./buildings/spec.md) |
+| **Verdens-props (Kasser, Tønner & Steiner)** | [props-sheet.jpg](./props/props-sheet.jpg) | [props-destruction.jpg](./props/props-destruction.jpg) | [props/spec.md](./props/spec.md) |
 
 ---
 
