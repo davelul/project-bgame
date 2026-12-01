@@ -15,7 +15,7 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Monster, MonsterWorld } from './Monster';
 import { blastDamage, inStroke, MONSTERS, pickSpawn, roomFor, splitInto, threatOf, type SlimeSize, type Vec3 } from './monsterMath';
 import { Slime, SLIME_COLORS } from './Slime';
-import { Spider, SPIDER_COLORS } from './Spider';
+import { Spider, SPIDER_COLORS, type SpiderColors } from './Spider';
 import { Strokes } from './spiderBoss/strokes';
 import { Troll, TROLL_SKINS } from './Troll';
 import { KING } from './kingMath';
@@ -48,7 +48,8 @@ export class Monsters {
   /** Kampesteiner, stammer, pigger og bølger fra The Troll. */
   readonly hazards: TrollHazards;
   /** Tegnet støv og jord fra trollenes slag (ett tegnekall for alle). */
-  private readonly trollDust = new Strokes(400);
+  /** Tegnet støv fra troll som slår og edderkopper som velter. */
+  private readonly dust = new Strokes(400);
   /** De små trollene The Troll har vekket. */
   private readonly summoned = new Set<Monster>();
   /** En eggsekk klekkes: lag `n` små edderkopper her (settes av main, svermen). */
@@ -76,7 +77,7 @@ export class Monsters {
     this.webs.onStruggle = (x, y, z) => this.spiderBossSounds.struggle(x, y, z);
     this.group.add(this.webs.group);
     this.hazards = new TrollHazards(trollBossSounds);
-    this.group.add(this.hazards.group, this.trollDust.mesh);
+    this.group.add(this.hazards.group, this.dust.mesh);
   }
 
   /** Monsteret med denne collideren, om noen. */
@@ -94,15 +95,15 @@ export class Monsters {
   }
 
   spawnTroll(skin: string, at: THREE.Vector3, rng: () => number): Troll {
-    const t = new Troll(this.physics, skin, at, this.trollSounds, rng, this.trollDust);
+    const t = new Troll(this.physics, skin, at, this.trollSounds, rng, this.dust);
     this.list.push(t);
     this.byCollider.set(t.collider.handle, t);
     this.group.add(t.root, t.fx);
     return t;
   }
 
-  spawnSpider(colors: [string, string], at: THREE.Vector3, rng: () => number): Spider {
-    const s = new Spider(this.physics, colors, at, this.spiderSounds, rng);
+  spawnSpider(colors: SpiderColors, at: THREE.Vector3, rng: () => number): Spider {
+    const s = new Spider(this.physics, colors, at, this.spiderSounds, rng, this.dust);
     this.list.push(s);
     this.byCollider.set(s.collider.handle, s);
     this.group.add(s.root);
@@ -296,7 +297,7 @@ export class Monsters {
     const m =
       kind === 'troll'
         ? this.spawnTroll((look as string | undefined) ?? TROLL_SKINS[0]!, pos, w.rng)
-        : this.spawnSpider((look as [string, string] | undefined) ?? SPIDER_COLORS[0]!, pos, w.rng);
+        : this.spawnSpider((look as SpiderColors | undefined) ?? SPIDER_COLORS[0]!, pos, w.rng);
     m.boss = true;
     m.maxHp = hp;
     m.hp = hp;
@@ -441,6 +442,6 @@ export class Monsters {
 
   update(dt: number, camera: THREE.Camera): void {
     for (const m of this.list) m.update(dt, camera);
-    this.trollDust.update(dt);
+    this.dust.update(dt);
   }
 }
