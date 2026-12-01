@@ -126,10 +126,10 @@ export function walk(t: number): TrollPose {
   });
 }
 
-const SLAM_AT = 1.38;
-const SLAM_END = 3.1;
+export const SLAM_AT = 1.38;
+export const SLAM_END = 3.1;
 
-function slam(t: number, time: number): TrollPose {
+export function slam(t: number, time: number): TrollPose {
   // Lang oppspenning: opp på beina, begge nevene høyt over hodet, ryggen bakover og et brøl
   const up = make(REST, {
     py: 0.61, pz: 0.05, prx: 0.05, sx: 0.14, cx: 0.2, hx: 0.3, jaw: 0.75,

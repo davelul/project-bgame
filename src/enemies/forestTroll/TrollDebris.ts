@@ -37,6 +37,7 @@ interface Puff {
   alpha: number;
 }
 
+let shapes: { rock: THREE.BufferGeometry; moss: THREE.BufferGeometry; cap: THREE.BufferGeometry } | null = null;
 const GRAVITY = 16;
 const BOUNCE = 0.3;
 const _m = new THREE.Matrix4();
@@ -94,10 +95,15 @@ export class TrollDebris {
       this.group.add(o);
       return m;
     };
-    this.rocks = make(chunk(3, 1, 0.22, true), 140, 0.035, '#2b2620');
-    this.moss = make(chunk(9, 2, 0.16, false), 24, 0.03, '#22321c');
-    const cap = new THREE.LatheGeometry([[0.02, 0.0], [0.6, -0.04], [1, -0.02], [0.94, 0.14], [0.7, 0.4], [0.35, 0.58], [0.001, 0.62]].map(([x, y]) => new THREE.Vector2(x!, y!)), 12);
-    this.caps = make(cap, 16, 0.04, '#33241a');
+    // Formene deles av alle troll
+    shapes ??= {
+      rock: chunk(3, 1, 0.22, true),
+      moss: chunk(9, 2, 0.16, false),
+      cap: new THREE.LatheGeometry([[0.02, 0.0], [0.6, -0.04], [1, -0.02], [0.94, 0.14], [0.7, 0.4], [0.35, 0.58], [0.001, 0.62]].map(([x, y]) => new THREE.Vector2(x!, y!)), 12),
+    };
+    this.rocks = make(shapes.rock, 140, 0.035, '#2b2620');
+    this.moss = make(shapes.moss, 24, 0.03, '#22321c');
+    this.caps = make(shapes.cap, 16, 0.04, '#33241a');
   }
 
   private add(mesh: THREE.InstancedMesh, pos: THREE.Vector3, size: number, color: THREE.Color, keep: number): Piece | null {
@@ -228,6 +234,16 @@ export class TrollDebris {
       p.sprite.material.opacity = p.alpha * Math.min(1, t * 8) * Math.pow(1 - t, 1.4);
       if (t >= 1) p.sprite.visible = false;
     }
+  }
+
+  /** Frigjør det dette trollet eier (formene deles og blir stående). */
+  dispose(): void {
+    for (const m of [this.rocks, this.moss, this.caps]) {
+      (m.material as THREE.Material).dispose();
+      m.dispose();
+      (m.userData.outline as THREE.InstancedMesh).dispose();
+    }
+    for (const p of this.puffs) p.sprite.material.dispose();
   }
 
   clear(dust = true): void {
