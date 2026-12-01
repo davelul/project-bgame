@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <radialGradient id="shield" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#1b4e6e"/>
+      <stop offset="100%" stop-color="#0c1f30"/>
+    </radialGradient>
+    <linearGradient id="frame_shield" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#a8eaff"/>
+      <stop offset="100%" stop-color="#3a7ca5"/>
+    </linearGradient>
+    <clipPath id="clip_shield">
+      <rect x="8" y="8" width="112" height="112" rx="22"/>
+    </clipPath>
+    
+    <linearGradient id="shieldFace" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#9feaff"/>
+      <stop offset="55%" stop-color="#4ab5f0"/>
+      <stop offset="100%" stop-color="#226ca6"/>
+    </linearGradient>
+    
+  </defs>
+  <!-- Ytre mørk blekk-ramme -->
+  <rect x="3" y="3" width="122" height="122" rx="26" fill="#1e161d"/>
+  <!-- Gylden/elementær kant -->
+  <rect x="6" y="6" width="116" height="116" rx="24" fill="url(#frame_shield)"/>
+  <!-- Indre bakgrunn -->
+  <rect x="10" y="10" width="108" height="108" rx="20" fill="url(#shield)" stroke="#1e161d" stroke-width="2.5"/>
+  <!-- Motiv -->
+  <g clip-path="url(#clip_shield)">
+    
+    <!-- Ytre aura -->
+    <circle cx="64" cy="64" r="44" fill="#5fd0ff" opacity="0.18"/>
+    <circle cx="64" cy="64" r="36" fill="none" stroke="#a8eaff" stroke-width="2" stroke-dasharray="6 5" opacity="0.6"/>
+    <!-- Skjoldkropp -->
+    <path d="M 64 20 L 98 33 L 94 70 C 92 90, 78 103, 64 110 C 50 103, 36 90, 34 70 L 30 33 Z"
+          fill="url(#shieldFace)" stroke="#1a2c3d" stroke-width="4" stroke-linejoin="round"/>
+    <!-- Skyggeside høyre -->
+    <path d="M 64 22 L 96 34 L 92 70 C 90 88, 77 101, 64 108 Z" fill="#1b5d94" opacity="0.38"/>
+    <!-- Indre gylden/lys kant -->
+    <path d="M 64 28 L 89 38 L 86 68 C 84 84, 74 94, 64 100 C 54 94, 44 84, 42 68 L 39 38 Z"
+          fill="none" stroke="#eafdff" stroke-width="2.5" opacity="0.8"/>
+    <!-- Rune-krystall i midten -->
+    <polygon points="64,42 78,60 64,84 50,60" fill="#eafdff" stroke="#226ca6" stroke-width="2.5"/>
+    <polygon points="64,48 72,60 64,74 56,60" fill="#ffffff"/>
+    
+  </g>
+  <!-- Subtil innvendig glans øverst -->
+  <path d="M 28 13 H 100" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

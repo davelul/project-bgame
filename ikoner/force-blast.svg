@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <radialGradient id="force" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#1c5478"/>
+      <stop offset="100%" stop-color="#0c1d2e"/>
+    </radialGradient>
+    <linearGradient id="frame_force" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#b5f4ff"/>
+      <stop offset="100%" stop-color="#4c8cb0"/>
+    </linearGradient>
+    <clipPath id="clip_force">
+      <rect x="8" y="8" width="112" height="112" rx="22"/>
+    </clipPath>
+    
+    <radialGradient id="forceCore" cx="45%" cy="42%" r="55%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="45%" stop-color="#bdf6ff"/>
+      <stop offset="85%" stop-color="#4ec8ff"/>
+      <stop offset="100%" stop-color="#4ec8ff" stop-opacity="0"/>
+    </radialGradient>
+    
+  </defs>
+  <!-- Ytre mørk blekk-ramme -->
+  <rect x="3" y="3" width="122" height="122" rx="26" fill="#1e161d"/>
+  <!-- Gylden/elementær kant -->
+  <rect x="6" y="6" width="116" height="116" rx="24" fill="url(#frame_force)"/>
+  <!-- Indre bakgrunn -->
+  <rect x="10" y="10" width="108" height="108" rx="20" fill="url(#force)" stroke="#1e161d" stroke-width="2.5"/>
+  <!-- Motiv -->
+  <g clip-path="url(#clip_force)">
+    
+    <!-- Fartsstriper fra nedre venstre -->
+    <path d="M 14 106 L 56 64 M 22 114 L 68 70 M 14 88 L 48 56" stroke="#7ad8ff" stroke-width="4" stroke-linecap="round" opacity="0.55"/>
+    <path d="M 18 102 L 58 62" stroke="#eafdff" stroke-width="2.5" stroke-linecap="round" opacity="0.85"/>
+    <!-- Ytre glød -->
+    <circle cx="68" cy="60" r="36" fill="url(#forceCore)" opacity="0.7"/>
+    <!-- Roterende vindringer -->
+    <ellipse cx="68" cy="60" rx="34" ry="14" transform="rotate(-35 68 60)" fill="none" stroke="#c9a6ff" stroke-width="4" opacity="0.85"/>
+    <ellipse cx="68" cy="60" rx="30" ry="12" transform="rotate(28 68 60)" fill="none" stroke="#9beeff" stroke-width="3.5" opacity="0.9"/>
+    <!-- Kjerne -->
+    <circle cx="68" cy="60" r="20" fill="#63d6ff" stroke="#183852" stroke-width="3"/>
+    <circle cx="65" cy="57" r="14" fill="#d8fcff"/>
+    <circle cx="62" cy="54" r="7" fill="#ffffff"/>
+    <!-- Stjernegnister -->
+    <path d="M 96 26 L 99 33 L 106 36 L 99 39 L 96 46 L 93 39 L 86 36 L 93 33 Z" fill="#ffffff"/>
+    <path d="M 32 34 L 34 39 L 39 41 L 34 43 L 32 48 L 30 43 L 25 41 L 30 39 Z" fill="#bdf6ff"/>
+    <circle cx="96" cy="86" r="3.5" fill="#d8fcff"/>
+    
+  </g>
+  <!-- Subtil innvendig glans øverst -->
+  <path d="M 28 13 H 100" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

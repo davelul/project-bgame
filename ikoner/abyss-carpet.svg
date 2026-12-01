@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <radialGradient id="abyss" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#2c1147"/>
+      <stop offset="100%" stop-color="#090412"/>
+    </radialGradient>
+    <linearGradient id="frame_abyss" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#d946ef"/>
+      <stop offset="100%" stop-color="#4c1d95"/>
+    </linearGradient>
+    <clipPath id="clip_abyss">
+      <rect x="8" y="8" width="112" height="112" rx="22"/>
+    </clipPath>
+    
+    <radialGradient id="abyssPool" cx="50%" cy="78%" r="55%">
+      <stop offset="0%" stop-color="#c026d3"/>
+      <stop offset="55%" stop-color="#4c1d95"/>
+      <stop offset="100%" stop-color="#0d0618"/>
+    </radialGradient>
+    
+  </defs>
+  <!-- Ytre mørk blekk-ramme -->
+  <rect x="3" y="3" width="122" height="122" rx="26" fill="#1e161d"/>
+  <!-- Gylden/elementær kant -->
+  <rect x="6" y="6" width="116" height="116" rx="24" fill="url(#frame_abyss)"/>
+  <!-- Indre bakgrunn -->
+  <rect x="10" y="10" width="108" height="108" rx="20" fill="url(#abyss)" stroke="#1e161d" stroke-width="2.5"/>
+  <!-- Motiv -->
+  <g clip-path="url(#clip_abyss)">
+    
+    <!-- Boblende skyggepøl nederst -->
+    <ellipse cx="64" cy="94" rx="46" ry="18" fill="url(#abyssPool)" stroke="#e879f9" stroke-width="3"/>
+    <ellipse cx="64" cy="94" rx="34" ry="11" fill="#0b0514"/>
+    <!-- Tre stiliserte anime-skyggehender som skyter opp! -->
+    <!-- Venstre hånd -->
+    <path d="M 38 96 C 34 78, 30 66, 26 52 L 32 48 L 36 62 L 38 44 L 44 46 L 44 64 L 50 52 L 54 58 L 48 96 Z"
+          fill="#120921" stroke="#c084fc" stroke-width="2.5" stroke-linejoin="round"/>
+    <!-- Midtre store gripe-hånd -->
+    <path d="M 55 98 C 54 76, 52 56, 48 34 L 54 30 L 58 50 L 62 24 L 68 25 L 68 50 L 74 28 L 80 32 L 75 56 L 84 44 L 88 50 L 74 98 Z"
+          fill="#0b0514" stroke="#e879f9" stroke-width="3" stroke-linejoin="round"/>
+    <!-- Høyre hånd -->
+    <path d="M 86 96 C 90 80, 94 68, 100 54 L 94 50 L 89 64 L 86 48 L 80 50 L 82 68 L 76 96 Z"
+          fill="#120921" stroke="#c084fc" stroke-width="2.5" stroke-linejoin="round"/>
+    <!-- Glødende lilla bobler og øyne i mørket -->
+    <circle cx="32" cy="92" r="4" fill="#e879f9"/>
+    <circle cx="96" cy="90" r="3.5" fill="#a855f7"/>
+    <circle cx="58" cy="84" r="2.5" fill="#f0abfc"/>
+    <circle cx="70" cy="84" r="2.5" fill="#f0abfc"/>
+    
+  </g>
+  <!-- Subtil innvendig glans øverst -->
+  <path d="M 28 13 H 100" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

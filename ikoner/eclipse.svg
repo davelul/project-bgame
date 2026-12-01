@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <radialGradient id="eclipse" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#241747"/>
+      <stop offset="100%" stop-color="#070512"/>
+    </radialGradient>
+    <linearGradient id="frame_eclipse" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffe066"/>
+      <stop offset="100%" stop-color="#7c3aed"/>
+    </linearGradient>
+    <clipPath id="clip_eclipse">
+      <rect x="8" y="8" width="112" height="112" rx="22"/>
+    </clipPath>
+    
+    <radialGradient id="eclCorona" cx="50%" cy="46%" r="50%">
+      <stop offset="40%" stop-color="#04020a"/>
+      <stop offset="52%" stop-color="#fff7cc"/>
+      <stop offset="65%" stop-color="#ffb830"/>
+      <stop offset="82%" stop-color="#8c4dff" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#2e1065" stop-opacity="0"/>
+    </radialGradient>
+    
+  </defs>
+  <!-- Ytre mørk blekk-ramme -->
+  <rect x="3" y="3" width="122" height="122" rx="26" fill="#1e161d"/>
+  <!-- Gylden/elementær kant -->
+  <rect x="6" y="6" width="116" height="116" rx="24" fill="url(#frame_eclipse)"/>
+  <!-- Indre bakgrunn -->
+  <rect x="10" y="10" width="108" height="108" rx="20" fill="url(#eclipse)" stroke="#1e161d" stroke-width="2.5"/>
+  <!-- Motiv -->
+  <g clip-path="url(#clip_eclipse)">
+    
+    <!-- Korona-glød -->
+    <circle cx="64" cy="58" r="48" fill="url(#eclCorona)"/>
+    <!-- Stjerner i formørkelseshimmelen -->
+    <circle cx="24" cy="24" r="2" fill="#fff7cc"/>
+    <circle cx="104" cy="28" r="2.2" fill="#d8b4fe"/>
+    <circle cx="102" cy="78" r="1.8" fill="#fff7cc"/>
+    <!-- Gravitasjons-spiral -->
+    <ellipse cx="64" cy="60" rx="44" ry="18" transform="rotate(-18 64 60)" fill="none" stroke="#c084fc" stroke-width="3" stroke-dasharray="14 6" opacity="0.85"/>
+    <!-- Svart solformørkelse -->
+    <circle cx="64" cy="58" r="25" fill="#070412" stroke="#fff4b8" stroke-width="3.5"/>
+    <!-- Opprykkede steiner og miniatyr-furu som suges opp! -->
+    <polygon points="36,96 46,90 52,102 40,108" fill="#8b8880" stroke="#1e1620" stroke-width="2.5"/>
+    <polygon points="78,94 92,88 98,100 84,106" fill="#77746d" stroke="#1e1620" stroke-width="2.5"/>
+    <!-- Lite furutre som flyr opp mot formørkelsen -->
+    <g transform="translate(64,96) rotate(-12)">
+      <rect x="-2" y="2" width="4" height="10" fill="#5e3e24"/>
+      <polygon points="0,-12 9,2 -9,2" fill="#3a7d44" stroke="#182b1c" stroke-width="2"/>
+      <polygon points="0,-6 11,6 -11,6" fill="#2d6636" stroke="#182b1c" stroke-width="2"/>
+    </g>
+    <!-- Stigende gravitasjonsstreker -->
+    <path d="M 30 112 L 42 84 M 98 112 L 86 84" stroke="#ffe066" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+    
+  </g>
+  <!-- Subtil innvendig glans øverst -->
+  <path d="M 28 13 H 100" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

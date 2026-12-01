@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <radialGradient id="mark" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#2e194d"/>
+      <stop offset="100%" stop-color="#0e081c"/>
+    </radialGradient>
+    <linearGradient id="frame_mark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffd966"/>
+      <stop offset="100%" stop-color="#7e3af2"/>
+    </linearGradient>
+    <clipPath id="clip_mark">
+      <rect x="8" y="8" width="112" height="112" rx="22"/>
+    </clipPath>
+    
+    <radialGradient id="markGlow" cx="50%" cy="50%" r="52%">
+      <stop offset="0%" stop-color="#fff5c0"/>
+      <stop offset="45%" stop-color="#ffd04d" stop-opacity="0.5"/>
+      <stop offset="80%" stop-color="#8c4dff" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#1e0b3d" stop-opacity="0"/>
+    </radialGradient>
+    
+  </defs>
+  <!-- Ytre mørk blekk-ramme -->
+  <rect x="3" y="3" width="122" height="122" rx="26" fill="#1e161d"/>
+  <!-- Gylden/elementær kant -->
+  <rect x="6" y="6" width="116" height="116" rx="24" fill="url(#frame_mark)"/>
+  <!-- Indre bakgrunn -->
+  <rect x="10" y="10" width="108" height="108" rx="20" fill="url(#mark)" stroke="#1e161d" stroke-width="2.5"/>
+  <!-- Motiv -->
+  <g clip-path="url(#clip_mark)">
+    
+    <circle cx="64" cy="64" r="48" fill="url(#markGlow)"/>
+    <!-- Ytre detoneringssirkel -->
+    <circle cx="64" cy="64" r="40" fill="none" stroke="#a855f7" stroke-width="3" stroke-dasharray="10 6"/>
+    <!-- Solstråler -->
+    <g fill="#ffd43b" stroke="#2c1908" stroke-width="2" stroke-linejoin="round">
+      <polygon points="64,16 70,34 58,34"/>
+      <polygon points="64,112 70,94 58,94"/>
+      <polygon points="16,64 34,58 34,70"/>
+      <polygon points="112,64 94,58 94,70"/>
+      <polygon points="30,30 45,38 38,45"/>
+      <polygon points="98,30 90,45 83,38"/>
+      <polygon points="30,98 38,83 45,90"/>
+      <polygon points="98,98 83,90 90,83"/>
+    </g>
+    <!-- Gylden solskive -->
+    <circle cx="64" cy="64" r="24" fill="#ffd43b" stroke="#2c1908" stroke-width="3"/>
+    <circle cx="64" cy="64" r="18" fill="#fff6c4"/>
+    <!-- Kosmisk fiolett halvmåne inni/over solen -->
+    <path d="M 70 43 A 21 21 0 1 0 70 85 A 15 15 0 1 1 70 43 Z" fill="#7c3aed" stroke="#1a0b33" stroke-width="2.5"/>
+    <path d="M 64 52 L 66 61 L 75 64 L 66 67 L 64 76 L 62 67 L 53 64 L 62 61 Z" fill="#ffffff"/>
+    
+  </g>
+  <!-- Subtil innvendig glans øverst -->
+  <path d="M 28 13 H 100" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

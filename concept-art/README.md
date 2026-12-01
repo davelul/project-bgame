@@ -18,6 +18,11 @@
 | **6. Ildkule (Fireball + Lading & Overføring)** | [fireball-vfx.jpg](./spells/fireball-vfx.jpg) | [fireball-casting.jpg](./spells/fireball-casting.jpg) | [spells/spec.md](./spells/spec.md) |
 | **7. Dimensjonskutt (Anime Cut Magic)** | [cut-slash-vfx.jpg](./spells/cut-slash-vfx.jpg) | [cut-slash-casting.jpg](./spells/cut-slash-casting.jpg) | [spells/cut-magic-spec.md](./spells/cut-magic-spec.md) |
 | **8. Ultimate: Solformørkelse & Planetskred** | [ultimate-eclipse-vfx.jpg](./spells/ultimate-eclipse-vfx.jpg) | [ultimate-eclipse-casting.jpg](./spells/ultimate-eclipse-casting.jpg) | [spells/ultimate-eclipse-spec.md](./spells/ultimate-eclipse-spec.md) |
+| **9. Passiv: Dommedags-merke** | [doomsday-mark.jpg](./spells/doomsday-mark.jpg) | *(inkludert i arket + Lv 1–15 skalering)* | [spells/light-dark-spells-spec.md](./spells/light-dark-spells-spec.md) |
+| **10. Passiv: Stjerne-glorie** | [star-halo.jpg](./spells/star-halo.jpg) | *(inkludert i arket + Lv 1–15 skalering)* | [spells/light-dark-spells-spec.md](./spells/light-dark-spells-spec.md) |
+| **11. Aktiv AoE: Avgrunns-teppe** | *(venter på bildekvote — full spec klar)* | *(beskrevet i spec + Lv 1–15 skalering)* | [spells/light-dark-spells-spec.md](./spells/light-dark-spells-spec.md) |
+| **12. Aktiv AoE: Sol-katedral** | *(venter på bildekvote — full spec klar)* | *(beskrevet i spec + Lv 1–15 skalering)* | [spells/light-dark-spells-spec.md](./spells/light-dark-spells-spec.md) |
+| **Ikoner (alle 12 formler)** | [`../ikoner/preview.png`](../ikoner/preview.png) | — | [`../ikoner/README.md`](../ikoner/README.md) |
 
 ---
 

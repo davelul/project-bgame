@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <radialGradient id="void" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#2f1459"/>
+      <stop offset="100%" stop-color="#080412"/>
+    </radialGradient>
+    <linearGradient id="frame_void" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c084fc"/>
+      <stop offset="100%" stop-color="#4c1d95"/>
+    </linearGradient>
+    <clipPath id="clip_void">
+      <rect x="8" y="8" width="112" height="112" rx="22"/>
+    </clipPath>
+    
+    <radialGradient id="voidAura" cx="50%" cy="50%" r="50%">
+      <stop offset="35%" stop-color="#05020a"/>
+      <stop offset="52%" stop-color="#c084fc"/>
+      <stop offset="72%" stop-color="#7c3aed" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#2e1065" stop-opacity="0"/>
+    </radialGradient>
+    
+  </defs>
+  <!-- Ytre mørk blekk-ramme -->
+  <rect x="3" y="3" width="122" height="122" rx="26" fill="#1e161d"/>
+  <!-- Gylden/elementær kant -->
+  <rect x="6" y="6" width="116" height="116" rx="24" fill="url(#frame_void)"/>
+  <!-- Indre bakgrunn -->
+  <rect x="10" y="10" width="108" height="108" rx="20" fill="url(#void)" stroke="#1e161d" stroke-width="2.5"/>
+  <!-- Motiv -->
+  <g clip-path="url(#clip_void)">
+    
+    <circle cx="64" cy="64" r="50" fill="url(#voidAura)"/>
+    <!-- Bakre akkresjonsskive -->
+    <ellipse cx="64" cy="64" rx="46" ry="15" transform="rotate(-24 64 64)" fill="none" stroke="#ff9a3c" stroke-width="6" opacity="0.85"/>
+    <ellipse cx="64" cy="64" rx="42" ry="13" transform="rotate(-24 64 64)" fill="none" stroke="#f5d0fe" stroke-width="2.5"/>
+    <!-- Det svarte hullet -->
+    <circle cx="64" cy="64" r="23" fill="#05020a" stroke="#e9d5ff" stroke-width="3"/>
+    <!-- Fremre bue av skiven (over det svarte hullet) -->
+    <path d="M 22 82 A 46 15 -24 0 0 106 46" fill="none" stroke="#ffb86c" stroke-width="5" stroke-linecap="round"/>
+    <path d="M 26 80 A 42 13 -24 0 0 102 48" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+    <!-- Innsugde gnister -->
+    <circle cx="28" cy="32" r="3.5" fill="#d8b4fe"/>
+    <circle cx="100" cy="96" r="3" fill="#ffb86c"/>
+    <circle cx="96" cy="28" r="2.5" fill="#ffffff"/>
+    
+  </g>
+  <!-- Subtil innvendig glans øverst -->
+  <path d="M 28 13 H 100" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

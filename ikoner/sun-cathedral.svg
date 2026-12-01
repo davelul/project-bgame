@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <radialGradient id="sun" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#5c4212"/>
+      <stop offset="100%" stop-color="#1f1506"/>
+    </radialGradient>
+    <linearGradient id="frame_sun" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff4b8"/>
+      <stop offset="100%" stop-color="#c28218"/>
+    </linearGradient>
+    <clipPath id="clip_sun">
+      <rect x="8" y="8" width="112" height="112" rx="22"/>
+    </clipPath>
+    
+    <linearGradient id="sunBeam" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fff8d6" stop-opacity="0.35"/>
+      <stop offset="50%" stop-color="#ffe066" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#ffffff"/>
+    </linearGradient>
+    
+  </defs>
+  <!-- Ytre mørk blekk-ramme -->
+  <rect x="3" y="3" width="122" height="122" rx="26" fill="#1e161d"/>
+  <!-- Gylden/elementær kant -->
+  <rect x="6" y="6" width="116" height="116" rx="24" fill="url(#frame_sun)"/>
+  <!-- Indre bakgrunn -->
+  <rect x="10" y="10" width="108" height="108" rx="20" fill="url(#sun)" stroke="#1e161d" stroke-width="2.5"/>
+  <!-- Motiv -->
+  <g clip-path="url(#clip_sun)">
+    
+    <!-- 3 himmelske sollyssøyler fra toppen -->
+    <rect x="26" y="10" width="16" height="80" fill="url(#sunBeam)" opacity="0.75"/>
+    <rect x="86" y="10" width="16" height="80" fill="url(#sunBeam)" opacity="0.75"/>
+    <rect x="48" y="10" width="32" height="86" fill="url(#sunBeam)"/>
+    <rect x="56" y="10" width="16" height="86" fill="#ffffff" opacity="0.85"/>
+    <!-- Katedral-mandala på bakken -->
+    <ellipse cx="64" cy="94" rx="44" ry="15" fill="#ffd43b" fill-opacity="0.35" stroke="#fff7cc" stroke-width="3.5"/>
+    <ellipse cx="64" cy="94" rx="30" ry="10" fill="#fff7cc" fill-opacity="0.5" stroke="#ffd43b" stroke-width="2"/>
+    <ellipse cx="64" cy="94" rx="16" ry="5" fill="#ffffff"/>
+    <!-- Katedral-bue / strålekrone øverst -->
+    <path d="M 22 42 Q 64 12 106 42" fill="none" stroke="#fff7cc" stroke-width="2.5" stroke-dasharray="6 4" opacity="0.8"/>
+    <!-- Stigende healing/lys-støvkorn -->
+    <circle cx="38" cy="64" r="3" fill="#b8ffd4"/>
+    <circle cx="92" cy="56" r="3" fill="#b8ffd4"/>
+    <circle cx="76" cy="40" r="2.5" fill="#ffffff"/>
+    <circle cx="50" cy="34" r="2.5" fill="#fff7cc"/>
+    
+  </g>
+  <!-- Subtil innvendig glans øverst -->
+  <path d="M 28 13 H 100" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2.5" stroke-linecap="round"/>
+</svg>
