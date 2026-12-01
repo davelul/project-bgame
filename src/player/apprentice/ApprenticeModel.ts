@@ -700,7 +700,7 @@ export class ApprenticeModel {
     const strapMat = toon(LEATHER_DARK);
     const brass = toon(BRASS);
     sc.line = LINE.brown;
-    const W = 0.34;
+    const W = 0.31;
     const H = 0.4;
     const D = 0.12;
     const bev = 0.04;
