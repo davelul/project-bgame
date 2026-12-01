@@ -154,7 +154,7 @@ controls.maxPolarAngle = Math.PI * 0.52;
 type Cam = 'behind' | 'side' | 'close' | 'impact' | 'front';
 const CAMS: Record<Cam, { label: string; pos: [number, number, number]; target: [number, number, number] }> = {
   behind: { label: 'Behind (in game)', pos: [1.3, 2.5, 4.6], target: [0, 1.3, -4] },
-  side: { label: 'Side', pos: [-7.5, 1.9, -4.2], target: [0, 1.2, -4.6] },
+  side: { label: 'Side', pos: [-12, 2.6, -4.8], target: [0, 1.2, -4.9] },
   close: { label: 'Wizard close', pos: [-2.3, 1.6, -1.5], target: [0, 1.2, -0.3] },
   front: { label: 'Front', pos: [-1.6, 1.5, -3.6], target: [0, 1.15, 0] },
   impact: { label: 'Impact', pos: [-4.2, 2.2, -6.6], target: [0, 1.0, -9.6] },
