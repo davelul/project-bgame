@@ -7,8 +7,9 @@ import { createRng, range } from '../../core/random';
  * snøring i halsen, runene på underarmene og hendene, og myke lysflekker.
  * Uten nettleser (i tester) finnes det ikke noe lerret: da gis `null`.
  */
-export const SKIN = '#e6b089';
-export const TUNIC = '#506b3c';
+export const SKIN = '#f3bd92';
+export const TUNIC = '#3e8448';
+export const UNDERSHIRT = '#efe5cf';
 
 function canvas(w: number, h: number): { c: HTMLCanvasElement; g: CanvasRenderingContext2D } | null {
   if (typeof document === 'undefined') return null;
@@ -27,17 +28,18 @@ function finish(c: HTMLCanvasElement): THREE.CanvasTexture {
 }
 
 /**
- * Ansiktet, sett rett forfra og tegnet for hånd: 1024 px dekker 24 × 24 cm
- * rundt midten av hodet. Rene, grønne øyne med mørk brun vippekant og hvitt
- * lysglimt, myke bryn, en svak neseskygge, rødme og en rolig munn.
+ * Ansiktet, sett rett forfra og tegnet for hånd i Studio Ghibli-stil:
+ * 1024 px dekker 24 × 24 cm rundt midten av hodet. Uttrykksfulle, bestemte
+ * smaragdgrønne øyne med markert vippekant og klare lysglimt, selvsikre bryn,
+ * ren neseskygge, varm kinnrødme og et lunt, selvsikkert smil.
  */
 export function faceTexture(): THREE.Texture | null {
   const N = 1024;
   const k = canvas(N, N);
   if (!k) return null;
   const { c, g } = k;
-  /** Piksler per meter: teksturen dekker 24 × 24 cm rundt midten av hodet. */
-  const S = N / 0.24;
+  /** Piksler per meter: teksturen dekker 26 × 26 cm rundt midten av det 3D-skulpturerte hodet. */
+  const S = N / 0.26;
   const X = (m: number) => N / 2 + m * S;
   const Y = (m: number) => N / 2 - m * S;
   g.fillStyle = SKIN;
@@ -57,148 +59,168 @@ export function faceTexture(): THREE.Texture | null {
     g.restore();
   };
 
-  // Myk skygge fra luggen i panna og under haka, og varm rødme i kinnene
-  const shade = g.createLinearGradient(0, Y(0.085), 0, Y(0.04));
-  shade.addColorStop(0, 'rgba(176,112,86,0.55)');
-  shade.addColorStop(1, 'rgba(176,112,86,0)');
+  // Varm skygge fra luggen øverst i panna og myk skygge under haka/kjeven
+  const shade = g.createLinearGradient(0, Y(0.098), 0, Y(0.032));
+  shade.addColorStop(0, 'rgba(176,102,74,0.42)');
+  shade.addColorStop(1, 'rgba(176,102,74,0)');
   g.fillStyle = shade;
-  g.fillRect(0, 0, N, Y(0.04));
-  const jaw = g.createLinearGradient(0, Y(-0.092), 0, Y(-0.118));
-  jaw.addColorStop(0, 'rgba(176,112,86,0)');
-  jaw.addColorStop(1, 'rgba(176,112,86,0.5)');
+  g.fillRect(0, 0, N, Y(0.032));
+  const jaw = g.createLinearGradient(0, Y(-0.094), 0, Y(-0.125));
+  jaw.addColorStop(0, 'rgba(164,92,66,0)');
+  jaw.addColorStop(1, 'rgba(164,92,66,0.48)');
   g.fillStyle = jaw;
-  g.fillRect(0, Y(-0.092), N, N);
+  g.fillRect(0, Y(-0.094), N, N);
+
+  // Frisk Ghibli-varme i kinnene, og subtil dybde i øyehulene
   for (const s of [-1, 1]) {
-    soft(s * 0.043, -0.04, 0.023, 0.015, '232,120,98', 0.26);
-    // Litt dybde rundt øyet
-    soft(s * 0.031, -0.004, 0.024, 0.017, '190,128,100', 0.22);
+    soft(s * 0.048, -0.028, 0.024, 0.014, '232,110,88', 0.24);
+    soft(s * 0.037, 0.008, 0.025, 0.014, '184,112,84', 0.16);
   }
+  soft(0, -0.012, 0.006, 0.018, '255,238,218', 0.34);
 
   g.lineCap = 'round';
   g.lineJoin = 'round';
   const u = S / 1000; // piksler per millimeter
+
   for (const s of [-1, 1]) {
     g.save();
-    g.translate(X(s * 0.0325), Y(-0.012));
-    // Speilvendt for det andre øyet; +x er ut mot tinningen
-    g.scale(s * u * 1.16, u * 1.16);
-    const w = 12.5;
-    const h = 7.6;
+    g.translate(X(s * 0.037), Y(-0.001));
+    // Speilvendt for det andre øyet; +x peker ut mot tinningen
+    g.scale(s * u * 1.62, u * 1.62);
+    const w = 13.0;
+    const h = 8.4;
+
+    // Selvsikker, bestemt Ghibli-øyeform
     const shape = () => {
       g.beginPath();
       g.moveTo(-w, 1.6);
-      g.bezierCurveTo(-w * 0.6, -h * 1.15, w * 0.45, -h * 1.25, w, -1.2);
-      g.bezierCurveTo(w * 0.62, h * 0.95, -w * 0.45, h * 1.05, -w, 1.6);
+      g.bezierCurveTo(-w * 0.56, -h * 1.08, w * 0.44, -h * 1.24, w * 1.02, -1.8);
+      g.bezierCurveTo(w * 0.64, h * 0.9, -w * 0.48, h * 1.0, -w, 1.6);
       g.closePath();
     };
     shape();
-    g.fillStyle = '#fbf6ee';
+    g.fillStyle = '#fffaf4';
     g.fill();
+
     g.save();
     shape();
     g.clip();
-    // Iris: klar grønn, mørkere øverst, lysere nederst, med mørk ring
-    const iris = g.createLinearGradient(0, -7.4, 0, 7.4);
-    iris.addColorStop(0, '#1d5a3a');
-    iris.addColorStop(0.45, '#35934f');
-    iris.addColorStop(1, '#8fdc7a');
+    g.fillStyle = 'rgba(122,128,152,0.24)';
+    g.fillRect(-w * 1.1, -h * 1.4, w * 2.2, h * 0.62);
+
+    // Iris: rik smaragdgrønn med dyp øvre kant og glødende lysgrønn bunn
+    const ix = -0.45;
+    const iy = -0.2;
+    const ir = 8.0;
+    const iris = g.createLinearGradient(0, iy - ir, 0, iy + ir);
+    iris.addColorStop(0, '#0e3626');
+    iris.addColorStop(0.32, '#1d6f40');
+    iris.addColorStop(0.68, '#3ab058');
+    iris.addColorStop(1, '#a6f47e');
     g.fillStyle = iris;
     g.beginPath();
-    g.arc(-0.4, -0.4, 7.4, 0, Math.PI * 2);
+    g.ellipse(ix, iy, ir * 0.95, ir * 1.03, 0, 0, Math.PI * 2);
     g.fill();
-    g.strokeStyle = '#143d2a';
-    g.lineWidth = 1.1;
-    g.stroke();
-    g.fillStyle = '#0d1512';
+
+    g.fillStyle = 'rgba(216,255,172,0.56)';
     g.beginPath();
-    g.arc(-0.4, -0.8, 3.3, 0, Math.PI * 2);
+    g.ellipse(ix, iy + 3.5, 4.5, 2.2, 0, 0, Math.PI * 2);
     g.fill();
-    // Skyggen fra øyelokket
-    g.fillStyle = 'rgba(70,50,60,0.28)';
-    g.fillRect(-w, -h * 1.4, w * 2, h * 0.72);
+
+    g.strokeStyle = '#0c261b';
+    g.lineWidth = 1.3;
+    g.beginPath();
+    g.ellipse(ix, iy, ir * 0.95, ir * 1.03, 0, 0, Math.PI * 2);
+    g.stroke();
+
+    g.fillStyle = '#0a1210';
+    g.beginPath();
+    g.ellipse(ix, iy - 0.45, 3.35, 3.65, 0, 0, Math.PI * 2);
+    g.fill();
+
+    g.fillStyle = 'rgba(22,18,32,0.36)';
+    g.fillRect(-w, -h * 1.45, w * 2, h * 0.72);
     g.restore();
-    // Hvitt lysglimt, alltid oppe til venstre på skjermen
+
+    // Klare hvite lysglimt
     g.fillStyle = '#ffffff';
     g.beginPath();
-    g.arc(s * -3.1 - 0.4, -3.6, 2.2, 0, Math.PI * 2);
+    g.ellipse(s * -3.3 - 0.45, -3.5, 2.5, 2.05, s * -0.3, 0, Math.PI * 2);
     g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.9)';
     g.beginPath();
-    g.arc(s * 2.6 - 0.4, 2.7, 0.95, 0, Math.PI * 2);
+    g.arc(s * 2.8 - 0.45, 2.9, 1.05, 0, Math.PI * 2);
     g.fill();
-    // Øvre vippekant: ren, mørk brun strek som blir tykkere utover og ender i en liten sving
-    g.fillStyle = '#2b1a12';
+
+    // Markert øvre vippekant (forsterker 3D-vippekanten!)
+    g.fillStyle = '#1d0e07';
     g.beginPath();
-    g.moveTo(-w - 0.6, 2.0);
-    g.bezierCurveTo(-w * 0.6, -h * 1.22, w * 0.45, -h * 1.38, w + 1.2, -1.6);
-    g.lineTo(w + 3.4, -3.6);
-    g.lineTo(w + 1.0, 0.6);
-    g.bezierCurveTo(w * 0.45, -h * 0.98, -w * 0.55, -h * 0.9, -w - 0.6, 2.0);
+    g.moveTo(-w - 0.9, 2.1);
+    g.bezierCurveTo(-w * 0.56, -h * 1.32, w * 0.44, -h * 1.48, w + 1.5, -2.2);
+    g.lineTo(w + 3.8, -3.8);
+    g.lineTo(w + 1.2, 0.7);
+    g.bezierCurveTo(w * 0.44, -h * 0.92, -w * 0.54, -h * 0.8, -w - 0.9, 2.1);
     g.closePath();
     g.fill();
-    // Tynn nedre kant og folden over øyelokket
-    g.strokeStyle = 'rgba(120,72,54,0.7)';
-    g.lineWidth = 0.75;
+
+    // Ren nedre vippekant og øyelokksfold
+    g.strokeStyle = 'rgba(72,36,22,0.85)';
+    g.lineWidth = 1.05;
     g.beginPath();
-    g.moveTo(-w * 0.45, h * 0.86);
-    g.quadraticCurveTo(w * 0.2, h * 1.08, w * 0.82, h * 0.42);
+    g.moveTo(-w * 0.35, h * 0.9);
+    g.quadraticCurveTo(w * 0.25, h * 1.06, w * 0.92, h * 0.3);
     g.stroke();
-    g.strokeStyle = 'rgba(140,86,64,0.55)';
-    g.lineWidth = 0.8;
+    g.strokeStyle = 'rgba(128,70,48,0.7)';
+    g.lineWidth = 0.85;
     g.beginPath();
-    g.moveTo(-w * 0.75, -h * 1.05);
-    g.quadraticCurveTo(0, -h * 1.75, w * 0.9, -h * 0.95);
+    g.moveTo(-w * 0.72, -h * 1.12);
+    g.quadraticCurveTo(0.4, -h * 1.78, w * 0.95, -h * 0.96);
     g.stroke();
-    // Bryn: mykt, tykkest innerst, smalner utover
-    g.fillStyle = '#4a2c1c';
-    g.beginPath();
-    g.moveTo(-w * 0.95, -14.6);
-    g.bezierCurveTo(-w * 0.3, -18.6, w * 0.6, -18.4, w * 1.22, -13.6);
-    g.bezierCurveTo(w * 0.6, -15.6, -w * 0.3, -14.6, -w * 0.9, -10.6);
-    g.closePath();
-    g.fill();
     g.restore();
   }
 
-  // Nesa: bare en svak skygge langs den ene siden og under tippen
+  // Nesa: skarp skygge under den 3D-skulpturerte nesetippen (Y = -0.032) og små nesebor-aksenter
   g.save();
-  g.translate(X(0), Y(-0.046));
+  g.translate(X(0), Y(-0.033));
   g.scale(u, u);
-  g.strokeStyle = 'rgba(170,100,76,0.55)';
-  g.lineWidth = 1.1;
+  g.fillStyle = 'rgba(168,90,62,0.44)';
   g.beginPath();
-  g.moveTo(-2.6, 1.2);
-  g.quadraticCurveTo(0, 3.0, 2.8, 1.0);
-  g.stroke();
-  g.strokeStyle = 'rgba(176,110,84,0.3)';
-  g.lineWidth = 1.4;
+  g.moveTo(-5.5, 0.5);
+  g.quadraticCurveTo(0, 5.2, 5.8, 0.5);
+  g.quadraticCurveTo(0, 2.2, -5.5, 0.5);
+  g.closePath();
+  g.fill();
+  g.strokeStyle = '#8b4932';
+  g.lineWidth = 1.65;
   g.beginPath();
-  g.moveTo(3.2, -20);
-  g.quadraticCurveTo(4.6, -8, 4.4, -2.5);
+  g.moveTo(-3.4, 2.0);
+  g.quadraticCurveTo(0, 4.4, 3.6, 1.8);
   g.stroke();
   g.restore();
-  soft(0, -0.039, 0.0045, 0.006, '255,226,200', 0.5);
+  soft(0, -0.028, 0.0055, 0.0045, '255,240,224', 0.62);
 
-  // Munnen: en rolig strek med et lite smil, og en anelse farge på leppene
+  // Munnen (Y = -0.061): selvsikkert, varmt Ghibli-smil tilpasset de 3D-skulpturerte leppene
   g.save();
-  g.translate(X(0), Y(-0.0735));
+  g.translate(X(0), Y(-0.061));
   g.scale(u, u);
-  g.fillStyle = 'rgba(206,112,96,0.18)';
+  g.fillStyle = 'rgba(206,104,84,0.25)';
   g.beginPath();
-  g.moveTo(-9, 0);
-  g.bezierCurveTo(-4, -2.6, 4, -2.6, 9, 0);
-  g.bezierCurveTo(5, 4.2, -5, 4.2, -9, 0);
+  g.moveTo(-13.5, 0.4);
+  g.bezierCurveTo(-5, -3.2, 6, -3.4, 14.5, -1.6);
+  g.bezierCurveTo(7, 5.4, -6, 5.6, -13.5, 0.4);
   g.fill();
-  g.strokeStyle = '#7a3f30';
-  g.lineWidth = 1.25;
+  g.strokeStyle = '#5c281c';
+  g.lineWidth = 1.95;
   g.beginPath();
-  g.moveTo(-10.5, -0.9);
-  g.bezierCurveTo(-5, 1.5, 5, 1.5, 10.5, -0.9);
+  g.moveTo(-13.8, 0.6);
+  g.bezierCurveTo(-5, 2.8, 6.2, 2.0, 15.6, -3.0);
   g.stroke();
-  g.strokeStyle = 'rgba(170,100,76,0.45)';
-  g.lineWidth = 1;
+  // Skygge i hakegropen under underleppa (framhever 3D-haka!)
+  g.strokeStyle = 'rgba(154,82,58,0.62)';
+  g.lineWidth = 1.5;
   g.beginPath();
-  g.moveTo(-4, 6.4);
-  g.quadraticCurveTo(0, 7.6, 4, 6.4);
+  g.moveTo(-5.5, 9.5);
+  g.quadraticCurveTo(0.5, 11.4, 6.2, 9.0);
   g.stroke();
   g.restore();
 
@@ -208,8 +230,8 @@ export function faceTexture(): THREE.Texture | null {
 }
 
 /**
- * Tunikaen rundt overkroppen: grov vev, og foran (midt i bildet) en
- * V-åpning i halsen med snøring. Øverst er det hud (halsen).
+ * Tunikaen rundt overkroppen: rik skoggrønn vev med varm kontrast, lys lin-kant
+ * i V-åpningen og lærsnøring i halsen. Øverst er det hud (halsen).
  */
 export function torsoTexture(): THREE.Texture | null {
   const k = canvas(512, 512);
@@ -218,27 +240,27 @@ export function torsoTexture(): THREE.Texture | null {
   const rng = createRng(77);
   g.fillStyle = TUNIC;
   g.fillRect(0, 0, 512, 512);
-  // Grov vev: korte strøk på kryss og tvers, noen lysere, noen mørkere
-  for (let i = 0; i < 2600; i++) {
+  // Levende håndvevd stoff: varme lysgrønne og dype skoggrønne tråder
+  for (let i = 0; i < 2400; i++) {
     const x = rng() * 512;
     const y = rng() * 512;
-    const len = range(rng, 5, 16);
-    g.strokeStyle = rng() < 0.5 ? `rgba(30,44,22,${range(rng, 0.08, 0.22)})` : `rgba(150,176,104,${range(rng, 0.06, 0.16)})`;
-    g.lineWidth = range(rng, 1, 2.2);
+    const len = range(rng, 5, 15);
+    g.strokeStyle = rng() < 0.5 ? `rgba(22,58,28,${range(rng, 0.08, 0.18)})` : `rgba(124,196,112,${range(rng, 0.07, 0.16)})`;
+    g.lineWidth = range(rng, 1, 2.0);
     g.beginPath();
     g.moveTo(x, y);
     if (rng() < 0.5) g.lineTo(x + len, y + range(rng, -1, 1));
     else g.lineTo(x + range(rng, -1, 1), y + len);
     g.stroke();
   }
-  // Slitte, mørkere felt
-  for (let i = 0; i < 9; i++) {
+  // Myke fargenyanser for malt Ghibli-følelse
+  for (let i = 0; i < 8; i++) {
     const x = rng() * 512;
     const y = rng() * 512;
-    const r = range(rng, 30, 70);
+    const r = range(rng, 32, 74);
     const blot = g.createRadialGradient(x, y, 2, x, y, r);
-    blot.addColorStop(0, 'rgba(34,48,26,0.22)');
-    blot.addColorStop(1, 'rgba(34,48,26,0)');
+    blot.addColorStop(0, rng() < 0.5 ? 'rgba(24,62,32,0.16)' : 'rgba(130,204,116,0.12)');
+    blot.addColorStop(1, 'rgba(24,62,32,0)');
     g.fillStyle = blot;
     g.fillRect(x - r, y - r, r * 2, r * 2);
   }
@@ -258,34 +280,48 @@ export function torsoTexture(): THREE.Texture | null {
   g.closePath();
   g.fill();
   const shade = g.createLinearGradient(0, top, 0, apex);
-  shade.addColorStop(0, 'rgba(150,96,74,0.15)');
-  shade.addColorStop(1, 'rgba(150,96,74,0.6)');
+  shade.addColorStop(0, 'rgba(168,104,78,0.14)');
+  shade.addColorStop(1, 'rgba(168,104,78,0.48)');
   g.fillStyle = shade;
   g.fill();
-  // Kanten på kragen: brettet og sydd
-  g.strokeStyle = '#35492a';
-  g.lineWidth = 7;
+
+  // Lys kremfarget underskjorte-kant som titter fram langs V-halsen (som i concept art)
+  g.strokeStyle = UNDERSHIRT;
+  g.lineWidth = 8;
   g.lineJoin = 'round';
   g.lineCap = 'round';
   g.beginPath();
-  g.moveTo(cx - half, 0);
-  g.lineTo(cx - half, top);
-  g.lineTo(cx, apex);
-  g.lineTo(cx + half, top);
-  g.lineTo(cx + half, 0);
+  g.moveTo(cx - half + 4, 0);
+  g.lineTo(cx - half + 4, top + 2);
+  g.lineTo(cx, apex - 4);
+  g.lineTo(cx + half - 4, top + 2);
+  g.lineTo(cx + half - 4, 0);
   g.stroke();
-  g.strokeStyle = 'rgba(160,184,112,0.55)';
-  g.lineWidth = 2;
+
+  // Brettet og sydd mørk skoggrønn kragekant utenpå
+  g.strokeStyle = '#204b28';
+  g.lineWidth = 7;
   g.beginPath();
-  g.moveTo(cx - half - 6, 0);
-  g.lineTo(cx - half - 6, top + 5);
-  g.lineTo(cx, apex + 12);
-  g.lineTo(cx + half + 6, top + 5);
-  g.lineTo(cx + half + 6, 0);
+  g.moveTo(cx - half - 2, 0);
+  g.lineTo(cx - half - 2, top + 2);
+  g.lineTo(cx, apex + 4);
+  g.lineTo(cx + half + 2, top + 2);
+  g.lineTo(cx + half + 2, 0);
   g.stroke();
-  // Snøringen: lærsnor i kryss gjennom små hull
-  g.strokeStyle = '#3a2a1e';
-  g.lineWidth = 3.5;
+  // Lys gyllen-grønn sømlinje langs kragen
+  g.strokeStyle = 'rgba(210,230,155,0.65)';
+  g.lineWidth = 2.2;
+  g.beginPath();
+  g.moveTo(cx - half - 9, 0);
+  g.lineTo(cx - half - 9, top + 7);
+  g.lineTo(cx, apex + 15);
+  g.lineTo(cx + half + 9, top + 7);
+  g.lineTo(cx + half + 9, 0);
+  g.stroke();
+
+  // Snøringen: varm lærsnor i kryss gjennom messingringer
+  g.strokeStyle = '#4a2915';
+  g.lineWidth = 3.8;
   const rows = 4;
   for (let i = 0; i < rows; i++) {
     const y0 = apex - 14 - i * 22;
@@ -300,11 +336,16 @@ export function torsoTexture(): THREE.Texture | null {
       g.lineTo(cx - w1, y1);
       g.stroke();
     }
-    g.fillStyle = '#1f150f';
+    g.fillStyle = '#c89b3c';
     for (const s of [-1, 1]) {
       g.beginPath();
-      g.arc(cx + s * w0, y0, 3.5, 0, Math.PI * 2);
+      g.arc(cx + s * w0, y0, 4.2, 0, Math.PI * 2);
       g.fill();
+      g.fillStyle = '#24140b';
+      g.beginPath();
+      g.arc(cx + s * w0, y0, 2.0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#c89b3c';
     }
   }
   // Endene på snora henger ned
