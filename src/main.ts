@@ -1721,6 +1721,9 @@ async function main(): Promise<void> {
       o.visible = true;
     }
   });
+  // Samler alle punktlysene (magi, brann, lyn, lamper) i en liten felles pool før
+  // shaderne bygges, så hver piksel bare regner på 6 punktlys i stedet for 18.
+  gfx.poolLights();
   // Lar nettleseren bygge flere materialer samtidig (der den kan), og tegner
   // ett bilde bak lasteskjermen så også skyggene er klare før du ser noe
   await gfx.renderer.compileAsync(gfx.scene, gfx.camera);
