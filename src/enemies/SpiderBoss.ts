@@ -28,56 +28,23 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { Monster, type MonsterWorld } from './Monster';
 import type { Vec3 } from './monsterMath';
 import { inVenomCone, kneeAt, pickSpiderAttack, SPIDER_BOSS, volleyTargets, wallRing, type SpiderAttack } from './spiderBossMath';
+import { SpiderFx } from './spiderBoss/SpiderFx';
+import { SHIN, SpiderModel, THIGH, type SpiderLook } from './spiderBoss/SpiderModel';
 import type { SpiderWebs } from './SpiderWebs';
 
 const B = SPIDER_BOSS;
 const UP = new THREE.Vector3(0, 1, 0);
 const VENOM = new THREE.Color('#9dff4a');
-const MOSS = ['#4f6b3a', '#5d7d3f', '#3e5a33'];
-const CAPS = ['#5ff2d6', '#7fe8ff', '#5ff2d6', '#ffb347', '#a8ff6a'];
-const RAGE_CAP = new THREE.Color('#ff4a3a');
+const SILK = new THREE.Color('#f3efff');
+const EARTH = new THREE.Color('#7a6a55');
+const EARTH_LIGHT = new THREE.Color('#c9b48c');
+const _col = new THREE.Color();
 
-const ball = new THREE.IcosahedronGeometry(1, 2);
-const lump = new THREE.IcosahedronGeometry(1, 1);
-const eyeGeo = new THREE.SphereGeometry(1, 10, 8);
-const capGeo = new THREE.SphereGeometry(1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2);
-const stemGeo = new THREE.CylinderGeometry(0.6, 1, 1, 6).translate(0, 0.5, 0);
-const tuftGeo = new THREE.ConeGeometry(1, 1, 4).translate(0, 0.5, 0);
-const fangGeo = new THREE.ConeGeometry(1, 1, 5).translate(0, -0.5, 0);
-const thighGeo = new THREE.CylinderGeometry(0.11, 0.17, 1, 6).translate(0, 0.5, 0);
-const shinGeo = new THREE.CylinderGeometry(0.035, 0.11, 1, 6).translate(0, 0.5, 0);
-const jointGeo = new THREE.IcosahedronGeometry(0.17, 0);
-const shineMat = new THREE.MeshBasicMaterial({ color: '#ffe6e6' });
-
-/** Lengden på lår og legg (m). */
-const THIGH = 2.7;
-const SHIN = 3.1;
-
-/** Et nøste av glødende edderkoppsilke med en liten sopp på toppen. Troféet fra The Spider. */
-export function buildSilk(): THREE.Group {
-  const g = new THREE.Group();
-  const silk = new THREE.MeshStandardMaterial({ color: '#f4f0ff', emissive: '#c9bdf0', emissiveIntensity: 0.5, roughness: 0.5, flatShading: true });
-  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.8, 2), silk);
-  core.scale.set(1, 0.8, 1);
-  core.castShadow = true;
-  g.add(core);
-  for (let i = 0; i < 5; i++) {
-    const t = new THREE.Mesh(new THREE.TorusGeometry(0.82, 0.05, 4, 24), silk);
-    t.rotation.set(Math.PI / 2 + (i - 2) * 0.35, i * 0.7, (i - 2) * 0.2);
-    t.scale.set(1, 1, 0.8);
-    g.add(t);
-  }
-  const cap = new THREE.Mesh(capGeo, new THREE.MeshStandardMaterial({ color: '#5ff2d6', emissive: '#5ff2d6', emissiveIntensity: 1, roughness: 0.3, flatShading: true }));
-  cap.scale.set(0.32, 0.2, 0.32);
-  cap.position.set(0.15, 0.78, 0);
-  const stem = new THREE.Mesh(stemGeo, new THREE.MeshStandardMaterial({ color: '#efe6d6', flatShading: true }));
-  stem.scale.set(0.07, 0.2, 0.07);
-  stem.position.set(0.15, 0.6, 0);
-  g.add(cap, stem);
-  return g;
-}
+export { buildSilk } from './spiderBoss/trophy';
 
 type Act = 'walk' | 'bite' | 'stab' | 'volley' | 'eggs' | 'venom' | 'rear';
+/** Angrepene forhåndsvisningen kan be om. */
+export type SpiderForce = Exclude<Act, 'walk'> | 'rage';
 
 interface Leg {
   /** Hofta i kroppens rom (fram er +z). */
@@ -89,9 +56,9 @@ interface Leg {
   to: THREE.Vector3;
   stepT: number;
   group: 0 | 1;
-  thigh: THREE.Mesh;
-  shin: THREE.Mesh;
-  knee: THREE.Mesh;
+  /** Beinpar forfra (0–3) og side (−1 venstre, 1 høyre). */
+  pair: number;
+  side: number;
 }
 
 export class SpiderBoss extends Monster {
@@ -107,21 +74,12 @@ export class SpiderBoss extends Monster {
   /** Hvor mange eggsekker som ligger ute nå (settes av Monsters). */
   eggsAlive?: () => number;
 
-  private readonly pivot = new THREE.Group();
-  private readonly torso = new THREE.Group();
-  private readonly abdomen = new THREE.Group();
+  /** Utseendet (kropp, bein, sopper) og de malte varslene. */
+  readonly model = new SpiderModel();
+  private readonly sfx = new SpiderFx();
   private readonly legs: Leg[] = [];
-  private readonly fangs: THREE.Group[] = [];
-  private readonly eyeMat: THREE.MeshStandardMaterial;
-  private readonly capMats: { m: THREE.MeshStandardMaterial; base: THREE.Color; phase: number }[] = [];
-  private readonly spinMat: THREE.MeshStandardMaterial;
-  private readonly bodyMat: THREE.MeshStandardMaterial;
-  private readonly cone: THREE.Mesh;
-  private readonly coneMat: THREE.MeshBasicMaterial;
-  /** Den røde ringen der beinet skal stikke. */
-  private readonly ring: THREE.Group;
-  private readonly ringMat: THREE.MeshBasicMaterial;
-  private readonly ringFillMat: THREE.MeshBasicMaterial;
+  /** Går til angrep av seg selv. Forhåndsvisningen slår det av og bruker `force`. */
+  auto = true;
 
   private x: number;
   private z: number;
@@ -161,10 +119,21 @@ export class SpiderBoss extends Monster {
   private abdTilt = 0;
   private rear = 0;
   private fangOpen = 0;
-  private breathe = 0;
+  /** Hodet feier til siden under giftspruten (rad). */
+  private sweep = 0;
+  /** Bakkroppen rykker til når hun skyter (0–1). */
+  private kick = 0;
+  /** Soppene blusser opp (0–1). */
+  private flare = 0;
+  /** Forkroppen senkes mot bakken før giftspruten (0–1). */
+  private crouch = 0;
+  private sporeT = 0;
+  private dripT = 0;
+  private readonly look: SpiderLook = { rear: 0, dip: 0, abdTilt: 0, fangOpen: 0, rage: 0, dead: -1, eyeGlow: 1.2, spinGlow: 0.1, sweep: 0, kick: 0, flare: 0, speed: 0 };
+  private readonly hitFrom = new THREE.Vector3();
+  private readonly tmp3 = new THREE.Vector3();
   private readonly tmp = new THREE.Vector3();
   private readonly tmp2 = new THREE.Vector3();
-  private readonly q = new THREE.Quaternion();
   private readonly yawQ = new THREE.Quaternion();
 
   constructor(
@@ -184,166 +153,52 @@ export class SpiderBoss extends Monster {
     this.z = at.z;
     this.ground = at.y;
 
-    const mat = (color: string, glow = 0, opts: THREE.MeshStandardMaterialParameters = {}) => {
-      const m = new THREE.MeshStandardMaterial({ color, roughness: 0.8, flatShading: true, emissive: color, emissiveIntensity: glow, ...opts });
-      m.userData.glow = glow;
-      this.materials.push(m);
-      return m;
-    };
-    this.bodyMat = mat('#2a2233');
-    const dark = mat('#1b1622');
-    const fur = mat('#3a3046');
-    const fangMat = mat('#e8dcc4', 0, { roughness: 0.4 });
-    this.eyeMat = mat('#ff2f45', 1.3, { roughness: 0.2 });
-    this.spinMat = mat('#d9d0ee', 0.1);
-
-    const part = (geo: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D, x: number, y: number, z: number, sx: number, sy = sx, sz = sx) => {
-      const mesh = new THREE.Mesh(geo, m);
-      mesh.position.set(x, y, z);
-      mesh.scale.set(sx, sy, sz);
-      mesh.castShadow = true;
-      parent.add(mesh);
-      return mesh;
-    };
-
-    this.root.add(this.pivot);
-    this.pivot.add(this.torso);
-    // Forkroppen (med hodet foran)
-    part(ball, this.bodyMat, this.torso, 0, 0, 0.5, 0.95, 0.68, 1.08);
-    part(lump, fur, this.torso, 0, 0.42, 0.4, 0.62, 0.3, 0.75);
-    // Øynene: to store, to middels og fire små, alle røde og glødende
-    const eyes: [number, number, number, number][] = [
-      [0.24, 0.3, 1.42, 0.17],
-      [0.48, 0.38, 1.24, 0.11],
-      [0.12, 0.52, 1.3, 0.075],
-      [0.36, 0.58, 1.12, 0.07],
-    ];
-    for (const side of [-1, 1]) {
-      for (const [ex, ey, ez, er] of eyes) {
-        part(eyeGeo, this.eyeMat, this.torso, side * ex, ey, ez, er);
-        if (er > 0.1) part(eyeGeo, shineMat, this.torso, side * ex + side * 0.05, ey + er * 0.45, ez + er * 0.7, er * 0.25);
-      }
-      // Kjevene med hoggtenner som åpner seg
-      const jaw = new THREE.Group();
-      jaw.position.set(side * 0.2, -0.12, 1.42);
-      part(lump, dark, jaw, 0, 0, 0, 0.2, 0.28, 0.2);
-      const fang = part(fangGeo, fangMat, jaw, side * -0.03, -0.22, 0.08, 0.07, 0.34, 0.07);
-      fang.rotation.z = side * 0.35;
-      this.torso.add(jaw);
-      this.fangs.push(jaw);
-      // Små følere foran
-      const palp = part(thighGeo, dark, this.torso, side * 0.42, -0.05, 1.3, 0.45, 0.65, 0.45);
-      palp.rotation.set(1.2, 0, side * -0.3);
-    }
-
-    // Bakkroppen: stor og rund, med mose og en hage av lysende sopper
-    this.abdomen.position.set(0, 0.35, -0.45);
-    this.torso.add(this.abdomen);
-    const ax = 1.45;
-    const ay = 1.2;
-    const az = 1.75;
-    const acz = -1.3;
-    const acy = 0.2;
-    part(ball, this.bodyMat, this.abdomen, 0, acy, acz, ax, ay, az);
-    // Et punkt på overflaten av bakkroppen, og normalen der
-    const surf = (u: number, v: number, out: THREE.Vector3, n: THREE.Vector3) => {
-      // u: rundt (0 = rett opp), v: fram/bak (-1..1)
-      const sx = Math.sin(u) * Math.sqrt(1 - v * v);
-      const sy = Math.cos(u) * Math.sqrt(1 - v * v);
-      const sz = v;
-      out.set(sx * ax, acy + sy * ay, acz + sz * az);
-      n.set(sx / ax, sy / ay, sz / az).normalize();
-    };
-    const p = new THREE.Vector3();
-    const n = new THREE.Vector3();
-    // Mosedotter på toppen
-    for (let i = 0; i < 9; i++) {
-      surf((rng() - 0.5) * 1.6, (rng() - 0.5) * 1.3, p, n);
-      const m = part(lump, mat(MOSS[i % MOSS.length]!), this.abdomen, p.x, p.y - n.y * 0.05, p.z, 0.32 + rng() * 0.22, 0.12, 0.32 + rng() * 0.25);
-      m.quaternion.setFromUnitVectors(UP, n);
-    }
-    // Lodne dotter rundt kroppen
-    for (let i = 0; i < 34; i++) {
-      surf((rng() * 2 - 1) * 2.4, (rng() * 2 - 1) * 0.95, p, n);
-      const m = part(tuftGeo, fur, this.abdomen, p.x, p.y, p.z, 0.08, 0.22 + rng() * 0.12, 0.08);
-      m.quaternion.setFromUnitVectors(UP, n);
-    }
-    // Soppene: stilk og en glødende hatt, i klynger
-    const spots: [number, number, number][] = [
-      [0, -0.1, 1.2],
-      [-0.45, 0.25, 0.8],
-      [0.5, 0.2, 0.9],
-      [-0.2, -0.55, 0.7],
-      [0.3, -0.45, 0.6],
-      [0.75, -0.15, 0.55],
-      [-0.75, -0.2, 0.6],
-      [0.05, 0.5, 0.65],
-      [-0.4, -0.05, 0.45],
-    ];
-    const stem = mat('#efe6d6', 0.05);
-    spots.forEach(([u, v, size], i) => {
-      surf(u, v, p, n);
-      const g = new THREE.Group();
-      g.position.copy(p);
-      g.quaternion.setFromUnitVectors(UP, n.clone().lerp(UP, 0.5).normalize());
-      g.rotateZ((rng() - 0.5) * 0.4);
-      const h = 0.35 * size + 0.1;
-      part(stemGeo, stem, g, 0, -0.05, 0, 0.07 * size + 0.03, h, 0.07 * size + 0.03);
-      const col = CAPS[i % CAPS.length]!;
-      const cm = mat(col, 0.9, { roughness: 0.35 });
-      this.capMats.push({ m: cm, base: new THREE.Color(col), phase: rng() * 6 });
-      part(capGeo, cm, g, 0, h - 0.06, 0, 0.32 * size + 0.08, (0.32 * size + 0.08) * 0.55, 0.32 * size + 0.08);
-      // Små prikker på hatten
-      part(lump, stem, g, 0.12 * size, h + 0.08 * size, 0.05, 0.04 * size + 0.015);
-      this.abdomen.add(g);
-    });
-    // Spinnvortene bakerst
-    for (const side of [-1, 1]) {
-      const s = part(tuftGeo, this.spinMat, this.abdomen, side * 0.13, acy - 0.3, acz - az + 0.08, 0.12, 0.3, 0.12);
-      s.rotation.x = -Math.PI / 2 - 0.4;
-    }
-
+    this.root.add(this.model.body);
+    this.materials.push(...this.model.materials);
+    this.fx.add(this.model.legs, this.sfx.group);
     // Beina (i verdens rom, så føttene kan stå stille på bakken)
     for (const side of [-1, 1] as const) {
       [0.55, 1.15, 1.85, 2.45].forEach((ang, i) => {
         const hip = new THREE.Vector3(side * 0.62, -0.05, 0.85 - i * 0.32);
         const reach = B.legReach * (i === 0 || i === 3 ? 1.02 : 0.92);
         const rest = new THREE.Vector3(side * Math.sin(ang) * reach, 0, Math.cos(ang) * reach + 0.3);
-        const thigh = new THREE.Mesh(thighGeo, dark);
-        const shin = new THREE.Mesh(shinGeo, dark);
-        const knee = new THREE.Mesh(jointGeo, fur);
-        thigh.castShadow = shin.castShadow = true;
-        this.fx.add(thigh, shin, knee);
-        const foot = new THREE.Vector3();
-        this.legs.push({ hip, rest, foot, from: new THREE.Vector3(), to: new THREE.Vector3(), stepT: -1, group: ((i + (side > 0 ? 0 : 1)) % 2) as 0 | 1, thigh, shin, knee });
+        this.legs.push({ hip, rest, foot: new THREE.Vector3(), from: new THREE.Vector3(), to: new THREE.Vector3(), stepT: -1, group: ((i + (side > 0 ? 0 : 1)) % 2) as 0 | 1, pair: i, side });
       });
     }
     this.placeFeet();
-
-    // Giftkjeglen på bakken (varsel)
-    this.coneMat = new THREE.MeshBasicMaterial({ color: VENOM, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-    this.cone = new THREE.Mesh(new THREE.CircleGeometry(1, 24, -Math.PI / 2 - B.venomAngle, B.venomAngle * 2).rotateX(-Math.PI / 2), this.coneMat);
-    this.cone.visible = false;
-    this.cone.renderOrder = 3;
-    // En kant ytterst i samme farge (to lag oppå hverandre blir sterkere), så rekkevidden synes
-    const rim = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 24, 1, -Math.PI / 2 - B.venomAngle, B.venomAngle * 2).rotateX(-Math.PI / 2), this.coneMat);
-    rim.renderOrder = 4;
-    this.cone.add(rim);
-    this.fx.add(this.cone);
-    // Ringen for beinstikket
-    this.ringMat = new THREE.MeshBasicMaterial({ color: '#ff4a3a', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-    this.ringFillMat = this.ringMat.clone();
-    this.ring = new THREE.Group();
-    const ringEdge = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 32).rotateX(-Math.PI / 2), this.ringMat);
-    const ringFill = new THREE.Mesh(new THREE.CircleGeometry(0.82, 32).rotateX(-Math.PI / 2), this.ringFillMat);
-    ringEdge.renderOrder = 4;
-    ringFill.renderOrder = 3;
-    this.ring.add(ringFill, ringEdge);
-    this.ring.visible = false;
-    this.fx.add(this.ring);
     this.fx.name = 'spider-boss-fx';
     this.root.name = 'spider-boss';
     physics.link(body, this.root);
+  }
+
+  /** Veien hun ser (rad), om hun er ledig, og om hun er i fase to. */
+  get facing(): number {
+    return this.yaw;
+  }
+
+  get idle(): boolean {
+    return this.act === 'walk' && !this.dead;
+  }
+
+  get raging(): boolean {
+    return this.rage;
+  }
+
+  /** Forhåndsvisningen: start et angrep nå (eller gå til fase to). */
+  force(a: SpiderForce, w: MonsterWorld): void {
+    if (this.dead) return;
+    if (a === 'rage') {
+      if (!this.rage) this.hp = Math.min(this.hp, this.maxHp * B.rageAt * 0.98);
+      else this.start('rear', w);
+      return;
+    }
+    if (a === 'rear' && !this.rage) {
+      this.rage = true;
+      this.rageT = B.rageBlend;
+    }
+    if (a === 'rear') this.wallT = 0;
+    if (a === 'volley' || a === 'eggs' || a === 'venom') this.lastAttack = a;
+    this.start(a, w);
   }
 
   /** Midten av henne: mellom forkroppen og bakkroppen. */
@@ -449,15 +304,16 @@ export class SpiderBoss extends Monster {
         }
         // Nærkamp: bitt foran, beinstikk ved siden av og bak
         const front = Math.abs(d) < 0.75;
-        if (flat <= B.biteRange && front && this.biteT <= 0) {
+        if (this.auto && flat <= B.biteRange && front && this.biteT <= 0) {
           this.start('bite', w);
           break;
         }
-        if (close && this.stabT <= 0 && (!front || this.biteT > 0.4)) {
+        if (this.auto && close && this.stabT <= 0 && (!front || this.biteT > 0.4)) {
           this.start('stab', w);
           break;
         }
         // Står du inntil henne, kommer angrepene på avstand sjeldnere
+        if (!this.auto) break;
         this.nextAttack -= close ? dt * 0.4 : dt;
         if (this.rage && this.wallT >= B.wallEvery) {
           this.start('rear', w);
@@ -499,9 +355,11 @@ export class SpiderBoss extends Monster {
             this.fangOpen = 0;
             const m = this.mouth;
             this.sounds.bite(m.x, m.y, m.z);
+            // Bitt-buen foran kjevene viser hvor hun traff
+            this.sfx.slash(m.x + fwdX * 0.9, m.y - 0.35, m.z + fwdZ * 0.9, this.yaw);
             const ahead = (px - this.x) * fwdX + (pz - this.z) * fwdZ;
             if (w.playerAlive && ahead > 0 && Math.hypot(px - m.x, pz - m.z) <= B.biteReach) {
-              w.hurtPlayer(B.biteDamage * maxHp, new THREE.Vector3(m.x, w.player.y + 1, m.z));
+              w.hurtPlayer(B.biteDamage * maxHp, this.hitFrom.set(m.x, w.player.y + 1, m.z));
               const k = B.biteKnock / Math.max(0.1, flat);
               w.knockPlayer((px - this.x) * k, (pz - this.z) * k);
               w.shake(0.3, px, pz);
@@ -518,29 +376,25 @@ export class SpiderBoss extends Monster {
         // Løfter et bein høyt og stikker det ned der du står
         const wind = B.stabWindup;
         if (this.t < wind * 0.65) this.stabAt.set(px, w.groundAt(px, pz), pz);
-        this.ring.visible = this.t < wind + 0.05;
-        if (this.ring.visible) {
-          const k = Math.min(1, this.t / wind);
-          this.ring.position.set(this.stabAt.x, this.stabAt.y + 0.3, this.stabAt.z);
-          this.ring.scale.setScalar((B.stabRadius + 0.2) * (1.25 - 0.25 * k));
-          this.ringMat.opacity = 0.35 + 0.45 * k + Math.sin(this.t * 34) * 0.1;
-          this.ringFillMat.opacity = 0.08 + 0.17 * k;
-        }
+        if (this.t < wind + 0.05) this.sfx.showRing(this.stabAt.x, this.stabAt.y, this.stabAt.z, Math.min(1, this.t / wind), this.t);
+        else this.sfx.hideRing();
         if (!this.stabbed && this.t >= wind + 0.07) {
           this.stabbed = true;
           const a = this.stabAt;
           this.sounds.stab(a.x, a.y, a.z);
           w.shake(0.22, a.x, a.z);
-          for (let i = 0; i < 12; i++) {
+          // Støv og jord spruter opp, og en fartsstripe står igjen etter beinet
+          this.sfx.impact(a.x, a.y, a.z);
+          for (let i = 0; i < 22; i++) {
             const ang = this.rng() * Math.PI * 2;
-            const s = 1.5 + this.rng() * 2.5;
-            w.dust.spawn({ x: a.x, y: a.y + 0.1, z: a.z, vx: Math.cos(ang) * s, vy: 1.5 + this.rng() * 2.5, vz: Math.sin(ang) * s, color: new THREE.Color('#7a6a55'), life: 0.6, size: 0.2, gravity: 9 });
+            const s = 1.5 + this.rng() * 3.5;
+            w.dust.spawn({ x: a.x, y: a.y + 0.1, z: a.z, vx: Math.cos(ang) * s, vy: 1.5 + this.rng() * 3.5, vz: Math.sin(ang) * s, color: i % 3 ? EARTH : EARTH_LIGHT, life: 0.5 + this.rng() * 0.3, size: 0.16 + this.rng() * 0.14, gravity: 9 });
           }
           const dx = px - a.x;
           const dz = pz - a.z;
           const dd = Math.hypot(dx, dz);
           if (w.playerAlive && dd <= B.stabRadius + 0.4) {
-            w.hurtPlayer(B.stabDamage * maxHp, new THREE.Vector3(a.x, w.player.y + 1, a.z));
+            w.hurtPlayer(B.stabDamage * maxHp, this.hitFrom.set(a.x, w.player.y + 1, a.z));
             // Bort fra stikket (eller bort fra henne hvis det traff midt på)
             const ox = dd > 0.2 ? dx / dd : (px - this.x) / Math.max(0.1, flat);
             const oz = dd > 0.2 ? dz / dd : (pz - this.z) / Math.max(0.1, flat);
@@ -562,6 +416,8 @@ export class SpiderBoss extends Monster {
             const s = this.shots[this.shotI++]!;
             const from = this.spinneret;
             this.webs.shoot(from.x, from.y, from.z, s.x, s.z, B.volleyFlight + this.rng() * 0.3, w);
+            // Et lite rekyl for hver klump
+            this.kick = 1;
             if (this.shotI % 2 === 1) this.sounds.shoot(from.x, from.y, from.z);
           }
         }
@@ -575,7 +431,8 @@ export class SpiderBoss extends Monster {
         if (this.t > 0.6 && this.eggsLeft > 0 && this.eggT <= 0) {
           this.eggT = 0.32;
           this.eggsLeft--;
-          const from = this.spinneret.clone();
+          const from = this.tmp3.copy(this.spinneret);
+          this.kick = 1;
           const a = this.yaw + Math.PI + (this.rng() - 0.5) * 2.6;
           const r = B.eggThrowMin + this.rng() * (B.eggThrowMax - B.eggThrowMin);
           const to = { x: this.x + Math.sin(a) * r, z: this.z + Math.cos(a) * r };
@@ -588,36 +445,40 @@ export class SpiderBoss extends Monster {
       case 'venom': {
         const wind = B.venomWindup;
         this.fangOpen = Math.min(1, this.t / wind);
-        this.cone.visible = true;
-        this.cone.position.set(this.x + Math.sin(this.yaw) * 1.3, this.ground + 0.35, this.z + Math.cos(this.yaw) * 1.3);
-        this.cone.rotation.y = this.yaw;
+        const cx = this.x + Math.sin(this.yaw) * 1.3;
+        const cz = this.z + Math.cos(this.yaw) * 1.3;
         if (this.t < wind) {
-          // Varselet vokser fram
-          const k = this.t / wind;
-          this.cone.scale.setScalar(B.venomRange * (0.3 + 0.7 * k));
-          this.coneMat.opacity = 0.22 + 0.3 * k + Math.sin(this.t * 30) * 0.06;
+          // Varselet vokser fram, og giften drypper fra kjevene
+          this.sfx.showCone(cx, this.ground + 0.35, cz, this.yaw, this.t / wind, false, this.t);
+          this.dripT -= dt;
+          if (this.dripT <= 0) {
+            this.dripT = 0.07;
+            const m = this.mouth;
+            w.goo.spawn({ x: m.x + (this.rng() - 0.5) * 0.5, y: m.y - 0.3, z: m.z + (this.rng() - 0.5) * 0.5, vx: 0, vy: -0.5, vz: 0, color: VENOM, life: 0.5, size: 0.1 + this.rng() * 0.06, gravity: 9 });
+          }
         } else {
           if (!this.sprayed) {
             this.sprayed = true;
             const m = this.mouth;
             this.sounds.spray(m.x, m.y, m.z, B.venomSpray);
           }
-          this.cone.scale.setScalar(B.venomRange);
-          this.coneMat.opacity = 0.55;
+          this.sfx.showCone(cx, this.ground + 0.35, cz, this.yaw, 1, true, this.t);
+          // Hodet feier fra side til side mens hun spruter
+          this.sweep = Math.sin((this.t - wind) * Math.PI * 2 * 1.1) * 0.24 * Math.min(1, (this.t - wind) * 6) * Math.min(1, (wind + B.venomSpray - this.t) * 6);
           // Sprut: grønne dråper i kjeglen
           const m = this.mouth;
           const n = Math.ceil(dt * 160);
           for (let i = 0; i < n; i++) {
             const a = this.yaw + (this.rng() * 2 - 1) * B.venomAngle;
             const s = 7 + this.rng() * 8;
-            w.goo.spawn({ x: m.x, y: m.y, z: m.z, vx: Math.sin(a) * s, vy: 1 + this.rng() * 2.5, vz: Math.cos(a) * s, color: VENOM.clone().multiplyScalar(0.7 + this.rng() * 0.5), life: 0.55 + this.rng() * 0.3, size: 0.13 + this.rng() * 0.12, gravity: 9, drag: 0.6 });
+            w.goo.spawn({ x: m.x, y: m.y, z: m.z, vx: Math.sin(a) * s, vy: 1 + this.rng() * 2.5, vz: Math.cos(a) * s, color: _col.copy(VENOM).multiplyScalar(0.7 + this.rng() * 0.5), life: 0.55 + this.rng() * 0.3, size: 0.13 + this.rng() * 0.12, gravity: 9, drag: 0.6 });
           }
-          if (w.playerAlive && inVenomCone(px - this.cone.position.x, pz - this.cone.position.z, this.yaw)) {
+          if (w.playerAlive && inVenomCone(px - cx, pz - cz, this.yaw)) {
             if (this.poisonT <= 0) this.poisonTick = 0;
             this.poisonT = B.venomTime;
           }
           if (this.t >= wind + B.venomSpray) {
-            this.cone.visible = false;
+            this.sfx.hideCone();
             this.toWalk();
           }
         }
@@ -635,14 +496,15 @@ export class SpiderBoss extends Monster {
             const bx = px + Math.cos(r.a1) * B.wallRadius;
             const bz = pz + Math.sin(r.a1) * B.wallRadius;
             this.webs.addWall(ax, az, bx, bz, w);
-            // Tråder som skytes ut til veggen
-            const from = this.spinneret;
-            for (let k = 0; k < 6; k++) {
-              const f = k / 5;
+            // Stramme silkelinjer skytes ut til toppen av hver vegg, med små dotter som følger etter
+            const from = this.tmp3.copy(this.spinneret);
+            this.sfx.silk(from, this.hitFrom.set(ax, w.groundAt(ax, az) + B.wallHeight, az));
+            for (let k = 0; k < 4; k++) {
+              const f = (k + 0.5) / 4;
               const tx = ax + (bx - ax) * f;
               const tz = az + (bz - az) * f;
               const s = 0.12 + this.rng() * 0.1;
-              w.dust.spawn({ x: from.x, y: from.y, z: from.z, vx: (tx - from.x) * 2.2 * s * 4, vy: 3, vz: (tz - from.z) * 2.2 * s * 4, color: new THREE.Color('#f3efff'), life: 0.5, size: 0.12, gravity: 6 });
+              w.dust.spawn({ x: from.x, y: from.y, z: from.z, vx: (tx - from.x) * 2.2 * s * 4, vy: 3, vz: (tz - from.z) * 2.2 * s * 4, color: SILK, life: 0.5, size: 0.12, gravity: 6 });
             }
           }
         }
@@ -677,7 +539,7 @@ export class SpiderBoss extends Monster {
       this.poisonT -= dt;
       this.poisonTick += dt;
       if (this.poisonTick >= 0.25) {
-        w.hurtPlayer(B.venomDps * maxHp * this.poisonTick, new THREE.Vector3(w.player.x, w.player.y + 1, w.player.z));
+        w.hurtPlayer(B.venomDps * maxHp * this.poisonTick, this.hitFrom.set(w.player.x, w.player.y + 1, w.player.z));
         this.poisonTick = 0;
       }
       if (this.rng() < dt * 16) {
@@ -688,17 +550,32 @@ export class SpiderBoss extends Monster {
     // Å komme borti henne gjør litt vondt
     if (w.playerAlive && edge < 0.15 && this.touchT <= 0) {
       this.touchT = B.touchEvery;
-      w.hurtPlayer(B.touchDamage * maxHp, new THREE.Vector3(this.x, w.player.y + 1, this.z));
+      w.hurtPlayer(B.touchDamage * maxHp, this.hitFrom.set(this.x, w.player.y + 1, this.z));
     }
+
+    // Små, lysende sporer driver opp fra soppene på ryggen
+    this.sporeT -= dt;
+    if (this.sporeT <= 0) {
+      this.sporeT = 0.3 + this.rng() * 0.15;
+      this.spore(w, 0.6);
+    }
+  }
+
+  /** En spore fra en tilfeldig sopp (i soppens farge). */
+  private spore(w: MonsterWorld, drift: number): void {
+    const color = this.model.capWorld(Math.floor(this.rng() * this.model.capCount), this.tmp3);
+    if (color.r + color.g + color.b < 0.15) return;
+    w.goo.spawn({ x: this.tmp3.x + (this.rng() - 0.5) * 0.2, y: this.tmp3.y, z: this.tmp3.z + (this.rng() - 0.5) * 0.2, vx: (this.rng() - 0.5) * drift, vy: 0.35 + this.rng() * 0.5, vz: (this.rng() - 0.5) * drift, color, life: 1.6 + this.rng() * 1.2, size: 0.07 + this.rng() * 0.05, gravity: -0.25, drag: 0.8 });
   }
 
   private start(a: SpiderAttack | 'bite' | 'stab' | 'rear', w: MonsterWorld): void {
     this.act = a;
     this.t = 0;
-    this.cone.visible = false;
+    this.sfx.hideCone();
     this.rear = 0;
+    this.sweep = 0;
     const c = this.centre();
-    this.ring.visible = false;
+    this.sfx.hideRing();
     this.stabLeg = null;
     const melee = this.rage ? B.meleeRage : 1;
     if (a === 'bite') {
@@ -745,83 +622,131 @@ export class SpiderBoss extends Monster {
   private toWalk(extra = 0): void {
     this.act = 'walk';
     this.t = 0;
-    this.ring.visible = false;
+    this.sfx.hideRing();
     this.stabLeg = null;
+    this.sweep = 0;
     this.nextAttack = (this.rage ? B.attackEveryRage : B.attackEvery) * (0.8 + this.rng() * 0.4) + extra;
-    this.cone.visible = false;
+    this.sfx.hideCone();
   }
 
-  protected dying(): void {
-    this.cone.visible = false;
-    this.ring.visible = false;
+  protected dying(dt: number, w: MonsterWorld): void {
+    this.sfx.clear();
     this.stabLeg = null;
     this.poisonT = 0;
+    this.sweep = 0;
+    // En sky av lysende sporer stiger opp mens soppene slukner og hun synker sammen
+    this.sporeT -= dt;
+    if (this.deadT < 2.4 && this.sporeT <= 0) {
+      this.sporeT = this.deadT < 0.8 ? 0.06 : 0.035;
+      this.spore(w, 1.4);
+      this.spore(w, 1.4);
+    }
+    // Til slutt synker hun ned i mosen i en sky av støv
+    if (this.deadT > 2.2 && this.rng() < dt * 40) {
+      const a = this.rng() * Math.PI * 2;
+      const r = 1 + this.rng() * 3;
+      const cx = this.x - Math.sin(this.yaw) * 0.8;
+      const cz = this.z - Math.cos(this.yaw) * 0.8;
+      w.dust.spawn({ x: cx + Math.cos(a) * r, y: this.ground + 0.2 + this.rng() * 0.6, z: cz + Math.sin(a) * r, vx: Math.cos(a) * 1.2, vy: 0.6 + this.rng() * 1.2, vz: Math.sin(a) * 1.2, color: this.rng() < 0.5 ? EARTH_LIGHT : EARTH, life: 0.9 + this.rng() * 0.5, size: 0.3 + this.rng() * 0.25, gravity: 0.6, drag: 1 });
+    }
   }
 
   // --- Tegning ----------------------------------------------------------------
 
   update(dt: number, camera: THREE.Camera): void {
     super.update(dt, camera);
-    this.breathe += dt;
-    const dead = this.dead ? Math.min(1, this.deadT / 1.2) : 0;
     const r = this.rage ? Math.min(1, this.rageT / B.rageBlend) : 0;
-    // Kroppen: puster, reiser seg, bakkroppen vippes
-    this.torso.rotation.x = -this.rear * 0.55 + dead * 0.15 + this.dip * 0.28;
+    const dead = this.dead;
+    // Til slutt synker hun ned i mosen (se dying)
+    const under = dead ? Math.min(1, Math.max(0, (this.deadT - 2.2) / 1)) : 0;
+    const underE = under * under * (3 - 2 * under);
+
+    // Det som faller til ro av seg selv
     if (this.act !== 'bite' || this.t > B.biteWindup + 0.16) this.dip *= Math.max(0, 1 - dt * 5);
-    this.torso.position.y = -dead * 1.2 + Math.sin(this.breathe * 2.2) * 0.03;
-    const abdTarget = this.dead ? -0.2 : this.abdTilt;
-    this.abdomen.rotation.x += (-abdTarget * 0.6 - this.abdomen.rotation.x) * Math.min(1, dt * 8);
     if (this.act !== 'volley' && this.act !== 'eggs') this.abdTilt *= Math.max(0, 1 - dt * 4);
-    for (const [i, jaw] of this.fangs.entries()) jaw.rotation.z = (i === 0 ? 1 : -1) * this.fangOpen * 0.45;
     if (this.act !== 'bite' && this.act !== 'venom') this.fangOpen *= Math.max(0, 1 - dt * 6);
-    // Øynene og soppene gløder (rødt når hun er sint)
-    this.eyeMat.userData.glow = 1.2 + r * 0.8 + (this.act !== 'walk' ? 0.4 : 0);
-    for (const c of this.capMats) {
-      c.m.color.copy(c.base).lerp(RAGE_CAP, r * 0.8);
-      c.m.emissive.copy(c.m.color);
-      c.m.userData.glow = (0.7 + Math.sin(this.breathe * (1.6 + r * 3) + c.phase) * 0.3) * (1 - dead * 0.9) + r * 0.3;
-    }
-    this.spinMat.userData.glow = this.act === 'volley' ? 0.9 : 0.1;
-    // Et svakt rødt skjær i kroppen når hun er sint (soppene og øynene gjør resten)
-    this.bodyMat.emissive.setRGB(0.5, 0.04, 0.05);
-    this.bodyMat.userData.glow = r * 0.12;
+    this.kick = Math.max(0, this.kick - dt * 7);
+    const venom = this.act === 'venom' && !dead;
+    this.crouch += ((venom ? 1 : 0) - this.crouch) * Math.min(1, dt * 5);
+    const flare = this.act === 'rear' && this.t < 1.4 && !dead ? 1 : 0;
+    this.flare += (flare - this.flare) * Math.min(1, dt * (flare ? 7 : 2.5));
+    if (!venom) this.sweep *= Math.max(0, 1 - dt * 8);
+
+    const s = this.look;
+    s.rear = this.rear;
+    s.dip = this.dip + this.crouch * 0.55;
+    s.abdTilt = this.abdTilt;
+    s.fangOpen = this.fangOpen;
+    s.rage = r;
+    s.dead = dead ? this.deadT : -1;
+    // Øynene blusser opp når hun går til angrep, mest rett før bittet
+    const biteWind = this.act === 'bite' && this.t < B.biteWindup ? this.t / B.biteWindup : 0;
+    s.eyeGlow = 1.2 + r * 0.8 + (this.act !== 'walk' ? 0.4 : 0) + biteWind * 0.9;
+    s.spinGlow = this.act === 'volley' ? 0.25 + 1.5 * Math.min(1, this.t / (B.volleyWindup * 0.8)) : this.act === 'eggs' ? 0.5 : 0.1;
+    s.sweep = this.sweep;
+    s.kick = this.kick;
+    s.flare = this.flare;
+    s.speed = Math.hypot(this.vx, this.vz);
+    this.model.body.position.y = -underE * 1.5;
+    this.model.body.scale.setScalar(1 - underE * 0.3);
+    this.model.update(dt, s);
+
+    // Glimt: på hoggtennene rett før bittet, og på kloa mens beinet holdes oppe
+    if (biteWind > 0) {
+      const m = this.model.mouth.getWorldPosition(this.tmp3);
+      this.sfx.glint(0, m.x, m.y - 0.25, m.z, Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, (biteWind - 0.45) / 0.5)))));
+    } else this.sfx.glint(0, 0, 0, 0, 0);
 
     // Beina: føttene står, og flyttes i to grupper når de kommer for langt fra der de vil stå
     const root = this.root.position;
     const yaw = this.yaw;
     const sn = Math.sin(yaw);
     const cs = Math.cos(yaw);
-    const speed = Math.hypot(this.vx, this.vz);
+    const speed = s.speed;
     const stepTime = Math.max(0.16, 0.32 - speed * 0.035);
+    const torsoY = this.model.torso.position.y - underE * 1.5;
     const groupBusy = [0, 0];
+    let claw = 0;
+    let curlE = 0;
     for (const l of this.legs) if (l.stepT >= 0) groupBusy[l.group]++;
-    for (const l of this.legs) {
+    for (let i = 0; i < this.legs.length; i++) {
+      const l = this.legs[i]!;
       // Hofta i verden (forkroppen kan reise seg)
-      const hip = this.tmp.set(l.hip.x, l.hip.y + this.torso.position.y + (l.hip.z > 0.3 ? this.rear * 0.9 : 0), l.hip.z);
+      const front = l.hip.z > 0.3;
+      const hip = this.tmp.set(l.hip.x, l.hip.y + torsoY + (front ? this.rear * 0.9 : 0), l.hip.z);
       const hx = root.x + hip.x * cs + hip.z * sn;
       const hz = root.z - hip.x * sn + hip.z * cs;
       const hy = root.y + hip.y;
-      if (this.dead) {
-        // Beina krøller seg sammen under henne
-        const ix = root.x + l.rest.x * 0.25 * cs + l.rest.z * 0.25 * sn;
-        const iz = root.z - l.rest.x * 0.25 * sn + l.rest.z * 0.25 * cs;
-        l.foot.lerp(this.tmp2.set(ix, hy - 0.4, iz), Math.min(1, dt * 3));
+      if (dead) {
+        // Det siste rykket: beina spriker stivt ut. Så gir de etter, legger seg slapt på mosen og trekker seg litt inn mot kroppen.
+        const curl = Math.min(1, Math.max(0, (this.deadT - 0.8) / 1.4));
+        curlE = curl * curl * (3 - 2 * curl);
+        const k = 1.12 - 0.34 * curlE;
+        const ix = root.x + l.rest.x * k * cs + l.rest.z * k * sn;
+        const iz = root.z - l.rest.x * k * sn + l.rest.z * k * cs;
+        const shake = this.deadT < 0.8 ? Math.sin(this.deadT * 46 + i * 2.4) * 0.12 * (1 - this.deadT / 0.8) : Math.sin(this.deadT * 31 + i * 1.9) * 0.05 * (1 - curl);
+        const floor = this.groundAtCache(ix, iz, root.y);
+        l.foot.lerp(this.tmp2.set(ix, floor + 0.12 + shake + (this.deadT < 0.4 ? 0.5 * (1 - this.deadT / 0.4) : 0) - underE * 0.8, iz), Math.min(1, dt * (this.deadT < 0.8 ? 12 : 4)));
       } else {
         // Der foten vil stå: litt foran når hun går
         const wx = root.x + l.rest.x * cs + l.rest.z * sn + this.vx * 0.32;
         const wz = root.z - l.rest.x * sn + l.rest.z * cs + this.vz * 0.32;
-        const wantFront = l.hip.z > 0.3 && this.rear > 0.2;
+        const wantFront = front && this.rear > 0.2;
         if (l === this.stabLeg) {
-          // Beinstikket: løftes høyt over deg, så rett ned
+          // Beinstikket: løftes høyt og trekkes tilbake som et spyd med kneet rett opp, så rett ned
           l.stepT = -1;
           const wind = B.stabWindup;
           const tx = this.stabAt.x - hx;
           const tz = this.stabAt.z - hz;
           const tl = Math.hypot(tx, tz) || 1;
-          const reach = Math.min(tl * 0.7, 3.4);
-          const up = this.tmp2.set(hx + (tx / tl) * reach, hy + 2.6, hz + (tz / tl) * reach);
-          if (this.t < wind) l.foot.lerp(up, Math.min(1, dt * 9));
-          else if (this.t < wind + 0.07) l.foot.lerpVectors(up, this.stabAt, (this.t - wind) / 0.07);
+          const reach = Math.min(tl * 0.5, 2.6);
+          const quiver = Math.sin(this.t * 38) * 0.05 * Math.min(1, this.t / wind);
+          const up = this.tmp2.set(hx + (tx / tl) * reach, hy + 3.1 + quiver, hz + (tz / tl) * reach);
+          if (this.t < wind) {
+            l.foot.lerp(up, Math.min(1, dt * 9));
+            claw = Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, (this.t / wind - 0.35) / 0.6))));
+            this.sfx.glint(1, l.foot.x, l.foot.y, l.foot.z, claw);
+          } else if (this.t < wind + 0.07) l.foot.lerpVectors(up, this.stabAt, (this.t - wind) / 0.07);
           else l.foot.copy(this.stabAt);
         } else if (l.stepT >= 0) {
           l.stepT += dt / stepTime;
@@ -837,8 +762,14 @@ export class SpiderBoss extends Monster {
             }
           }
         } else if (wantFront) {
-          // Frambeina i lufta mens hun reiser seg
-          l.foot.lerp(this.tmp2.set(hx + Math.sin(yaw) * 1.6, hy + 1.2, hz + Math.cos(yaw) * 1.6), Math.min(1, dt * 6));
+          // Frambeina i lufta mens hun reiser seg: truende foran bittet, sprikende bredt når hun spinner nettvegger
+          const wide = this.act === 'rear';
+          const first = l.pair === 0;
+          const fwd = wide ? (first ? 1.3 : 1.9) : first ? 1.9 : 1.3;
+          const up = wide ? (first ? 3.5 : 1.5) : first ? 1.7 : 0.8;
+          const out = l.side * (wide ? (first ? 2.1 : 2.9) : first ? 0.7 : 1.5);
+          const wave = Math.sin(this.time * 7 + i * 1.7) * (wide ? 0.22 : 0.1);
+          l.foot.lerp(this.tmp2.set(hx + sn * fwd + cs * out, hy + up + wave, hz + cs * fwd - sn * out), Math.min(1, dt * 7));
         } else {
           const far = Math.hypot(l.foot.x - wx, l.foot.z - wz);
           const other = l.group === 0 ? 1 : 0;
@@ -856,15 +787,18 @@ export class SpiderBoss extends Monster {
           }
         }
       }
-      // Kneet: opp og litt ut
-      const out = this.tmp2.set(l.foot.x - hx, 0, l.foot.z - hz).normalize().multiplyScalar(0.25);
-      out.y = 1;
+      // Kneet: opp og litt ut. Når hun er død faller knærne ned til siden, så beina blir liggende flatt.
+      const out = this.tmp2.set(l.foot.x - hx, 0, l.foot.z - hz).normalize();
+      const ox = out.x;
+      const oz = out.z;
+      const flop = l.pair < 2 ? 1 : -1;
+      out.set(ox * 0.25 * (1 - curlE) - oz * l.side * flop * curlE, 1 - curlE * 0.72, oz * 0.25 * (1 - curlE) + ox * l.side * flop * curlE);
       const knee = kneeAt({ x: hx, y: hy, z: hz }, l.foot, THIGH, SHIN, out);
-      this.bone(l.thigh, hx, hy, hz, knee.x, knee.y, knee.z);
-      this.bone(l.shin, knee.x, knee.y, knee.z, l.foot.x, l.foot.y, l.foot.z);
-      l.knee.position.set(knee.x, knee.y, knee.z);
+      this.model.setLeg(i, hx, hy, hz, knee.x, knee.y, knee.z, l.foot.x, l.foot.y, l.foot.z);
     }
+    if (claw <= 0) this.sfx.glint(1, 0, 0, 0, 0);
     this.stepSoundT -= dt;
+    this.sfx.update(dt, camera);
   }
 
   /** Bakkehøyden der en fot skal stå (vi har ikke verden her, så den hentes fra fotens nabo). */
@@ -875,25 +809,9 @@ export class SpiderBoss extends Monster {
   /** Settes av Monsters, så beina kan finne bakken mellom fysikk-stegene. */
   groundFn: ((x: number, z: number) => number) | null = null;
 
-  /** Legger et bein-ledd fra a til b. */
-  private bone(m: THREE.Mesh, ax: number, ay: number, az: number, bx: number, by: number, bz: number): void {
-    const dx = bx - ax;
-    const dy = by - ay;
-    const dz = bz - az;
-    const len = Math.hypot(dx, dy, dz) || 1e-3;
-    m.position.set(ax, ay, az);
-    this.q.setFromUnitVectors(UP, this.tmp2.set(dx / len, dy / len, dz / len));
-    m.quaternion.copy(this.q);
-    m.scale.set(1, len, 1);
-  }
-
   dispose(): void {
     super.dispose();
-    this.coneMat.dispose();
-    this.cone.geometry.dispose();
-    this.ringMat.dispose();
-    this.ringFillMat.dispose();
-    for (const c of this.ring.children) (c as THREE.Mesh).geometry.dispose();
-    (this.cone.children[0] as THREE.Mesh).geometry.dispose();
+    this.model.dispose();
+    this.sfx.dispose();
   }
 }

@@ -5,7 +5,8 @@ import { Apprentice } from './Apprentice';
 import { BODY } from './ApprenticeModel';
 import { blend, CLIPS, footPath, GAITS, gaitSpeed, STAND, type ClipName } from './poses';
 
-describe('lærlingen', () => {
+// Å bygge modellen tar et par sekunder uten skjermkort, så testene får god tid
+describe('lærlingen', { timeout: 20000 }, () => {
   it('står med føttene på bakken og er omtrent 1,75 m høy', () => {
     const who = new Apprentice();
     for (let i = 0; i < 30; i++) who.update(1 / 60);
@@ -32,15 +33,20 @@ describe('lærlingen', () => {
 
   it('alle animasjonene gir gyldige positurer hele veien', () => {
     const who = new Apprentice();
+    // Teller feil i stedet for én sjekk per tall, så testen ikke blir treg
     for (const name of Object.keys(CLIPS) as ClipName[]) {
+      let bad = 0;
       who.play(name);
       for (let i = 0; i < 150; i++) {
         who.update(1 / 60);
         const p = who.pose as unknown as Record<string, number | number[]>;
-        for (const v of Object.values(p)) for (const n of typeof v === 'number' ? [v] : v) expect(Number.isFinite(n)).toBe(true);
-        expect(Math.hypot(...who.pose.staffDir)).toBeCloseTo(1, 4);
+        for (const v of Object.values(p)) for (const n of typeof v === 'number' ? [v] : v) if (!Number.isFinite(n)) bad++;
+        if (Math.abs(Math.hypot(...who.pose.staffDir) - 1) > 1e-4) bad++;
       }
-      who.model.root.traverse((o) => expect(Number.isFinite(o.quaternion.x + o.quaternion.w)).toBe(true));
+      who.model.root.traverse((o) => {
+        if (!Number.isFinite(o.quaternion.x + o.quaternion.w)) bad++;
+      });
+      expect(bad, name).toBe(0);
     }
   });
 
