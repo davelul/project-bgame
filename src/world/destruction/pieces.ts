@@ -27,6 +27,19 @@ export type PieceMaterial =
   | 'green'
   | 'ember'
   | 'potion'
+  // Malte props (kasser, tønner og knusbare steiner, se world/props)
+  | 'oak'
+  | 'oakDark'
+  | 'oakLight'
+  | 'hoopIron'
+  | 'granite'
+  | 'slate'
+  | 'crackCoal'
+  | 'mossProp'
+  | 'crystal'
+  | 'mushroom'
+  | 'stem'
+  | 'burnt'
   // Hyttene (se buildings/looks.ts): malt med fargene i hver hjørne-/flate-bit
   | 'log'
   | 'beam'
@@ -61,7 +74,19 @@ interface PieceExtras {
   tint?: string;
 }
 
-export interface BoxPiece extends PieceExtras {
+/**
+ * Felles for alle biter. `decor` = bare pynt (nagler, runer, sopp): tegnes
+ * på den hele tingen, men blir ikke til en løs bit og kuttes ikke.
+ */
+interface PieceBase extends PieceExtras {
+  pos: [number, number, number];
+  /** Rotasjon (Euler XYZ, radianer). */
+  rot: [number, number, number];
+  material: PieceMaterial;
+  decor?: boolean;
+}
+
+export interface BoxPiece extends PieceBase {
   shape: 'box';
   /** Halve størrelser (x, y, z). */
   half: [number, number, number];
@@ -71,7 +96,7 @@ export interface BoxPiece extends PieceExtras {
   material: PieceMaterial;
 }
 
-export interface CylinderPiece extends PieceExtras {
+export interface CylinderPiece extends PieceBase {
   shape: 'cylinder';
   radius: number;
   halfHeight: number;
@@ -80,7 +105,7 @@ export interface CylinderPiece extends PieceExtras {
   material: PieceMaterial;
 }
 
-export interface HullPiece extends PieceExtras {
+export interface HullPiece extends PieceBase {
   shape: 'hull';
   /** Punkter i bitens eget koordinatsystem (x, y, z, x, y, z, …). */
   points: number[];
@@ -90,7 +115,7 @@ export interface HullPiece extends PieceExtras {
 }
 
 /** En ring som ligger flatt (rundt y-aksen), som jernbåndene på en tønne. */
-export interface RingPiece extends PieceExtras {
+export interface RingPiece extends PieceBase {
   shape: 'ring';
   radius: number;
   tube: number;
@@ -99,7 +124,29 @@ export interface RingPiece extends PieceExtras {
   material: PieceMaterial;
 }
 
-export type PieceSpec = BoxPiece | CylinderPiece | HullPiece | RingPiece;
+/**
+ * En buet tønnestav: står langs y, bredden langs x og tykkelsen langs z
+ * (utover). Buker `bulge` m utover på midten, og smalner til `taper` av
+ * bredden i endene, så stavene til sammen blir en ekte tønne.
+ */
+export interface StavePiece extends PieceBase {
+  shape: 'stave';
+  halfW: number;
+  halfHeight: number;
+  thick: number;
+  bulge: number;
+  taper: number;
+}
+
+/** Et flatt jernbånd rundt y-aksen (høyde `halfHeight`*2, tykkelse `thick`). */
+export interface BandPiece extends PieceBase {
+  shape: 'band';
+  radius: number;
+  halfHeight: number;
+  thick: number;
+}
+
+export type PieceSpec = BoxPiece | CylinderPiece | HullPiece | RingPiece | StavePiece | BandPiece;
 
 /** Kasse av planker: to planker per side, topp og bunn, og fire hjørnestolper. */
 export function cratePieces(size: number): PieceSpec[] {
@@ -228,6 +275,8 @@ export function pieceReach(p: PieceSpec): number {
   if (p.shape === 'box') return centre + Math.hypot(...p.half);
   if (p.shape === 'cylinder') return centre + Math.hypot(p.radius, p.halfHeight);
   if (p.shape === 'ring') return centre + p.radius + p.tube;
+  if (p.shape === 'band') return centre + Math.hypot(p.radius + p.thick, p.halfHeight);
+  if (p.shape === 'stave') return centre + Math.hypot(p.halfW, p.halfHeight, p.thick + p.bulge);
   let m = 0;
   for (let i = 0; i < p.points.length; i += 3) m = Math.max(m, Math.hypot(p.points[i], p.points[i + 1], p.points[i + 2]));
   return centre + m;

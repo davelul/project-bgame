@@ -154,6 +154,7 @@ function reach(p: PieceSpec): number {
   if (p.shape === 'box') return Math.max(...p.half);
   if (p.shape === 'cylinder') return Math.max(p.radius, p.halfHeight);
   if (p.shape === 'ring') return p.radius + p.tube;
+  if (p.shape !== 'hull') return Math.max(p.halfHeight, p.shape === 'band' ? p.radius + p.thick : p.halfW);
   let m = 0;
   for (let i = 0; i < p.points.length; i += 3) m = Math.max(m, Math.hypot(p.points[i], p.points[i + 1], p.points[i + 2]));
   return m;
