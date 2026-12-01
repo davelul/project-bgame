@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 import { ApprenticeModel, BODY, type DangleSpec } from './ApprenticeModel';
+import { ECLIPSE_T } from '../../magic/eclipseMath';
 import { castDuration, castOver, CLIPS, FINGERS, GAITS, STAND, type CastKind, type ClipName, type Pose, type Vec } from './poses';
 
 /**
@@ -409,7 +410,7 @@ export class Apprentice {
       else target = castOver(target, this.castKind, this.castT, this.time, this.castLevel);
     }
     // Et kast er kjappere enn fjærene: staven og armene får henge mindre etter mens det snerter til
-    const snappy = this.castKind !== null && this.castKind !== 'charge' && this.castKind !== 'cutAim' && this.castT < 0.4;
+    const snappy = this.castKind === 'eclipse' ? this.castT > ECLIPSE_T.release && this.castT < ECLIPSE_T.release + 0.4 : this.castKind !== null && this.castKind !== 'charge' && this.castKind !== 'cutAim' && this.castT < 0.4;
     this.haste += ((snappy ? 2.4 : 1) - this.haste) * Math.min(1, dt * (snappy ? 40 : 6));
     this.pose = this.follow(target, dt);
     this.apply(this.pose, dt);

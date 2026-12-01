@@ -18,6 +18,12 @@ export class CameraRig {
   forceThird = false;
   /** Minste avstand bak magikeren i tredjeperson (f.eks. når Slimkongen har slukt deg, så du ser ham utenfra). */
   pullBack = 0;
+  /**
+   * Filmatisk overstyring (ultimaten Eclipse): tilt, avstand bak og ekstra
+   * synsfelt blandes inn med `weight` (0–1), og øyet følger `rise` (m) opp
+   * når magikeren svever. Tvinger tredjeperson mens den er på.
+   */
+  readonly cine = { weight: 0, pitch: 0, back: 4.2, fov: 0, rise: 0 };
   /** Ønsket avstand bak spilleren i tredjeperson (musehjul). */
   thirdDistance = 4.2;
   /** Grunnfølsomhet, ganges med spillerens innstilling. */
@@ -92,7 +98,8 @@ export class CameraRig {
   }
 
   update(feet: THREE.Vector3, speed: number, grounded: boolean, sprinting: boolean, dt: number, exclude: RAPIER.Collider): void {
-    const target = this.mode === 'third' || this.forceThird ? 1 : 0;
+    const cw = this.cine.weight;
+    const target = this.mode === 'third' || this.forceThird || cw > 0.01 ? 1 : 0;
     this.blend += (target - this.blend) * Math.min(1, dt * 10);
     if (Math.abs(this.blend - target) < 0.001) this.blend = target;
 
@@ -104,14 +111,15 @@ export class CameraRig {
     const sway = Math.cos(this.bobPhase * 0.5) * 0.03 * this.bobAmount * (1 - this.blend);
     this.landDip += (0 - this.landDip) * Math.min(1, dt * 7);
 
-    const eye = new THREE.Vector3(feet.x, feet.y + BODY.eyeHeight + bob - this.landDip, feet.z);
-    const rot = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ'));
+    const eye = new THREE.Vector3(feet.x, feet.y + BODY.eyeHeight + bob - this.landDip + this.cine.rise, feet.z);
+    const pitch = this.pitch + (this.cine.pitch - this.pitch) * cw;
+    const rot = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, this.yaw, 0, 'YXZ'));
 
     // Tredjeperson: litt over skulderen og bak
     const shoulder = new THREE.Vector3(0.45, 0.15, 0).applyQuaternion(rot).multiplyScalar(this.blend);
     const pivot = eye.clone().add(shoulder);
     const back = new THREE.Vector3(0, 0, 1).applyQuaternion(rot);
-    let wanted = Math.max(this.thirdDistance, this.pullBack) * this.blend;
+    let wanted = (Math.max(this.thirdDistance, this.pullBack) * (1 - cw) + this.cine.back * cw) * this.blend;
 
     // Ikke la kameraet gå gjennom trær og steiner
     if (wanted > 0.01) {
@@ -142,7 +150,7 @@ export class CameraRig {
     this.fovKick *= Math.exp(-dt * 6);
     if (this.fovKick < 0.05) this.fovKick = 0;
     this.smoothFov += (fov - this.smoothFov) * Math.min(1, dt * 6);
-    const wantFov = this.smoothFov + this.fovKick;
+    const wantFov = this.smoothFov + this.fovKick + this.cine.fov * cw;
     if (Math.abs(this.camera.fov - wantFov) > 0.01) {
       this.camera.fov = wantFov;
       this.camera.updateProjectionMatrix();

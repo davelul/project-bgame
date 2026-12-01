@@ -15,6 +15,11 @@ import { Fireball } from '../magic/Fireball';
 import { FireCast } from '../magic/FireCast';
 import { ForceBlast } from '../magic/ForceBlast';
 import { PostFx } from '../render/PostFx';
+import { Eclipse } from '../magic/Eclipse';
+import { EclipseFx, KIT_HEIGHT, rockGeometry, TreeKit, type EclipseSource } from '../magic/EclipseFx';
+import { ECLIPSE, ECLIPSE_T, type EclipseCam, type EclipseScreen } from '../magic/eclipseMath';
+import { lineMaterial, ramp } from '../player/apprentice/build';
+import type { Monster } from '../enemies/Monster';
 import { Monsters } from '../enemies/Monsters';
 import type { MonsterWorld } from '../enemies/Monster';
 import { SPIDER_COLORS } from '../enemies/Spider';
@@ -134,8 +139,126 @@ const cutTo = new THREE.Vector3();
 /** Hvor lenge knappen har vært holdt i kuttet (s), eller −1. */
 let cutHeld = -1;
 
+// --- Eclipse: en skog å rive opp, og monstre over hele enga -------------------------
+const eclipse = new Eclipse();
+const eclipseFx = new EclipseFx(() => 0);
+scene.add(eclipseFx.group);
+const ECL_TARGET = new THREE.Vector3(0, 0, -32);
+const forestTrees: { x: number; z: number; h: number }[] = [];
+const forestRocks: { x: number; z: number; r: number }[] = [];
+{
+  const rng = createRng(31);
+  // Trær rundt enga (ikke i veien for utsikten mot der planeten treffer)
+  while (forestTrees.length < 56) {
+    const a = rng() * Math.PI * 2;
+    const d = 9 + Math.pow(rng(), 0.7) * 70;
+    const x = Math.cos(a) * d;
+    const z = Math.sin(a) * d - 14;
+    if (Math.abs(x) < 7 && z < 4 && z > -40) continue;
+    if (forestTrees.some((t) => Math.hypot(t.x - x, t.z - z) < 3.5)) continue;
+    if (forestTrees.some((t) => Math.hypot(t.x - x, t.z - z) < 5)) continue;
+    forestTrees.push({ x, z, h: 9 + rng() * 7 });
+  }
+  while (forestRocks.length < 60) {
+    const a = rng() * Math.PI * 2;
+    const d = 5 + Math.pow(rng(), 0.8) * 40;
+    const x = Math.cos(a) * d;
+    const z = Math.sin(a) * d - 12;
+    if (Math.abs(x) < 2.5 && z < 2 && z > -12) continue;
+    forestRocks.push({ x, z, r: 0.35 + rng() * rng() * 1.3 });
+  }
+}
+const toonV = () => new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp });
+const rockGeo = rockGeometry(5);
+const treeKit = new TreeKit();
+const forestGroup = new THREE.Group();
+const forestObjs = forestTrees.map((t, i) => {
+  const tree = treeKit.make(i * 7 + 1);
+  tree.position.set(t.x, 0, t.z);
+  tree.rotation.y = i * 2.4;
+  forestGroup.add(tree);
+  return tree;
+});
+const forestStones = new THREE.InstancedMesh(rockGeo, toonV(), forestRocks.length);
+const forestStoneLines = new THREE.InstancedMesh(rockGeo, lineMaterial('#2c241e', 0.035), forestRocks.length);
+forestStones.castShadow = forestStones.receiveShadow = true;
+const placeForest = (show: boolean) => {
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  forestTrees.forEach((t, i) => {
+    forestObjs[i]!.scale.setScalar(t.h / KIT_HEIGHT);
+    forestObjs[i]!.visible = show;
+  });
+  forestRocks.forEach((r, i) => {
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), i * 1.7);
+    m.compose(new THREE.Vector3(r.x, r.r * 0.35, r.z), q, new THREE.Vector3().setScalar(show ? r.r : 1e-4));
+    forestStones.setMatrixAt(i, m);
+    forestStoneLines.setMatrixAt(i, m);
+  });
+  for (const x of [forestStones, forestStoneLines]) {
+    x.instanceMatrix.needsUpdate = true;
+    x.computeBoundingSphere();
+  }
+};
+placeForest(true);
+scene.add(forestGroup, forestStones, forestStoneLines);
+forestGroup.visible = forestStones.visible = forestStoneLines.visible = false;
+const hideOne = (mesh: THREE.InstancedMesh, lines: THREE.InstancedMesh, i: number) => {
+  const m = new THREE.Matrix4().makeScale(1e-4, 1e-4, 1e-4);
+  mesh.setMatrixAt(i, m);
+  lines.setMatrixAt(i, m);
+  mesh.instanceMatrix.needsUpdate = lines.instanceMatrix.needsUpdate = true;
+};
+eclipseFx.cb = {
+  uproot: (s) => {
+    if (s.index === undefined) return;
+    if (s.kind === 'tree') forestObjs[s.index]!.visible = false;
+    else hideOne(forestStones, forestStoneLines, s.index);
+  },
+  dust: (x, y, z, size) => {
+    for (let i = 0; i < 10 + size * 14; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 1 + Math.random() * 3;
+      goo.spawn({ x, y: y + 0.2, z, vx: Math.cos(a) * sp, vy: 2 + Math.random() * 4, vz: Math.sin(a) * sp, color: new THREE.Color(Math.random() < 0.6 ? '#7a5a3c' : '#a08868'), life: 0.6 + Math.random() * 0.6, size: 0.15 + Math.random() * 0.2, gravity: 9 });
+    }
+  },
+};
+function eclipseSources(): EclipseSource[] {
+  const out: EclipseSource[] = [];
+  forestTrees.forEach((t, i) => {
+    if (Math.hypot(t.x, t.z) < ECLIPSE.gatherRadius && out.filter((o) => o.kind === 'tree').length < ECLIPSE.maxTrees) out.push({ kind: 'tree', x: t.x, y: 0, z: t.z, size: t.h, index: i });
+  });
+  forestRocks.forEach((r, i) => {
+    if (Math.hypot(r.x, r.z) < ECLIPSE.gatherRadius) out.push({ kind: 'rock', x: r.x, y: r.r * 0.35, z: r.z, size: r.r * 1.6, index: i });
+  });
+  // Og jord og stein som rives opp av bakken der det ikke står noe
+  const rng = createRng(9);
+  for (let i = 0; i < 26; i++) {
+    const a = rng() * Math.PI * 2;
+    const d = 6 + rng() * 26;
+    out.push({ kind: 'rock', x: Math.cos(a) * d, y: 0, z: Math.sin(a) * d - 10, size: 0.5 + rng() * 1.1 });
+  }
+  return out;
+}
+const hitBosses = new Set<Monster>();
+let eclipseKind: 'full' | 'break' = 'full';
+let eclipseDark = 0;
+const eclCam: EclipseCam = { weight: 0, pitch: 0, back: 4.4, fov: 0 };
+const eclScreen: EclipseScreen = { sun: 0, lens: 0, lines: 0, duo: 0, invert: 0, flash: 0, aberr: 0 };
+function populateWide(): void {
+  monsters.clear();
+  swarm.clear();
+  const rng = Math.random;
+  for (let i = 0; i < 4; i++) monsters.spawnTroll(TROLL_SKINS[i % TROLL_SKINS.length]!, new THREE.Vector3(-14 + i * 9, 0.1, -26 - rng() * 14), rng);
+  for (let i = 0; i < 6; i++) monsters.spawnSpider(SPIDER_COLORS[i % SPIDER_COLORS.length]!, new THREE.Vector3(-20 + i * 8, 0.1, -14 - rng() * 30), rng);
+  const cols = ['#6fd36a', '#58c7e8', '#f28fd0', '#f2c94c'];
+  for (let i = 0; i < 10; i++) monsters.spawnSlime(rng() < 0.5 ? 2 : 1, cols[i % 4]!, new THREE.Vector3(-24 + rng() * 48, 0.1, -8 - rng() * 40), rng);
+  const kinds = ['slimeling', 'spiderling', 'beetle'] as const;
+  for (let i = 0; i < 160; i++) swarm.spawn(kinds[i % 3]!, -30 + Math.random() * 60, 0, -4 - Math.random() * 50);
+}
+
 // --- Regissøren ---------------------------------------------------------------------
-type Spell = 'force' | 'fire' | 'fizzle' | 'cutSide' | 'cutDiagonal' | 'cutDown';
+type Spell = 'force' | 'fire' | 'fizzle' | 'cutSide' | 'cutDiagonal' | 'cutDown' | 'eclipse' | 'eclipseBreak';
 let spell: Spell = 'force';
 let running = false;
 let again = 0.6;
@@ -145,6 +268,7 @@ let held = -1;
 /** Sikter han i bakken foran steinen (for å vise svimerket)? */
 let atGround = false;
 const aimPoint = () => (atGround ? aim.set(0, 0, -6.5) : aim.copy(TARGET).setY(1.25));
+const chest = new THREE.Vector3();
 const tip = new THREE.Vector3();
 const palm = new THREE.Vector3();
 const aim = new THREE.Vector3();
@@ -221,6 +345,33 @@ function direct(dt: number, real: number): void {
   }
   cutFx.update(dt);
   cutMagic.update(real, true, false, false);
+  // Eclipse: knappen holdes (eller slippes for tidlig), og nedslaget tar alle monstrene
+  if ((spell === 'eclipse' || spell === 'eclipseBreak') && again <= 0 && eclipse.phase === 'idle') {
+    eclipseKind = spell === 'eclipse' ? 'full' : 'break';
+    placeForest(true);
+    populateWide();
+    hitBosses.clear();
+    eclipse.begin();
+    who.group.updateMatrixWorld(true);
+    eclipseFx.start(HOME, ECL_TARGET, camera.position, eclipseSources());
+    who.cast('eclipse');
+    again = 3.5;
+  }
+  if (eclipseKind === 'break' && eclipse.channeling && eclipse.t > 3.3) {
+    eclipse.letGo();
+    eclipseFx.breakOff();
+    who.stopCast();
+  }
+  const beat = eclipse.tick(real);
+  if (eclipse.phase !== 'idle' && eclipse.t >= ECLIPSE_T.impact && eclipseKind === 'full') {
+    const r = eclipseFx.waveRadius;
+    eclipseFx.vapor(monsters.eclipse(ECL_TARGET.x, ECL_TARGET.z, r, ECLIPSE.bossShare, hitBosses));
+    eclipseFx.vapor(swarm.eclipse(ECL_TARGET.x, ECL_TARGET.z, r));
+  }
+  if (beat === 'done') again = 2.5;
+  who.group.updateMatrixWorld(true);
+  who.model.joints.spine.getWorldPosition(chest);
+  eclipseFx.update(eclipse.phase === 'idle' ? ECLIPSE_T.end + 2 : eclipse.t, dt, camera, chest);
   who.setLoop(running ? 'run' : 'idle');
 }
 /** Etter at figuren er flyttet: flammen følger hånden, og ildkula skytes når den er på staven. */
@@ -237,13 +388,15 @@ controls.enableDamping = true;
 controls.minDistance = 0.6;
 controls.maxDistance = 40;
 controls.maxPolarAngle = Math.PI * 0.52;
-type Cam = 'behind' | 'side' | 'close' | 'impact' | 'front';
+type Cam = 'game' | 'behind' | 'side' | 'close' | 'impact' | 'front' | 'valley';
 const CAMS: Record<Cam, { label: string; pos: [number, number, number]; target: [number, number, number] }> = {
   behind: { label: 'Behind (in game)', pos: [0.9, 2.5, 4.6], target: [0, 1.5, -4] },
   side: { label: 'Side', pos: [-12, 2.6, -4.8], target: [0, 1.2, -4.9] },
   close: { label: 'Wizard close', pos: [-2.3, 1.6, -1.5], target: [0, 1.2, -0.3] },
   front: { label: 'Front', pos: [-1.6, 1.5, -3.6], target: [0, 1.15, 0] },
   impact: { label: 'Impact', pos: [-4.2, 2.2, -6.6], target: [0, 1.0, -9.6] },
+  game: { label: 'In game (Eclipse)', pos: [0.9, 2.5, 4.6], target: [0, 1.5, -4] },
+  valley: { label: 'Valley (wide)', pos: [-46, 14, 10], target: [0, 10, -28] },
 };
 let cam: Cam = 'side';
 function setCam(c: Cam): void {
@@ -288,7 +441,15 @@ const choose = (name: Spell) => {
   again = 0.3;
   // Kuttet ses derfra du står i spillet
   if (name in CUTS && cam !== 'behind') setCam('behind');
-  if (!(name in CUTS)) {
+  const ecl = name === 'eclipse' || name === 'eclipseBreak';
+  if (ecl && cam !== 'game' && cam !== 'valley') setCam('game');
+  if (!ecl && cam === 'game') setCam('side');
+  if (!ecl) {
+    eclipse.reset();
+    eclipseFx.reset();
+  }
+  forestGroup.visible = forestStones.visible = forestStoneLines.visible = ecl;
+  if (!(name in CUTS) && !ecl) {
     monsters.clear();
     swarm.clear();
   }
@@ -301,6 +462,8 @@ const KEYS: [string, Spell, string][] = [
   ['4', 'cutSide', 'Cut: sideways'],
   ['5', 'cutDiagonal', 'Cut: diagonal'],
   ['6', 'cutDown', 'Cut: overhead'],
+  ['7', 'eclipse', 'Eclipse'],
+  ['8', 'eclipseBreak', 'Eclipse: let go too early'],
 ];
 for (const [key, name, label] of KEYS) {
   const b = button('', () => spell === name, () => choose(name));
@@ -339,7 +502,7 @@ window.addEventListener('resize', () => {
 let fixed = 0;
 function step(real: number): void {
   // Verden går sakte mens kuttet henger
-  const dt = real * cutMagic.timeScale;
+  const dt = real * cutMagic.timeScale * eclipse.timeScale;
   paintUniforms.uTime.value += dt;
   (sky.material as THREE.ShaderMaterial).uniforms.uTime!.value += dt;
   direct(dt, real);
@@ -363,6 +526,63 @@ function step(real: number): void {
 }
 
 const post = new PostFx(renderer);
+/** Kameraet slik det står i spillet (bak skulderen), med Eclipse sin filmatiske overstyring. */
+let shakeT = 0;
+function gameCamera(real: number): void {
+  controls.enabled = false;
+  eclipse.cam(eclCam);
+  const w = eclCam.weight;
+  const lift = who.model.root.position.y;
+  const pitch = -0.08 + (eclCam.pitch + 0.08) * w;
+  const back = 4.4 + (eclCam.back - 4.4) * w;
+  const rot = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, 0, 0, 'YXZ'));
+  const pivot = new THREE.Vector3(0, 1.62 + lift, 0).add(new THREE.Vector3(0.45, 0.15, 0).applyQuaternion(rot));
+  const backV = new THREE.Vector3(0, 0, 1).applyQuaternion(rot);
+  camera.position.copy(pivot).addScaledVector(backV, back);
+  camera.position.y = Math.max(0.35, camera.position.y);
+  camera.quaternion.copy(rot);
+  shakeT += real;
+  const a = eclipse.shake * eclipse.shake * 0.045;
+  if (a > 0) {
+    camera.rotateX(a * (Math.sin(shakeT * 47) * 0.6 + Math.sin(shakeT * 83 + 1.3) * 0.4));
+    camera.rotateY(a * (Math.sin(shakeT * 53 + 2.1) * 0.6 + Math.sin(shakeT * 71 + 0.4) * 0.4));
+    camera.rotateZ(a * 0.5 * Math.sin(shakeT * 61 + 0.9));
+  }
+  const fov = 62 + eclCam.fov * w;
+  if (Math.abs(camera.fov - fov) > 0.01) {
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
+}
+const skyU = (sky.material as THREE.ShaderMaterial).uniforms;
+const HEMI_SKY = new THREE.Color('#c4ece6');
+const HEMI_NIGHT = new THREE.Color('#4a4f9a');
+const FOG_DAY = new THREE.Color('#cde6f5');
+const FOG_NIGHT = new THREE.Color('#23244a');
+/** Formørkelsen: lyset dempes til trolsk indigo-skumring, og bildet får sola, lysbøyingen og blitsen. */
+function applyEclipseLook(real: number): void {
+  const look = post.eclipse;
+  const on = eclipse.active;
+  eclipse.screen(eclScreen);
+  eclipseDark = on ? eclScreen.sun : Math.max(0, eclipseDark - real);
+  const a = eclipseDark;
+  skyU.uDark!.value = a;
+  sun.intensity = 2.6 * (1 - 0.72 * a) + 6 * eclScreen.flash;
+  hemi.intensity = 1.25 * (1 - 0.3 * a) + 2 * eclScreen.flash;
+  hemi.color.copy(HEMI_SKY).lerp(HEMI_NIGHT, a);
+  (scene.fog as THREE.Fog).color.copy(FOG_DAY).lerp(FOG_NIGHT, a);
+  post.setLook({ tint: [1 - 0.22 * a, 1 - 0.2 * a, 1 + 0.02 * a], shadowTint: [0.03 * a, 0.02 * a, 0.09 * a], saturation: 1.05 - 0.1 * a, contrast: 1.03 + 0.06 * a, bloom: 0.5 + 0.7 * a, rays: 0, rayColor: [1, 1, 1] });
+  look.on = on || a > 0.001;
+  if (!look.on) return;
+  look.lens = eclScreen.lens;
+  look.lines = eclScreen.lines;
+  look.duo = eclScreen.duo;
+  look.invert = eclScreen.invert;
+  look.flash = eclScreen.flash;
+  look.aberr = eclScreen.aberr;
+  look.time += real;
+  look.aim(camera, eclipseFx.sunAt, eclipseFx.sunRadius, eclipseFx.centre);
+}
 const SUN = new THREE.Vector3(0.4, 0.8, 0.3).normalize();
 const clock = new THREE.Clock();
 let frames = 0;
@@ -371,8 +591,22 @@ let auto = true;
 function frame(): void {
   const real = Math.min(clock.getDelta(), 0.1);
   if (auto && !paused) step(real * (slow ? 0.2 : 1));
-  controls.update();
+  if (cam === 'game') gameCamera(real);
+  else {
+    controls.enabled = true;
+    controls.update();
+    if (camera.fov !== 38) {
+      camera.fov = 38;
+      camera.updateProjectionMatrix();
+    }
+  }
+  if (cam === 'valley' && eclipse.active) {
+    const sh = eclipse.shake * eclipse.shake * 0.02;
+    camera.rotateX(sh * Math.sin(clock.elapsedTime * 47));
+    camera.rotateY(sh * Math.sin(clock.elapsedTime * 53 + 2));
+  }
   camera.updateMatrixWorld();
+  applyEclipseLook(real);
   if (cutMagic.visible && post.rift.aim(camera, CUT_EYE, cutA, cutB)) cutMagic.apply(post.rift);
   else post.rift.on = false;
   post.render(scene, camera, SUN);

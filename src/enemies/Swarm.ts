@@ -394,6 +394,19 @@ export class Swarm {
     return out;
   }
 
+  /** Eclipse: alle innenfor `r` meter fra (`x`, `z`) dør. Gir hvor de var. */
+  eclipse(x: number, z: number, r: number): Vec3[] {
+    const out: Vec3[] = [];
+    for (let k = this.count - 1; k >= 0; k--) {
+      const i = this.active[k]!;
+      if (Math.hypot(this.px[i]! - x, this.pz[i]! - z) > r) continue;
+      out.push({ x: this.px[i]!, y: this.centreY(i), z: this.pz[i]! });
+      this.damage(i, this.hp[i]!);
+      this.kill(i);
+    }
+    return out;
+  }
+
   /** Hvor langt et prosjektil fra `pos` i retning `dir` går før det treffer et monster, eller null. */
   hitDistance(pos: THREE.Vector3, dir: THREE.Vector3, max: number): number | null {
     let best: number | null = null;

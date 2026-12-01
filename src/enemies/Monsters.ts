@@ -375,6 +375,32 @@ export class Monsters {
     return hit;
   }
 
+  /**
+   * Eclipse: sjokkbølgen har nådd `r` meter ut fra (`x`, `z`). Vanlige
+   * monstre innenfor dør med en gang (uten å dele seg), og en sjef mister
+   * `bossShare` av livet én gang per kast (`hitBosses` husker hvem).
+   * `r` = Infinity tar alle på kartet. Gir hvor de som døde var.
+   */
+  eclipse(x: number, z: number, r: number, bossShare: number, hitBosses: Set<Monster>): Vec3[] {
+    const out: Vec3[] = [];
+    const w = this.world;
+    for (const m of [...this.list]) {
+      if (m.dead) continue;
+      const c = m.centre();
+      if (Math.hypot(c.x - x, c.z - z) - m.radius > r) continue;
+      if (m.boss) {
+        if (hitBosses.has(m)) continue;
+        hitBosses.add(m);
+        m.damage(m.maxHp * bossShare);
+        continue;
+      }
+      out.push({ ...c });
+      m.damage(Math.max(m.maxHp * 4, 1e5));
+      if (m.dead && !m.handled && w) this.die(m, w, false);
+    }
+    return out;
+  }
+
   /** Det svarte hullet spiser et monster: borte, ingen deling. */
   eat(body: RAPIER.RigidBody): boolean {
     const m = this.list.find((x) => x.body === body);

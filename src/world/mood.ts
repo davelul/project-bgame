@@ -117,6 +117,30 @@ export const DUSK: Mood = {
 };
 
 /** Når stemningen skifter i en runde (s). Sluttsjefen kommer etter 20 minutter, i skumringen. */
+/** Solformørkelsen (ultimaten Eclipse): blåfiolett halvmørke under den svarte sola. Solhøyden settes fra stemningen den blandes inn i. */
+export const ECLIPSE_MOOD: Mood = {
+  sunColor: [0.75, 0.7, 1],
+  sun: 0.28,
+  elevation: 49,
+  hemiSky: [0.45, 0.48, 0.95],
+  hemiGround: [0.2, 0.2, 0.35],
+  hemi: 0.75,
+  skyTop: [0.18, 0.16, 0.42],
+  skyHorizon: [0.42, 0.36, 0.75],
+  skyBottom: [0.3, 0.28, 0.5],
+  sunDisc: [0, 0, 0],
+  fog: [0.35, 0.33, 0.62],
+  cloud: [0.4, 0.36, 0.7],
+  exposure: 0.95,
+  tint: [0.86, 0.86, 1.02],
+  shadowTint: [0.03, 0.02, 0.09],
+  saturation: 1,
+  contrast: 1.08,
+  bloom: 1.1,
+  rays: 0,
+  glow: 1,
+};
+
 export const MOOD_TIMES = {
   /** Dagen varer til hit. */
   dayEnd: 5 * 60,

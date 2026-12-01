@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { SpellBook, SPELLS } from './spells';
 
 describe('trylleformler', () => {
-  it('sju formler, kraftstøt først og valgt fra start', () => {
-    expect(SPELLS).toHaveLength(7);
+  it('åtte formler, kraftstøt først og valgt fra start', () => {
+    expect(SPELLS).toHaveLength(8);
     const b = new SpellBook();
     expect(b.current.id).toBe('force');
   });

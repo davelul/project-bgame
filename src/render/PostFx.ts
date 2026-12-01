@@ -120,9 +120,54 @@ export class RiftLook {
   }
 }
 
+/**
+ * Ultimaten Eclipse (se magic/Eclipse): lyset bøyes rundt den svarte sola
+ * (gravitasjonsbølger som brer seg over himmelen), fartsstreker når planeten
+ * styrter, og nedslaget som ett negativt bilde, en hvit-gull blits og et
+ * øyeblikk der verden er tusj i indigo og gull.
+ */
+export class EclipseLook {
+  on = false;
+  /** Den svarte sola på skjermen (midten = 0, høyden = 1, y opp) og radiusen dens. */
+  readonly sun = new THREE.Vector2();
+  radius = 0.05;
+  /** Hvor sterkt lyset bøyes, og hvor synlig sola er (0–1). */
+  lens = 0;
+  sunOn = 0;
+  /** Fartsstrekene, og punktet de peker inn mot. */
+  lines = 0;
+  readonly focus = new THREE.Vector2();
+  duo = 0;
+  invert = 0;
+  flash = 0;
+  aberr = 0;
+  time = 0;
+  private readonly p = new THREE.Vector3();
+
+  /** Et punkt i verden på skjermen. Gir false om det er bak kameraet. */
+  private project(camera: THREE.PerspectiveCamera, at: THREE.Vector3, out: THREE.Vector2): boolean {
+    const p = this.p.copy(at).applyMatrix4(camera.matrixWorldInverse);
+    if (p.z > -0.1) return false;
+    const f = 0.5 / Math.tan((camera.fov * Math.PI) / 360);
+    out.set((p.x / -p.z) * f, (p.y / -p.z) * f);
+    return true;
+  }
+
+  /** Legger sola (et punkt langt ute på himmelen, med radius `r` m) og punktet strekene peker mot. */
+  aim(camera: THREE.PerspectiveCamera, sunAt: THREE.Vector3, r: number, focus: THREE.Vector3): void {
+    const eye = camera.position;
+    this.sunOn = this.project(camera, sunAt, this.sun) ? 1 : 0;
+    const d = Math.max(1, sunAt.distanceTo(eye));
+    this.radius = (r / d) * (0.5 / Math.tan((camera.fov * Math.PI) / 360));
+    if (!this.project(camera, focus, this.focus)) this.focus.set(0, 0);
+  }
+}
+
 export class PostFx {
   /** Dimensjonskuttet, styrt av magien. */
   readonly rift = new RiftLook();
+  /** Ultimaten Eclipse, styrt av magien. */
+  readonly eclipse = new EclipseLook();
   private level: PostLevel = { post: true, rays: true, samples: 4 };
   private sceneRT: THREE.WebGLRenderTarget | null = null;
   private chain: THREE.WebGLRenderTarget[] = [];
@@ -244,6 +289,11 @@ export class PostFx {
       uniform vec4 uRiftB;
       uniform vec4 uRiftC;
       uniform vec4 uRiftD;
+      // Eclipse: [sol x, y, radius, på], [lys bøyes, sol synlig, streker, tid], [streker mot x, y, fargekanter, -], [tusj, negativ, blits, -]
+      uniform vec4 uEclA;
+      uniform vec4 uEclB;
+      uniform vec4 uEclC;
+      uniform vec4 uEclD;
       varying vec2 vUv;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       float rnoise(vec2 p) {
@@ -326,7 +376,32 @@ export class PostFx {
             riftAdd += uRiftA.x * vec3(0.85, 0.97, 1.0) * (exp(-length(hd) / 0.012) * 1.6 + exp(-abs(dot(hd, n)) / 0.003) * exp(-abs(dot(hd, d)) / 0.14));
           }
         }
+        bool ecl = uEclA.w > 0.5;
+        vec2 eclFringe = vec2(0.0);
+        if (ecl) {
+          float asp = uRiftC.z;
+          vec2 scale = vec2(asp, 1.0);
+          vec2 p = (uv - 0.5) * scale;
+          vec2 d = p - uEclA.xy;
+          float r = max(length(d), 1e-4);
+          float R = uEclA.z;
+          // Lyset bøyes inn mot den svarte sola (sterkest rett utenfor kanten), og
+          // gravitasjonsbølger ruller utover himmelen
+          float out1 = max(r - R, 0.0);
+          float bend = uEclB.x * uEclB.y * R * R * 0.55 / max(r, R * 1.02) * exp(-out1 / (R * 6.0 + 0.05));
+          float ring = sin(r * 34.0 / max(R * 6.0, 0.1) - uEclB.w * 3.2) * exp(-out1 / (R * 5.0 + 0.05)) * step(R, r);
+          bend += uEclB.x * uEclB.y * ring * 0.006;
+          p -= d / r * bend;
+          // Fargekanter ut fra midten av skjermen
+          vec2 cp = (uv - 0.5) * scale;
+          eclFringe = cp / scale * uEclC.z * 0.012;
+          uv = p / scale + 0.5;
+        }
         vec3 col = texture2D(tScene, uv).rgb;
+        if (ecl && uEclC.z > 0.001) {
+          col.r = texture2D(tScene, uv + eclFringe).r;
+          col.b = texture2D(tScene, uv - eclFringe).b;
+        }
         if (rift) {
           col.r = texture2D(tScene, uv + fringe).r;
           col.b = texture2D(tScene, uv - fringe).b;
@@ -355,6 +430,29 @@ export class PostFx {
           col = mix(col, voidCol, inVoid);
           col += riftAdd + uRiftB.z * vec3(0.85, 0.95, 1.0);
         }
+        if (ecl) {
+          vec2 scale = vec2(uRiftC.z, 1.0);
+          vec2 p = (vUv - 0.5) * scale;
+          // Fartsstreker: tynne, hvite kiler langs kantene som peker inn mot planeten
+          if (uEclB.z > 0.001) {
+            vec2 d = p - uEclC.xy;
+            float ang = atan(d.y, d.x);
+            float rr = length(d);
+            float slot = floor(ang * 70.0);
+            float h = hash(vec2(slot, floor(uEclB.w * 18.0)));
+            float w = fract(ang * 70.0);
+            float thin = smoothstep(0.32, 0.0, abs(w - 0.5) - 0.08 * h) * step(0.72, h);
+            float reach = 0.5 + 0.4 * hash(vec2(slot, 3.0));
+            float edge = smoothstep(reach, reach + 0.3, rr);
+            col = mix(col, vec3(1.0, 0.98, 0.93), thin * edge * uEclB.z * 0.55);
+          }
+          // Nedslaget: ett negativt bilde, så tusj i indigo og gull, og en hvit-gull blits
+          col = mix(col, 1.0 - col, uEclD.y);
+          float l3 = dot(col, vec3(0.2126, 0.7152, 0.0722));
+          vec3 duo = mix(vec3(0.06, 0.05, 0.19), vec3(1.0, 0.93, 0.72), smoothstep(0.28, 0.6, l3));
+          col = mix(col, duo, uEclD.x);
+          col += uEclD.z * vec3(1.0, 0.92, 0.72);
+        }
         // Ørlite støy, så himmelen ikke får striper i de myke overgangene
         col += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
         gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -376,6 +474,10 @@ export class PostFx {
       uRiftB: { value: new THREE.Vector4() },
       uRiftC: { value: new THREE.Vector4() },
       uRiftD: { value: new THREE.Vector4() },
+      uEclA: { value: new THREE.Vector4() },
+      uEclB: { value: new THREE.Vector4() },
+      uEclC: { value: new THREE.Vector4() },
+      uEclD: { value: new THREE.Vector4() },
     },
   );
 
@@ -444,8 +546,9 @@ export class PostFx {
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, sunDirection: THREE.Vector3): void {
     const r = this.renderer;
     const rift = this.rift;
+    const ecl = this.eclipse;
     // Kuttet tegnes i etterbehandlingen, så den kjøres så lenge det varer, også når den ellers er av
-    if (!this.level.post && !rift.on) {
+    if (!this.level.post && !rift.on && !ecl.on) {
       r.setRenderTarget(null);
       r.render(scene, camera);
       return;
@@ -515,6 +618,10 @@ export class PostFx {
     (u.uRiftB.value as THREE.Vector4).set(rift.mono, rift.invert, rift.flash, rift.time % 600);
     (u.uRiftC.value as THREE.Vector4).set(rift.waveR, rift.waveK, w / h, rift.on ? 1 : 0);
     (u.uRiftD.value as THREE.Vector4).set(rift.tail, 1 / h, 0, 0);
+    (u.uEclA.value as THREE.Vector4).set(ecl.sun.x, ecl.sun.y, ecl.radius, ecl.on ? 1 : 0);
+    (u.uEclB.value as THREE.Vector4).set(ecl.lens, ecl.sunOn, ecl.lines, ecl.time % 600);
+    (u.uEclC.value as THREE.Vector4).set(ecl.focus.x, ecl.focus.y, ecl.aberr, 0);
+    (u.uEclD.value as THREE.Vector4).set(ecl.duo, ecl.invert, ecl.flash, 0);
     this.draw(this.final, null);
     r.autoClear = autoClear;
   }

@@ -353,6 +353,14 @@ export class Trees {
     info.height = Math.max(0, top - (this.groundY[i] ?? mesh.position.y));
   }
 
+  /** Treet rives opp med rot (Eclipse): borte resten av runden, løvet blir med. */
+  uproot(i: number, world: RAPIER.World, R: typeof RAPIER): void {
+    const lost = this.onLeavesLost;
+    this.onLeavesLost = undefined;
+    this.setRemains(i, [], world, R);
+    this.onLeavesLost = lost;
+  }
+
   /** Løvklasene som ikke lenger har en grein i nærheten, faller av. */
   private dropLeaves(i: number, parts: THREE.BufferGeometry[]): void {
     const arrays = parts.map((p) => p.getAttribute('position').array as Float32Array);

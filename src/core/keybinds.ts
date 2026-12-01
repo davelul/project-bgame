@@ -20,10 +20,11 @@ export type Action =
   | 'spell4'
   | 'spell5'
   | 'spell6'
-  | 'spell7';
+  | 'spell7'
+  | 'spell8';
 
 /** Handlingene som velger trylleformel 1–7. */
-export const SPELL_ACTIONS: Action[] = ['spell1', 'spell2', 'spell3', 'spell4', 'spell5', 'spell6', 'spell7'];
+export const SPELL_ACTIONS: Action[] = ['spell1', 'spell2', 'spell3', 'spell4', 'spell5', 'spell6', 'spell7', 'spell8'];
 
 export type Bindings = Record<Action, [string, string]>;
 
@@ -46,6 +47,7 @@ export const ACTIONS: { action: Action; label: string }[] = [
   { action: 'spell5', label: 'Cut' },
   { action: 'spell6', label: 'Meteor' },
   { action: 'spell7', label: 'Black Hole' },
+  { action: 'spell8', label: 'Eclipse' },
 ];
 
 export const DEFAULT_BINDINGS: Bindings = {
@@ -66,6 +68,7 @@ export const DEFAULT_BINDINGS: Bindings = {
   spell5: ['Digit5', ''],
   spell6: ['Digit6', ''],
   spell7: ['Digit7', ''],
+  spell8: ['Digit8', ''],
 };
 
 /** Taster som ikke kan brukes fordi nettleseren eller spillet trenger dem. */

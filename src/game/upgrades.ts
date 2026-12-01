@@ -35,6 +35,7 @@ export const SPELL_UPGRADES: Record<SpellId, readonly UpgradeKind[]> = {
   cut: ['reach', 'cooldown'],
   meteor: ['damage', 'area', 'cooldown'],
   void: ['reach', 'cooldown', 'collapse'],
+  eclipse: ['cooldown'],
 };
 
 /** Hvor mange ganger en forbedring kan tas (resten er uten tak opp til nivå 15). */
