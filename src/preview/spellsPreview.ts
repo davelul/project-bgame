@@ -15,6 +15,13 @@ import { Fireball } from '../magic/Fireball';
 import { FireCast } from '../magic/FireCast';
 import { ForceBlast } from '../magic/ForceBlast';
 import { PostFx } from '../render/PostFx';
+import { Monsters } from '../enemies/Monsters';
+import type { MonsterWorld } from '../enemies/Monster';
+import { SPIDER_COLORS } from '../enemies/Spider';
+import { TROLL_SKINS } from '../enemies/Troll';
+import { Swarm, type SwarmWorld } from '../enemies/Swarm';
+import type { SwarmSounds } from '../audio/SwarmSounds';
+import { Particles } from '../fx/Particles';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { Apprentice } from '../player/apprentice/Apprentice';
 import { THRUST_RELEASE } from '../player/apprentice/poses';
@@ -28,6 +35,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(view.clientWidth, view.clientHeight);
 renderer.shadowMap.enabled = true;
+renderer.localClippingEnabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -90,6 +98,31 @@ const cutFx = new CutEffects(() => 0);
 const cutMagic = new CutMagic();
 scene.add(cutFx.group);
 const CUT_EYE = new THREE.Vector3(0.9, 2.5, 4.6);
+// Monstre å kløyve: de står stille og venter (ingen å jage)
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const q = quiet as any;
+const monsters = new Monsters(physics, q, q, q, q, q, q, () => true);
+monsters.autoSpawn = false;
+const goo = new Particles(1500, false);
+const swarm = new Swarm(quiet as unknown as SwarmSounds, goo);
+scene.add(monsters.group, swarm.group, goo.points);
+const HOME = new THREE.Vector3();
+const nothing = () => {};
+const monsterWorld: MonsterWorld = { physics, rng: Math.random, player: HOME, playerAlive: false, groundAt: () => 0, burningAt: () => false, hurtPlayer: nothing, slowPlayer: nothing, knockPlayer: nothing, playerMaxHp: 100, grabPlayer: () => false, hurtHeld: nothing, holdAt: nothing, releasePlayer: nothing, goo, dust: goo, shake: nothing };
+const swarmWorld: SwarmWorld = { player: HOME, playerAlive: false, groundAt: () => 0, blockedAt: () => false, burningAt: () => false, hurtPlayer: nothing, shield: null };
+function populate(): void {
+  monsters.clear();
+  swarm.clear();
+  const rng = Math.random;
+  monsters.spawnTroll(TROLL_SKINS[0]!, new THREE.Vector3(-4.5, 0.1, -13), rng);
+  monsters.spawnSpider(SPIDER_COLORS[0]!, new THREE.Vector3(3.2, 0.1, -8.5), rng);
+  monsters.spawnSpider(SPIDER_COLORS[2 % SPIDER_COLORS.length]!, new THREE.Vector3(5.5, 0.1, -12), rng);
+  monsters.spawnSlime(2, '#6fd36a', new THREE.Vector3(-2.2, 0.1, -7), rng);
+  monsters.spawnSlime(1, '#58c7e8', new THREE.Vector3(1.4, 0.1, -6), rng);
+  monsters.spawnSlime(2, '#f28fd0', new THREE.Vector3(7.5, 0.1, -16), rng);
+  const kinds = ['slimeling', 'spiderling', 'beetle'] as const;
+  for (let i = 0; i < 36; i++) swarm.spawn(kinds[i % 3]!, -9 + Math.random() * 18, 0, -5 - Math.random() * 14);
+}
 const CUTS: Record<string, [from: [number, number, number], to: [number, number, number]]> = {
   cutSide: [[-9, 2.0, -12], [9, 1.3, -12]],
   cutDiagonal: [[-7, 7, -12], [6, -1.5, -12]],
@@ -158,6 +191,7 @@ function direct(dt: number, real: number): void {
   const stroke = CUTS[spell];
   if (stroke && again <= 0 && cutMagic.phase === 'idle' && !cutFx.busy) {
     cutMagic.begin();
+    populate();
     who.castLevel = 0;
     who.cast('cutAim');
     cutHeld = 0;
@@ -180,7 +214,11 @@ function direct(dt: number, real: number): void {
     cutMagic.cancel();
     who.stopCast();
   }
-  if (cutMagic.tick(real) === 'impact') cutFx.detonate(CUT_EYE, cutA, cutB, CUT.reach, 7.5);
+  if (cutMagic.tick(real) === 'impact') {
+    monsters.cleave(CUT_EYE, cutA, cutB, CUT.reach, CUT.core, CUT.aoe, CUT.bossShare);
+    swarm.cleave(CUT_EYE, cutA, cutB, CUT.reach, CUT.aoe);
+    cutFx.detonate(CUT_EYE, cutA, cutB, CUT.reach, 7.5);
+  }
   cutFx.update(dt);
   cutMagic.update(real, true, false, false);
   who.setLoop(running ? 'run' : 'idle');
@@ -250,6 +288,10 @@ const choose = (name: Spell) => {
   again = 0.3;
   // Kuttet ses derfra du står i spillet
   if (name in CUTS && cam !== 'behind') setCam('behind');
+  if (!(name in CUTS)) {
+    monsters.clear();
+    swarm.clear();
+  }
   refresh();
 };
 const KEYS: [string, Spell, string][] = [
@@ -308,7 +350,14 @@ function step(real: number): void {
     fixed -= 1 / 60;
     blast.fixedUpdate(1 / 60);
     fireball.fixedUpdate(1 / 60);
+    monsters.fixedUpdate(1 / 60, monsterWorld);
+    physics.step(1 / 60);
   }
+  physics.sync(fixed * 60);
+  monsters.update(dt, camera);
+  swarm.update(dt, swarmWorld);
+  goo.update(dt);
+  goo.setViewportHeight(view.clientHeight, camera.fov);
   blast.update(dt, fixed * 60);
   fireball.update(dt, fixed * 60);
 }

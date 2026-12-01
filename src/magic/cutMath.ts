@@ -12,15 +12,15 @@ import { tune } from '../balance/tune';
 
 export const CUT = tune('spells', 'CUT', {
   /** Hvor langt kuttet når (m). */
-  reach: 35,
+  reach: 45,
   /** Minste vinkel mellom der du begynte og der du slapp (radianer). Kortere enn det blir det ikke noe kutt. */
   minAngle: 0.06,
   /** Hvor fort de to halvdelene skilles (m/s). */
   separate: 1.5,
   /** Alt nærmere kuttflaten enn dette kløyves rett av (m). */
   core: 1.2,
-  /** Trykket fra kuttet når så langt ut til hver side av kuttflaten (m). Vanlige monstre der dør. */
-  aoe: 3.5,
+  /** Kuttet tar alt så langt ut til hver side av kuttflaten (m). Vanlige monstre der kløyves i to. */
+  aoe: 10,
   /** Hvor hardt løse ting slenges ut til sidene (m/s). */
   push: 11,
   /** Så stor del av livet mister en sjef som står i kuttet. */

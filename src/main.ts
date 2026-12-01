@@ -1323,8 +1323,8 @@ async function main(): Promise<void> {
     const wedge = strokeWedge(cutEye, cutA, cutB, cutReach);
     if (!wedge) return;
     const report = worldCutter.slice(wedge.geometry, wedge.normal);
-    const hits = monsters.cleave(cutEye, cutA, cutB, cutReach, CUT.core, CUT.aoe, CUT.bossShare).concat(swarm.cleave(cutEye, cutA, cutB, cutReach, CUT.aoe));
-    for (const c of hits) report.points.push(new THREE.Vector3(c.x, c.y, c.z));
+    monsters.cleave(cutEye, cutA, cutB, cutReach, CUT.core, CUT.aoe, CUT.bossShare);
+    swarm.cleave(cutEye, cutA, cutB, cutReach, CUT.aoe);
     // Løse ting (også de nye halvdelene) slenges ut til hver sin side
     cleaveBodies(physics, (p, out) => strokeDistance(cutEye, cutA, cutB, cutReach, p, out), wedge.normal, CUT.aoe, CUT.push);
     cutFx.detonate(cutEye, cutA, cutB, cutReach, cutNear, report.points);

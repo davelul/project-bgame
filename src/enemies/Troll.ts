@@ -45,6 +45,7 @@ export class Troll extends Monster {
   readonly radius = TROLL.radius;
   /** Statuen knuses etter 2,4 s, og steinhaugen blir liggende til den har sunket ned i jorda. */
   readonly linger = DEATH.end - 0.4;
+  readonly gore = 'stone';
   readonly cutDamage = TROLL.cutDamage;
   readonly pushResist = TROLL.pushResist;
   readonly collider: RAPIER.Collider;
@@ -277,6 +278,15 @@ export class Troll extends Monster {
     this.sounds.hurt(c.x, c.y + 1, c.z);
     // Den som slår, blir lagt merke til
     if (this.mode === 'wander') this.mode = 'chase';
+  }
+
+  /** Kløyves det, er det som stein: forsteinet i samme øyeblikk, så halvdelene er to steinblokker. */
+  prepareCleave(): void {
+    super.prepareCleave();
+    const u = this.troll.model.uniforms;
+    u.petrify.value = 1;
+    u.crack.value = 0.6;
+    u.flash.value = 0;
   }
 
   protected dying(dt: number, w: MonsterWorld): void {
