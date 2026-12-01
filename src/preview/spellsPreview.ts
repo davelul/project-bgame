@@ -570,7 +570,7 @@ hint.textContent = 'Drag to look around, scroll to zoom, right-drag to move. The
 panel.append(hint);
 const params = new URLSearchParams(location.search);
 if (params.get('ui') === '0') panel.style.display = bar.style.display = 'none';
-const initSpell = params.get('spell') as Spell | null;
+const initSpell = (params.get('spell') ?? (window as unknown as { __DEFAULT_SPELL?: string }).__DEFAULT_SPELL) as Spell | undefined;
 if (initSpell && KEYS.some(([, n]) => n === initSpell)) choose(initSpell);
 refresh();
 
