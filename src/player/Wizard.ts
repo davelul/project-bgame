@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Apprentice } from './apprentice/Apprentice';
 import { GAITS, gaitSpeed, type CastKind, type ClipName } from './apprentice/poses';
+import { MeshyBody, type MeshyAsset } from './meshy/MeshyBody';
 import type { RagdollBones } from './Ragdoll';
 
 export type Foot = 'left' | 'right';
@@ -63,12 +64,28 @@ export class Wizard {
   private isLimp = false;
   private readonly last = new THREE.Vector3();
   private placed = false;
+  /** Kroppen som ferdig 3D-modell: følger animasjonen i stedet for kroppen vi bygger i kode. */
+  private body: MeshyBody | null = null;
 
   constructor() {
     this.group.name = 'wizard';
     const j = this.who.model.joints;
     this.bones = { hips: j.pelvis, spine: j.spine, head: j.head, shoulderL: j.shoulderL, shoulderR: j.shoulderR, elbowL: j.elbowL, elbowR: j.elbowR, thighL: j.thighL, thighR: j.thighR, kneeL: j.kneeL, kneeR: j.kneeR };
     this.who.update(1 / 60);
+  }
+
+  /**
+   * Bytter kroppen og staven til de ferdige 3D-modellene (eller tilbake til dem
+   * vi bygger i kode med `null`). Animasjonen og effektene er de samme.
+   */
+  useMeshy(asset: MeshyAsset | null): void {
+    this.body?.dispose();
+    this.body = asset ? new MeshyBody(asset, this.who) : null;
+    this.body?.update(0, this.isLimp);
+  }
+
+  get meshy(): MeshyBody | null {
+    return this.body;
   }
 
   /** Snur magikeren mot en retning med en gang (samme vinkel som kameraets yaw). */
@@ -109,7 +126,8 @@ export class Wizard {
   /** Rett over venstre håndflate, der ildkula tennes. */
   palmWorld(out: THREE.Vector3): THREE.Vector3 {
     this.group.updateMatrixWorld(true);
-    this.who.model.joints.handL.getWorldPosition(out);
+    if (this.body) this.body.palmWorld('L', out);
+    else this.who.model.joints.handL.getWorldPosition(out);
     out.y += 0.07;
     return out;
   }
@@ -129,14 +147,13 @@ export class Wizard {
     feet: THREE.Vector3,
     vel: THREE.Vector3,
     grounded: boolean,
-    visibility: number,
     dt: number,
     backpedal = false,
     aimYaw?: number,
   ): void {
-    this.group.visible = visibility > 0.35;
     if (this.isLimp) {
       this.who.sway(dt);
+      this.body?.update(dt, true);
       return;
     }
     // Teleport eller ny runde: det som dingler skal ikke slenge av gårde
@@ -163,6 +180,7 @@ export class Wizard {
     if (want === 'walk' || want === 'run' || want === 'sprint' || want === 'backpedal') who.pace = paceFor(speed, want);
 
     who.update(dt, vel);
+    this.body?.update(dt);
 
     // Fottrinn: venstre fot treffer bakken ved hele steg, høyre midt imellom
     const s = who.stride;

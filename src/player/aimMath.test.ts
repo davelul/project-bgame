@@ -38,7 +38,7 @@ describe('aimRayOrigin', () => {
     expect(origin.z).toBeCloseTo(-5.2, 5);
   });
 
-  it('rører ikke startpunktet i førsteperson', () => {
+  it('rører ikke startpunktet når kameraet er ved øyet', () => {
     const feet = { x: 0, y: 0, z: 0 };
     const cam = { x: 0, y: 1.62, z: 0 };
     const dir = { x: 0, y: 0, z: -1 };

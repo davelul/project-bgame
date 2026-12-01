@@ -1,5 +1,5 @@
 /**
- * Ren matematikk for sikting i tredje- og førsteperson.
+ * Ren matematikk for sikting i tredjeperson.
  *
  * I tredjeperson ligger kameraet noen meter bak magikeren (og litt ut til siden).
  * Hvis en nettvegg (edderkoppbossen) eller et monster befinner seg MELLOM
@@ -19,7 +19,7 @@ export interface Vec3Like {
 
 /**
  * Returnerer hvor siktestrålen skal starte langs `(camPos, aimDir)`.
- * I førsteperson (kameraet er ved spillerens øye) returneres `camPos` uendret.
+ * Står kameraet helt inne ved spillerens øye (trukket inn av en vegg), returneres `camPos` uendret.
  */
 export function aimRayOrigin(
   camPos: Vec3Like,
@@ -32,7 +32,7 @@ export function aimRayOrigin(
   const dy = playerFeet.y + eyeHeight - camPos.y;
   const dz = playerFeet.z - camPos.z;
   const proj = dx * aimDir.x + dy * aimDir.y + dz * aimDir.z;
-  // I førsteperson er proj ≈ 0; i tredjeperson hopper vi forbi alt mellom kameraet og magikeren
+  // Vanligvis hopper vi forbi alt mellom kameraet og magikeren (proj ≈ 0 når kameraet er helt inne ved øyet)
   const skip = proj > 0.25 ? proj + margin : 0;
   return {
     x: camPos.x + aimDir.x * skip,

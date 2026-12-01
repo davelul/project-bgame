@@ -1037,7 +1037,7 @@ export class ApprenticeModel {
     sc.add(staff, lathe([[0.012, 0], [0.016, 0.025], [0.018, 0.075], [0.015, 0.08]], 1, 1, 12), brass, 0, 0, 0, 0.0018);
     sc.add(staff, ball(0.011, 0.019, 0.011), woodLight, at(0.68).x + 0.015, 0.68, at(0.68).z, 0);
 
-    // Lær-grep rundt hånden (dekker y = 0.98..1.26, passer både 3. person og Viewmodel GRIP = 1.12)
+    // Lær-grep rundt hånden (dekker y = 0.98..1.26, der hånden holder)
     const spiral = (y0: number, y1: number, turns: number, mat: THREE.Material) => {
       const pts: THREE.Vector3[] = [];
       for (let i = 0; i <= 44; i++) {
