@@ -18,7 +18,8 @@ export class Renderer {
   readonly post: PostFx;
 
   constructor(container: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    // Kantutjevning gjøres i PostFx (sceneRT); på lav kvalitet er den av uansett.
+    this.renderer = new THREE.WebGLRenderer({ antialias: false });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.shadowMap.enabled = true;

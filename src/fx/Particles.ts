@@ -55,6 +55,7 @@ export class Particles {
     geo.setAttribute('color', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('size', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage));
+    geo.setDrawRange(0, 0);
 
     const material = new THREE.ShaderMaterial({
       uniforms: { uScale: { value: 600 } },
@@ -97,12 +98,23 @@ export class Particles {
   }
 
   spawn(p: ParticleSpawn): void {
-    const i = this.next;
-    this.next = (this.next + 1) % this.max;
-    if (this.life[i] <= 0 || this.age[i] >= this.life[i]) this.alive++;
-    this.pos.set([p.x, p.y, p.z], i * 3);
-    this.vel.set([p.vx, p.vy, p.vz], i * 3);
-    this.col.set([p.color.r, p.color.g, p.color.b], i * 3);
+    let i: number;
+    if (this.alive < this.max) {
+      i = this.alive++;
+    } else {
+      i = this.next;
+      this.next = (this.next + 1) % this.max;
+    }
+    const k = i * 3;
+    this.pos[k] = p.x;
+    this.pos[k + 1] = p.y;
+    this.pos[k + 2] = p.z;
+    this.vel[k] = p.vx;
+    this.vel[k + 1] = p.vy;
+    this.vel[k + 2] = p.vz;
+    this.col[k] = p.color.r;
+    this.col[k + 1] = p.color.g;
+    this.col[k + 2] = p.color.b;
     this.age[i] = 0;
     this.life[i] = p.life;
     this.baseSize[i] = p.size;
@@ -113,36 +125,71 @@ export class Particles {
   }
 
   update(dt: number): void {
-    if (this.alive <= 0) return;
-    let alive = 0;
-    for (let i = 0; i < this.max; i++) {
-      if (this.life[i] <= 0) continue;
+    const g = this.points.geometry;
+    if (this.alive <= 0) {
+      if (g.drawRange.count !== 0) g.setDrawRange(0, 0);
+      return;
+    }
+    let i = 0;
+    while (i < this.alive) {
       this.age[i] += dt;
       if (this.age[i] >= this.life[i]) {
-        this.life[i] = 0;
-        this.alpha[i] = 0;
-        this.size[i] = 0;
+        const last = --this.alive;
+        if (i < last) {
+          const ik = i * 3;
+          const lk = last * 3;
+          this.pos[ik] = this.pos[lk]!;
+          this.pos[ik + 1] = this.pos[lk + 1]!;
+          this.pos[ik + 2] = this.pos[lk + 2]!;
+          this.vel[ik] = this.vel[lk]!;
+          this.vel[ik + 1] = this.vel[lk + 1]!;
+          this.vel[ik + 2] = this.vel[lk + 2]!;
+          this.col[ik] = this.col[lk]!;
+          this.col[ik + 1] = this.col[lk + 1]!;
+          this.col[ik + 2] = this.col[lk + 2]!;
+          this.age[i] = this.age[last]!;
+          this.life[i] = this.life[last]!;
+          this.baseSize[i] = this.baseSize[last]!;
+          this.gravity[i] = this.gravity[last]!;
+          this.drag[i] = this.drag[last]!;
+          this.size[i] = this.size[last]!;
+          this.alpha[i] = this.alpha[last]!;
+        }
         continue;
       }
-      alive++;
       const k = i * 3;
-      const damp = Math.max(0, 1 - this.drag[i] * dt);
+      const damp = Math.max(0, 1 - this.drag[i]! * dt);
       this.vel[k] *= damp;
-      this.vel[k + 1] = this.vel[k + 1] * damp - this.gravity[i] * dt;
+      this.vel[k + 1] = this.vel[k + 1]! * damp - this.gravity[i]! * dt;
       this.vel[k + 2] *= damp;
-      this.pos[k] += this.vel[k] * dt;
-      this.pos[k + 1] += this.vel[k + 1] * dt;
-      this.pos[k + 2] += this.vel[k + 2] * dt;
-      const t = this.age[i] / this.life[i];
+      this.pos[k] += this.vel[k]! * dt;
+      this.pos[k + 1] += this.vel[k + 1]! * dt;
+      this.pos[k + 2] += this.vel[k + 2]! * dt;
+      const t = this.age[i]! / this.life[i]!;
       this.alpha[i] = t < 0.1 ? t / 0.1 : 1 - (t - 0.1) / 0.9;
-      this.size[i] = this.baseSize[i] * (1 - t * 0.5);
+      this.size[i] = this.baseSize[i]! * (1 - t * 0.5);
+      i++;
     }
-    this.alive = alive;
-    const g = this.points.geometry;
-    g.attributes.position.needsUpdate = true;
-    g.attributes.color.needsUpdate = true;
-    g.attributes.size.needsUpdate = true;
-    g.attributes.alpha.needsUpdate = true;
+    const n = this.alive;
+    g.setDrawRange(0, n);
+    if (n > 0) {
+      const posAttr = g.attributes.position as THREE.BufferAttribute;
+      const colAttr = g.attributes.color as THREE.BufferAttribute;
+      const sizeAttr = g.attributes.size as THREE.BufferAttribute;
+      const alphaAttr = g.attributes.alpha as THREE.BufferAttribute;
+      posAttr.clearUpdateRanges();
+      posAttr.addUpdateRange(0, n * 3);
+      posAttr.needsUpdate = true;
+      colAttr.clearUpdateRanges();
+      colAttr.addUpdateRange(0, n * 3);
+      colAttr.needsUpdate = true;
+      sizeAttr.clearUpdateRanges();
+      sizeAttr.addUpdateRange(0, n);
+      sizeAttr.needsUpdate = true;
+      alphaAttr.clearUpdateRanges();
+      alphaAttr.addUpdateRange(0, n);
+      alphaAttr.needsUpdate = true;
+    }
   }
 
   get count(): number {
