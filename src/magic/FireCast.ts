@@ -3,11 +3,14 @@ import { PUFF, Strokes } from '../enemies/spiderBoss/strokes';
 import { FIRE_T } from '../player/apprentice/poses';
 import { glowTexture } from '../player/apprentice/textures';
 import { FIRE_CHARGE } from './blast';
-import { FIRE_COLORS, flameGeometry, flameLayers, Glints, tailGeometry, tailMaterial, waveGeometry, waveMaterial } from './paintFx';
+import { blazeGeometry, blazeMaterial, FIRE_COLORS, flameGeometry, flameLayers, Glints, tailGeometry, tailMaterial, waveGeometry, waveMaterial } from './paintFx';
 
 /**
- * Ildkula før den skytes: en vill flamme tennes i venstre hånd, temmes til
- * en tett, brennende ball med to gylne kontrollringer, flyr i en bue over
+ * Ildkula før den skytes: en vill flamme tennes i venstre hånd og kjemper
+ * imot (den slår ut til sidene, blusser opp og kaster ildtunger rundt seg)
+ * mens han tvinger den sammen: gnister suges inn mot midten, ildtungene
+ * snor seg innover, og to gylne ringer strammer seg rundt den til de
+ * smekker i lås. Da er den en tett, brennende ball, flyr i en bue over
  * på stavspissen når knappen slippes, og skytes derfra. Slippes knappen før
  * flammen er under kontroll, slukner den i en røykpuff.
  *
@@ -42,6 +45,19 @@ export class FireCast {
   private readonly ringMats = [waveMaterial(C.yellow, C.orange, 2, true), waveMaterial(C.yellow, C.orange, 7, true)];
   private readonly ribbon: THREE.Mesh;
   private readonly ribbonMat = tailMaterial(C.core, C.yellow, C.red, 0.16);
+  /** Ildtunger som pisker rundt den ville flammen og trekkes inn når den temmes. */
+  private readonly wisps: THREE.Mesh[] = [];
+  private readonly wispMat = tailMaterial(C.yellow, C.orange, C.red, 0.5);
+  /** Et slør av levende glød utenpå flammen. */
+  private readonly aura: THREE.Mesh;
+  private readonly auraMat = blazeMaterial([C.core, C.yellow, C.orange, C.red, C.crimson, '#000000'], 3.1, true);
+  /** Ringen som slår ut idet flammen låses. */
+  private readonly pulse: THREE.Mesh;
+  private readonly pulseMat = waveMaterial(C.core, C.yellow, 5, true);
+  private pulseT = 1;
+  private ringA = 0;
+  private dt = 0;
+  private locked = false;
   private readonly glints = new Glints(140, glowTexture());
   private readonly smoke = new Strokes(60);
   // Lyset står rett i scenen, så LightPool henter det inn (se render/LightPool)
@@ -68,6 +84,23 @@ export class FireCast {
       this.ball.add(holder);
       this.rings.push(ring);
     });
+    const wispGeo = tailGeometry(2, 14, 0.5);
+    for (let k = 0; k < 3; k++) {
+      const wisp = new THREE.Mesh(wispGeo, this.wispMat);
+      wisp.renderOrder = 5;
+      wisp.visible = false;
+      this.group.add(wisp);
+      this.wisps.push(wisp);
+    }
+    this.aura = new THREE.Mesh(blazeGeometry(3), this.auraMat);
+    this.aura.renderOrder = 11;
+    this.auraMat.uniforms.uDisp!.value = 0.5;
+    this.auraMat.uniforms.uRise!.value = 2.2;
+    this.ball.add(this.aura);
+    this.pulse = new THREE.Mesh(ringGeo, this.pulseMat);
+    this.pulse.renderOrder = 10;
+    this.pulse.visible = false;
+    this.group.add(this.pulse);
     this.ribbon = new THREE.Mesh(tailGeometry(2, 12, 0.5), this.ribbonMat);
     this.ribbon.renderOrder = 5;
     this.ribbon.visible = false;
@@ -81,6 +114,8 @@ export class FireCast {
     this.level = 0;
     this.t = 0;
     this.sparkT = 0;
+    this.locked = false;
+    this.pulseT = 1;
     this.ball.visible = true;
     this.ribbon.visible = false;
   }
@@ -121,6 +156,8 @@ export class FireCast {
     this.level = 0;
     this.ball.visible = false;
     this.ribbon.visible = false;
+    this.pulse.visible = false;
+    for (const w of this.wisps) w.visible = false;
   }
 
   private ember(at: THREE.Vector3, vx: number, vy: number, vz: number, life: number, gravity: number): void {
@@ -133,10 +170,13 @@ export class FireCast {
    */
   update(dt: number, palm: THREE.Vector3, tip: THREE.Vector3): boolean {
     this.time += dt;
+    this.dt = dt;
     let launch = false;
     let glow = 0;
     const control = smooth(0.4, 1, this.level);
     for (const m of this.flame.mats) m.uniforms.uTime!.value = this.time;
+    this.auraMat.uniforms.uTime!.value = this.time;
+    this.wispMat.uniforms.uTime!.value = this.time;
     this.ribbonMat.uniforms.uTime!.value = this.time;
     this.ringMats[0]!.uniforms.uSpin!.value = this.time * 1.9;
     this.ringMats[1]!.uniforms.uSpin!.value = -this.time * 2.6;
@@ -144,26 +184,74 @@ export class FireCast {
     if (this.phase === 'charge') {
       this.t += dt;
       this.level = Math.min(1, this.level + dt / FIRE_CHARGE.time);
-      // Vokser fra en liten flamme til en ball, og puster litt når den holdes
-      const r = (0.06 + 0.04 * smooth(0, 0.35, this.level) + 0.04 * control) * (1 + 0.04 * Math.sin(this.time * 11) * control);
-      this.flame.group.scale.setScalar(r);
+      const time = this.time;
       const wild = 1 - control * 0.94;
+      // Vill: den blusser opp i rykk og slår ut til sidene. Temmet: en tett ball som puster rolig
+      const surge = Math.max(0, Math.sin(time * 9.3 + Math.sin(time * 4.1) * 2.4)) ** 2;
+      const r = (0.06 + 0.04 * smooth(0, 0.35, this.level) + 0.04 * control) * (1 + 0.3 * wild * surge + 0.04 * Math.sin(time * 11) * control);
+      this.flame.group.scale.setScalar(r);
+      this.flame.group.rotation.set(wild * 0.55 * Math.sin(time * 7.3 + 1) * Math.sin(time * 2.9), 0, wild * 0.6 * Math.sin(time * 5.7) * Math.sin(time * 3.3 + 2));
       for (const m of this.flame.mats) m.uniforms.uWild!.value = wild;
       this.ball.position.copy(palm);
       this.ball.position.y += r * 0.9;
-      this.setRings(r, smooth(0.8, 1, this.level));
-      // Vill: glør rømmer oppover. Temmet: noen få virvler rundt
+      // Gløden utenpå: urolig og stor når den er vill, tett inntil når den er temmet
+      this.aura.scale.setScalar(r * (1.25 + 0.5 * wild));
+      this.auraMat.uniforms.uBurn!.value = 0.42 + 0.1 * control;
+      this.auraMat.uniforms.uErode!.value = 0.5 - 0.12 * wild;
+      // Ringene strammer seg: store og ustø først, så tette og jevne
+      const grip = smooth(0.3, 1, this.level);
+      this.setRings(r * (1 + (1 - grip) * 1.3), smooth(0.3, 0.55, this.level) * (0.45 + 0.55 * grip), (1 - grip) * 0.7);
+      // Ildtungene pisker rundt flammen og trekkes inn i den
+      this.wisps.forEach((w, k) => {
+        const reach = 1 - smooth(0.45, 0.95, this.level);
+        w.visible = reach > 0.02;
+        if (!w.visible) return;
+        const a = time * (5 + control * 9) * (k === 1 ? -1 : 1) + k * 2.1;
+        const rad = r * (1.1 + 1.5 * reach * (0.7 + 0.3 * Math.sin(time * 6.1 + k * 1.7)));
+        const tilt = 0.5 + k * 0.9;
+        _a.set(Math.cos(a) * rad, Math.sin(a) * Math.sin(tilt) * rad * 0.8 + r * 0.4 * reach, Math.sin(a) * Math.cos(tilt) * rad);
+        w.position.copy(this.ball.position).add(_a);
+        // Peker langs banen sin, så halen blir liggende etter
+        const s = k === 1 ? -1 : 1;
+        _b.set(-Math.sin(a) * s, Math.cos(a) * Math.sin(tilt) * 0.8 * s, Math.cos(a) * Math.cos(tilt) * s);
+        w.lookAt(_mid.copy(w.position).add(_b));
+        w.scale.set(r * 0.9 * reach + 0.01, r * 0.9 * reach + 0.01, r * (1.6 + 1.6 * reach));
+      });
       this.sparkT -= dt;
       if (this.sparkT <= 0) {
-        this.sparkT = 0.035 + control * 0.09;
+        this.sparkT = 0.03;
         const a = Math.random() * 6.28;
-        _a.copy(this.ball.position);
-        _a.x += Math.cos(a) * r * 0.7;
-        _a.z += Math.sin(a) * r * 0.7;
-        _a.y += r * (0.3 + wild);
-        this.ember(_a, Math.cos(a) * rnd(0.1, 0.5) * wild, rnd(0.7, 1.8) * (0.35 + wild), Math.sin(a) * rnd(0.1, 0.5) * wild, rnd(0.3, 0.6), -0.4);
+        if (Math.random() < wild) {
+          // Vill: glør rømmer oppover
+          _a.copy(this.ball.position);
+          _a.x += Math.cos(a) * r * 0.7;
+          _a.z += Math.sin(a) * r * 0.7;
+          _a.y += r * (0.3 + wild);
+          this.ember(_a, Math.cos(a) * rnd(0.2, 0.9) * wild, rnd(0.9, 2.2) * (0.35 + wild), Math.sin(a) * rnd(0.2, 0.9) * wild, rnd(0.3, 0.6), -0.4);
+        }
+        if (this.level > 0.25 && this.level < 0.98) {
+          // Under tvang: gnister suges inn mot midten i striper
+          for (let i = 0; i < 2; i++) {
+            const b = Math.random() * 6.28;
+            const h = rnd(-0.7, 0.9);
+            const d = rnd(0.32, 0.5);
+            const w = Math.sqrt(1 - h * h * 0.6);
+            _b.set(Math.cos(b) * w, h, Math.sin(b) * w);
+            const sp = d / 0.2;
+            this.glints.spawn({ x: this.ball.position.x + _b.x * d, y: this.ball.position.y + _b.y * d, z: this.ball.position.z + _b.z * d, vx: -_b.x * sp - _b.z * 0.9, vy: -_b.y * sp, vz: -_b.z * sp + _b.x * 0.9, life: 0.19, size: rnd(0.03, 0.05), color: EMBERS[Math.floor(Math.random() * 3)]!, streak: 5 });
+          }
+        }
       }
-      glow = 2.5 + this.level * 7 + Math.sin(this.time * 37) * (1.6 - control);
+      // I lås: ringene smekker sammen med et blaff
+      if (this.level >= 1 && !this.locked) {
+        this.locked = true;
+        this.pulseT = 0;
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * 6.28;
+          this.glints.spawn({ x: this.ball.position.x, y: this.ball.position.y, z: this.ball.position.z, vx: Math.cos(a) * 2.6, vy: rnd(-0.6, 0.6), vz: Math.sin(a) * 2.6, drag: 5, life: 0.3, size: 0.05, color: C.core, streak: 6 });
+        }
+      }
+      glow = 2.5 + this.level * 7 + (1.6 - control) * (Math.sin(time * 37) + surge * 3) + (this.pulseT < 1 ? 10 * (1 - this.pulseT) : 0);
     } else if (this.phase === 'transfer') {
       this.t += dt;
       const k = Math.min(1, this.t / FIRE_T.transfer);
@@ -178,7 +266,10 @@ export class FireCast {
       const r = 0.14 + 0.02 * Math.sin(Math.PI * k);
       this.flame.group.scale.setScalar(r);
       for (const m of this.flame.mats) m.uniforms.uWild!.value = 0.06;
-      this.setRings(r, 1 - smooth(0.6, 1, k));
+      this.setRings(r, 1 - smooth(0.6, 1, k), 0);
+      this.flame.group.rotation.set(0, 0, 0);
+      this.aura.scale.setScalar(r * 1.25);
+      for (const w of this.wisps) w.visible = false;
       // Flammebåndet etter kula, så bevegelsen synes også bakfra
       _a.copy(this.ball.position).sub(this.prev);
       const moving = _a.lengthSq() > 1e-8 && k < 1;
@@ -214,6 +305,16 @@ export class FireCast {
       if (this.t >= AFTER) this.phase = 'idle';
     }
 
+    if (this.pulseT < 1) {
+      this.pulseT += dt / 0.28;
+      const k = Math.min(1, this.pulseT);
+      this.pulse.visible = k < 1 && this.phase === 'charge';
+      this.pulse.position.copy(this.ball.position);
+      this.pulse.rotation.x = 0.35;
+      this.pulse.scale.setScalar(0.2 + 0.55 * (1 - (1 - k) ** 3));
+      this.pulseMat.uniforms.uT!.value = k * 0.5;
+      this.pulseMat.uniforms.uAlpha!.value = 1 - k * k;
+    } else this.pulse.visible = false;
     this.light.intensity = glow;
     if (glow > 0) this.light.position.copy(this.phase === 'after' ? tip : this.ball.position);
     this.smoke.update(dt);
@@ -221,12 +322,15 @@ export class FireCast {
     return launch;
   }
 
-  private setRings(r: number, alpha: number): void {
+  /** `wobble` (0–1): hvor ustø ringene er før de har fått tak. */
+  private setRings(r: number, alpha: number, wobble: number): void {
+    this.ringA += this.dt * (2.4 + (1 - wobble) * 3.2);
     this.rings.forEach((ring, k) => {
       ring.visible = alpha > 0.01;
       ring.scale.setScalar(r * (k === 0 ? 1.75 : 1.5));
       (ring.material as THREE.ShaderMaterial).uniforms.uAlpha!.value = alpha;
-      ring.parent!.rotation.y = this.time * (k === 0 ? 2.4 : -3.1);
+      const holder = ring.parent!;
+      holder.rotation.set((k === 0 ? 1.2 : -1.0) + wobble * Math.sin(this.time * 6.3 + k * 2), this.ringA * (k === 0 ? 1 : -1.3), (k === 0 ? 0.45 : -0.6) + wobble * Math.cos(this.time * 5.1 + k));
     });
   }
 
@@ -237,6 +341,11 @@ export class FireCast {
     this.rings[0]!.geometry.dispose();
     this.ribbon.geometry.dispose();
     this.ribbonMat.dispose();
+    this.wisps[0]!.geometry.dispose();
+    this.wispMat.dispose();
+    this.aura.geometry.dispose();
+    this.auraMat.dispose();
+    this.pulseMat.dispose();
     this.glints.dispose();
     this.smoke.dispose();
   }

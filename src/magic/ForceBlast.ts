@@ -1,11 +1,10 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { MagicSounds } from '../audio/MagicSounds';
-import { DROP, PUFF, Strokes } from '../enemies/spiderBoss/strokes';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { glowTexture, starTexture } from '../player/apprentice/textures';
 import { BLAST, Cooldown, FORCE_EXPLOSION, type Explosion } from './blast';
-import { domeMaterial, Glints, orbMaterial, tailGeometry, tailMaterial, waveGeometry, waveMaterial } from './paintFx';
+import { blazeGeometry, blazeMaterial, domeMaterial, Glints, orbMaterial, tailGeometry, tailMaterial, waveGeometry, waveMaterial } from './paintFx';
 import { SPELLS } from './spells';
 import { pushBodies } from './push';
 import type { Deflector } from './shieldMath';
@@ -13,9 +12,9 @@ import type { Deflector } from './shieldMath';
 /**
  * Kraftstøtet: lærlingens raske, rene grunnformel. En iskald hvit kule med
  * cyan kant og to skråstilte vindringer flyr fra staven dit siktet peker,
- * med et kort energibånd og små stjernegnister etter seg, og smeller i en
- * malt, bølgete trykkbølge, en kort gjennomsiktig kuppel og en støvsky som
- * ruller utover.
+ * med et kort energibånd og små stjernegnister etter seg. Treffet er et
+ * smell av hvit energi som sprekker opp, en tynn lysring og en kort
+ * gjennomsiktig kuppel, og lysstriper som skyter ut til alle kanter.
  */
 interface Projectile {
   pos: THREE.Vector3;
@@ -32,6 +31,8 @@ interface Projectile {
 interface Shockwave {
   ring: THREE.Mesh;
   dome: THREE.Mesh;
+  /** Energien som sprekker ut av treffet og rives opp. */
+  burst: THREE.Mesh;
   age: number;
   live: boolean;
 }
@@ -39,13 +40,11 @@ interface Shockwave {
 const ICE = new THREE.Color('#f0feff');
 const CYAN = new THREE.Color('#7ad8ff');
 const LAVENDER = new THREE.Color('#b8a6ff');
-const DEEP = new THREE.Color('#3f8fd0');
 const GLINT_COLORS = [ICE, CYAN, LAVENDER, ICE];
-const DUST = new THREE.Color('#d9c9a8');
-const DUST_EDGE = new THREE.Color('#8a765a');
 const UP = new THREE.Vector3(0, 1, 0);
 /** Så lenge varer trykkbølgen og kuppelen (s). */
-const WAVE_LIFE = 0.42;
+const WAVE_LIFE = 0.3;
+const BURST_LIFE = 0.2;
 const DOME_LIFE = 0.18;
 const MAX_SHOTS = 16;
 const MAX_WAVES = 8;
@@ -74,9 +73,10 @@ export class ForceBlast {
   targets?: { hitDistance(pos: THREE.Vector3, dir: THREE.Vector3, max: number): number | null };
   private readonly R: typeof RAPIER;
   private readonly ray: RAPIER.Ray;
-  /** Stjernegnister, og tegnet støv og sprut. */
+  /** Stjernegnister. */
   private readonly glints = new Glints(500, starTexture());
-  private readonly strokes = new Strokes(220);
+  /** Lysstriper som spruter ut av treffet. */
+  private readonly streaks = new Glints(260, glowTexture());
   private readonly tailMat = tailMaterial(ICE, CYAN, LAVENDER, 0.1);
   private readonly ringMats = [waveMaterial(CYAN, ICE, 3), waveMaterial(LAVENDER, ICE, 8)];
   private readonly muzzle: THREE.Sprite | null = null;
@@ -91,7 +91,7 @@ export class ForceBlast {
     this.R = physics.rapier;
     this.ray = new this.R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
     this.group.name = 'force-blast';
-    this.group.add(this.flashLight, this.orbLight, this.strokes.mesh, this.glints.mesh);
+    this.group.add(this.flashLight, this.orbLight, this.glints.mesh, this.streaks.mesh);
 
     // Kulene lages én gang og brukes om igjen
     const coreGeo = new THREE.SphereGeometry(0.11, 12, 8);
@@ -129,13 +129,19 @@ export class ForceBlast {
     // Trykkbølgene: en malt ring langs flaten og en kuppel som blinker til
     const waveGeo = waveGeometry(0.45, 72);
     const domeGeo = new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+    const burstGeo = blazeGeometry(3);
     for (let i = 0; i < MAX_WAVES; i++) {
-      const ring = new THREE.Mesh(waveGeo, waveMaterial(ICE, CYAN, 1 + i * 2.7));
+      const ring = new THREE.Mesh(waveGeo, waveMaterial(ICE, CYAN, 1 + i * 2.7, true));
+      (ring.material as THREE.ShaderMaterial).uniforms.uThin!.value = 0.05;
       const dome = new THREE.Mesh(domeGeo, domeMaterial('#bdf3ff'));
-      ring.visible = dome.visible = false;
+      const burstMat = blazeMaterial(['#ffffff', '#ffffff', ICE, ICE, CYAN, LAVENDER], 2 + i * 3.3);
+      burstMat.uniforms.uDisp!.value = 0.8;
+      burstMat.uniforms.uRise!.value = 4;
+      const burst = new THREE.Mesh(burstGeo, burstMat);
+      ring.visible = dome.visible = burst.visible = false;
       ring.renderOrder = dome.renderOrder = 3;
-      this.group.add(ring, dome);
-      this.waves.push({ ring, dome, age: 0, live: false });
+      this.group.add(ring, dome, burst);
+      this.waves.push({ ring, dome, burst, age: 0, live: false });
     }
     const star = starTexture();
     if (star) {
@@ -251,28 +257,18 @@ export class ForceBlast {
     w.ring.rotateY(Math.random() * 6.28);
     w.dome.position.copy(point);
     w.dome.quaternion.copy(w.ring.quaternion);
-    w.ring.visible = w.dome.visible = true;
+    w.burst.position.copy(point).addScaledVector(normal, 0.15);
+    w.burst.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+    w.ring.visible = w.dome.visible = w.burst.visible = true;
 
     // To retninger langs flaten
     _t1.set(normal.y, normal.z, normal.x).addScaledVector(normal, -(normal.y * normal.x + normal.z * normal.y + normal.x * normal.z)).normalize();
     _t2.crossVectors(normal, _t1);
-    const r = this.explosion.radius;
-    // Støvskyer som ruller utover langs flaten
-    const puffs = 10;
-    const start = Math.random() * 6.28;
-    for (let i = 0; i < puffs; i++) {
-      const a = start + (i / puffs) * Math.PI * 2 + rnd(-0.25, 0.25);
-      const sp = r * rnd(0.9, 1.5);
-      _v.copy(_t1).multiplyScalar(Math.cos(a)).addScaledVector(_t2, Math.sin(a));
-      this.strokes.spawn({ x: point.x + _v.x * 0.3 + normal.x * 0.2, y: point.y + _v.y * 0.3 + normal.y * 0.2, z: point.z + _v.z * 0.3 + normal.z * 0.2, vx: _v.x * sp + normal.x * 0.5, vy: _v.y * sp + normal.y * 0.5, vz: _v.z * sp + normal.z * 0.5, drag: 3.4, life: rnd(0.5, 0.8), size: rnd(0.3, 0.45), grow: rnd(0.7, 1.05), color: DUST, edge: DUST_EDGE, shape: PUFF, rot: rnd(-0.6, 0.6), erode: true });
-    }
-    // Skarpe, iskalde sprut ut fra treffet
-    for (let i = 0; i < 14; i++) {
+    // Lysstriper som skyter ut fra treffet, flest langs flaten
+    for (let i = 0; i < 40; i++) {
       const a = Math.random() * 6.28;
-      const lift = rnd(0.15, 1.1);
-      const sp = rnd(5, 11);
-      _v.copy(_t1).multiplyScalar(Math.cos(a)).addScaledVector(_t2, Math.sin(a)).addScaledVector(normal, lift).normalize().multiplyScalar(sp);
-      this.strokes.spawn({ x: point.x, y: point.y, z: point.z, vx: _v.x, vy: _v.y, vz: _v.z, drag: 4.5, life: rnd(0.18, 0.32), size: rnd(0.16, 0.26), color: i % 3 === 0 ? CYAN : ICE, edge: DEEP, shape: DROP, stretch: 2.6 });
+      _v.copy(_t1).multiplyScalar(Math.cos(a)).addScaledVector(_t2, Math.sin(a)).addScaledVector(normal, rnd(0.05, 1.2)).normalize().multiplyScalar(rnd(8, 22));
+      this.streaks.spawn({ x: point.x, y: point.y, z: point.z, vx: _v.x, vy: _v.y, vz: _v.z, drag: 5, life: rnd(0.14, 0.32), size: rnd(0.05, 0.09), color: i % 3 === 0 ? LAVENDER : i % 3 === 1 ? CYAN : ICE, streak: rnd(6, 11) });
     }
     for (let i = 0; i < 18; i++) {
       _v.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize();
@@ -340,13 +336,21 @@ export class ForceBlast {
       w.dome.visible = d < 1;
       w.dome.scale.setScalar(Math.max(0.01, this.explosion.radius * 0.5 * (0.35 + 0.65 * (1 - Math.pow(1 - d, 2)))));
       (w.dome.material as THREE.ShaderMaterial).uniforms.uAlpha!.value = 0.85 * (1 - d);
+      // Energien sprekker ut og rives opp
+      const b = Math.min(1, w.age / BURST_LIFE);
+      w.burst.visible = b < 1;
+      w.burst.scale.setScalar(this.explosion.radius * 0.24 * (0.25 + 0.75 * (1 - Math.pow(1 - b, 3))));
+      const bm = (w.burst.material as THREE.ShaderMaterial).uniforms;
+      bm.uTime!.value = this.time;
+      bm.uBurn!.value = b * 0.5;
+      bm.uErode!.value = 0.3 + 0.7 * b;
       if (t >= 1) {
         w.live = false;
-        w.ring.visible = w.dome.visible = false;
+        w.ring.visible = w.dome.visible = w.burst.visible = false;
       }
     }
-    this.strokes.update(dt);
     this.glints.update(dt);
+    this.streaks.update(dt);
   }
 
   get activeProjectiles(): number {

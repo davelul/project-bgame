@@ -1,20 +1,20 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { FireSounds } from '../audio/FireSounds';
-import { DROP, PUFF, Strokes } from '../enemies/spiderBoss/strokes';
+import { PUFF, Strokes } from '../enemies/spiderBoss/strokes';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { glowTexture } from '../player/apprentice/textures';
 import { FIRE, FIRE_EXPLOSION, type Explosion } from './blast';
-import { FIRE_COLORS, flameGeometry, flameLayers, Glints, orbMaterial, tailGeometry, tailMaterial, waveGeometry, waveMaterial } from './paintFx';
+import { blazeGeometry, blazeMaterial, FIRE_COLORS, flameGeometry, flameLayers, Glints, orbMaterial, tailGeometry, tailMaterial, waveGeometry, waveMaterial } from './paintFx';
 import { pushBodies } from './push';
 import type { Deflector } from './shieldMath';
 
 /**
  * Ildkula: en hvitgul, brennende kjerne i en tegnet flamme som slikker
- * bakover, med tre piskende flammehaler, runde røykdotter, hete-ringer som
- * løsner og glør som faller. Den smeller i en ildsky i tre lag (hvitgult,
- * oransje-rødt, og kullgrå røyk som stiger), en flammende ring langs bakken
- * og en sprut av glør, og etterlater et sprukket, svidd merke.
+ * bakover, med tre piskende flammehaler, røyk, hete-ringer som løsner og
+ * glør som faller. Den smeller i veltende ildskyer som lever (glohet kjerne
+ * som brenner ut til rødt og sot og rives opp), et regn av gnister i
+ * striper, en lysring langs flaten, og etterlater et sprukket, svidd merke.
  */
 interface Projectile {
   pos: THREE.Vector3;
@@ -24,7 +24,6 @@ interface Projectile {
   mesh: THREE.Group;
   tails: THREE.Group;
   ringT: number;
-  smokeT: number;
   live: boolean;
 }
 
@@ -39,12 +38,25 @@ interface Ring {
   live: boolean;
 }
 
+/** En ildsky i smellet: velter ut, stiger, brenner ut og rives opp. */
+interface Blob {
+  mesh: THREE.Mesh;
+  mat: THREE.ShaderMaterial;
+  vel: THREE.Vector3;
+  from: number;
+  to: number;
+  life: number;
+  delay: number;
+  burn0: number;
+  burn1: number;
+}
+
 interface Burst {
+  blobs: Blob[];
   flash: THREE.Mesh;
   point: THREE.Vector3;
   up: THREE.Vector3;
   age: number;
-  smoked: boolean;
   live: boolean;
 }
 
@@ -60,6 +72,11 @@ const SCORCH = { life: 28, max: 12, glow: 3.5 } as const;
 const UP = new THREE.Vector3(0, 1, 0);
 const MAX_SHOTS = 12;
 const MAX_RINGS = 40;
+/** Ildskyer per smell: de første er ild, de siste er røyken som blir hengende. */
+const FIRE_BLOBS = 6;
+const SMOKE_BLOBS = 3;
+const RAMP = [C.core, C.yellow, C.orange, C.red, C.crimson, C.soot];
+const SMOKE_RAMP = [C.orange, C.red, C.crimson, C.soot, C.smoke, C.soot];
 const MAX_BURSTS = 6;
 const _v = new THREE.Vector3();
 const _t1 = new THREE.Vector3();
@@ -177,8 +194,9 @@ export class Fireball {
   private readonly ray: RAPIER.Ray;
   /** Glør, og tegnede ildskyer og røykdotter. */
   private readonly glints = new Glints(700, glowTexture());
-  private readonly strokes = new Strokes(420);
+  private readonly strokes = new Strokes(80);
   private readonly flameGeo = flameGeometry();
+  private readonly blazeGeo = blazeGeometry(4);
   private readonly flameMats: THREE.ShaderMaterial[];
   private readonly tailMats = [tailMaterial(C.yellow, C.orange, C.red, 0.3), tailMaterial(C.orange, C.red, C.crimson, 0.42), tailMaterial(C.core, C.yellow, C.orange, 0.22)];
   private readonly scorchGeo = new THREE.PlaneGeometry(2, 2);
@@ -220,11 +238,11 @@ export class Fireball {
       mesh.add(tails);
       mesh.visible = false;
       this.group.add(mesh);
-      this.projectiles.push({ pos: new THREE.Vector3(), prev: new THREE.Vector3(), dir: new THREE.Vector3(), traveled: 0, mesh, tails, ringT: 0, smokeT: 0, live: false });
+      this.projectiles.push({ pos: new THREE.Vector3(), prev: new THREE.Vector3(), dir: new THREE.Vector3(), traveled: 0, mesh, tails, ringT: 0, live: false });
     }
     const ringGeo = waveGeometry(0.62, 56);
     for (let i = 0; i < MAX_RINGS; i++) {
-      const mat = waveMaterial(C.yellow, C.red, 1 + i * 1.7);
+      const mat = waveMaterial(C.yellow, C.orange, 1 + i * 1.7, true);
       const mesh = new THREE.Mesh(ringGeo, mat);
       mesh.visible = false;
       mesh.renderOrder = 3;
@@ -236,7 +254,16 @@ export class Fireball {
       const flash = new THREE.Mesh(flashGeo, orbMaterial(C.core, C.yellow, 0.42));
       flash.visible = false;
       this.group.add(flash);
-      this.bursts.push({ flash, point: new THREE.Vector3(), up: new THREE.Vector3(), age: 0, smoked: false, live: false });
+      const blobs: Blob[] = [];
+      for (let k = 0; k < FIRE_BLOBS + SMOKE_BLOBS; k++) {
+        const mat = blazeMaterial(k < FIRE_BLOBS ? RAMP : SMOKE_RAMP, i * 7.3 + k * 2.9);
+        mat.uniforms.uDisp!.value = k < FIRE_BLOBS ? 0.26 : 0.45;
+        const mesh = new THREE.Mesh(this.blazeGeo, mat);
+        mesh.visible = false;
+        this.group.add(mesh);
+        blobs.push({ mesh, mat, vel: new THREE.Vector3(), from: 0, to: 1, life: 1, delay: 0, burn0: 0, burn1: 1 });
+      }
+      this.bursts.push({ blobs, flash, point: new THREE.Vector3(), up: new THREE.Vector3(), age: 0, live: false });
     }
   }
 
@@ -251,7 +278,6 @@ export class Fireball {
     p.prev.copy(from);
     p.traveled = 0;
     p.ringT = 0.05;
-    p.smokeT = 0.06;
     p.live = true;
     p.mesh.position.copy(from);
     p.mesh.lookAt(_v.copy(from).add(p.dir));
@@ -278,7 +304,7 @@ export class Fireball {
     _t2.crossVectors(n, _t1);
   }
 
-  private ring(at: THREE.Vector3, normal: THREE.Vector3, from: number, to: number, life: number): void {
+  private ring(at: THREE.Vector3, normal: THREE.Vector3, from: number, to: number, life: number, thin = 0): void {
     let r = this.rings.find((q) => !q.live);
     if (!r) r = this.rings.reduce((a, b) => (a.age / a.life > b.age / b.life ? a : b));
     r.live = true;
@@ -291,6 +317,7 @@ export class Fireball {
     r.mesh.rotateY(Math.random() * 6.28);
     r.mesh.scale.setScalar(from);
     r.mat.uniforms.uT!.value = 0;
+    r.mat.uniforms.uThin!.value = thin;
     r.mat.uniforms.uAlpha!.value = 1;
     r.mesh.visible = true;
   }
@@ -303,7 +330,7 @@ export class Fireball {
   private puff(at: THREE.Vector3, spread: number, speed: number, rise: number, life: number, size: number): void {
     const a = Math.random() * 6.28;
     const s = speed * rnd(0.3, 1);
-    this.strokes.spawn({ x: at.x + rnd(-spread, spread), y: at.y + rnd(-spread, spread) * 0.6, z: at.z + rnd(-spread, spread), vx: Math.cos(a) * s, vy: rise * rnd(0.6, 1.2), vz: Math.sin(a) * s, gravity: -0.5, drag: 1.5, life: life * rnd(0.7, 1.2), size: size * rnd(0.45, 0.65), grow: size * rnd(1, 1.5), color: Math.random() < 0.5 ? C.smoke : C.soot, edge: C.dark, shape: PUFF, rot: rnd(-0.7, 0.7), spin: rnd(-0.8, 0.8), erode: true });
+    this.strokes.spawn({ x: at.x + rnd(-spread, spread), y: at.y + rnd(-spread, spread) * 0.6, z: at.z + rnd(-spread, spread), vx: Math.cos(a) * s, vy: rise * rnd(0.6, 1.2), vz: Math.sin(a) * s, gravity: -0.5, drag: 1.5, life: life * rnd(0.7, 1.2), size: size * rnd(0.45, 0.65), grow: size * rnd(1, 1.5), color: C.smoke, edge: C.soot, shape: PUFF, rot: rnd(-0.7, 0.7), spin: rnd(-0.8, 0.8), erode: true });
   }
 
   fixedUpdate(dt: number): void {
@@ -375,7 +402,6 @@ export class Fireball {
     if (!b) b = this.bursts.reduce((x, y) => (x.age > y.age ? x : y));
     b.live = true;
     b.age = 0;
-    b.smoked = false;
     b.point.copy(point);
     // Skyen velter opp og ut fra flaten, aldri ned i bakken
     b.up.copy(normal);
@@ -385,32 +411,42 @@ export class Fireball {
     b.flash.scale.setScalar(0.2);
     b.flash.visible = true;
 
-    // Flammende ring med bølgete kant langs flaten
-    this.ring(_v.copy(point).addScaledVector(normal, 0.07), normal, 0.4, r * 0.92, 0.45);
-    this.sides(normal);
-    // Ildskyen: hvitgult innerst, så oransje og rød ild som ruller utover
-    for (let i = 0; i < 30; i++) {
-      _v.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize();
-      if (_v.dot(b.up) < 0.05) _v.reflect(b.up).addScaledVector(b.up, 0.25).normalize();
-      const layer = i < 6 ? 0 : i < 19 ? 1 : 2;
-      const sp = r * [0.7, 1.25, 1.75][layer]! * rnd(0.7, 1.1);
-      const start = [0.15, 0.3, 0.45][layer]!;
-      this.strokes.spawn({ x: point.x + _v.x * start, y: point.y + _v.y * start + 0.15, z: point.z + _v.z * start, vx: _v.x * sp, vy: _v.y * sp + 0.6, vz: _v.z * sp, gravity: -1.2, drag: 4.2, life: [0.42, 0.62, 0.8][layer]! * rnd(0.85, 1.15), size: r * 0.11, grow: r * [0.26, 0.3, 0.3][layer]! * rnd(0.85, 1.15), color: [C.core, C.yellow, C.orange][layer]!, edge: [C.yellow, C.orange, C.red][layer]!, shape: PUFF, rot: rnd(-0.8, 0.8), spin: rnd(-1.2, 1.2), erode: true });
+    // En lysring som slår ut langs flaten
+    this.ring(_v.copy(point).addScaledVector(normal, 0.07), normal, 0.4, r * 0.95, 0.32, 0.05);
+    this.sides(b.up);
+    const up = b.up;
+    // Ildskyene: én stor i midten og flere som velter ut til sidene, og røyk som blir hengende
+    b.blobs.forEach((q, k) => {
+      const smoke = k >= FIRE_BLOBS;
+      const a = (k / (smoke ? SMOKE_BLOBS : FIRE_BLOBS - 1)) * 6.28 + rnd(-0.4, 0.4);
+      const centre = k === 0;
+      _v.copy(_t1).multiplyScalar(Math.cos(a)).addScaledVector(_t2, Math.sin(a)).multiplyScalar(centre ? 0 : 1).addScaledVector(up, centre ? 1 : rnd(0.25, 0.9)).normalize();
+      const out = centre ? 0.12 : smoke ? rnd(0.12, 0.22) : rnd(0.16, 0.3);
+      q.mesh.position.copy(point).addScaledVector(_v, r * out);
+      q.vel.copy(_v).multiplyScalar(r * (centre ? 0.5 : smoke ? 0.5 : rnd(1.1, 1.7)));
+      q.vel.y += smoke ? 1.6 : 0.8;
+      q.from = r * 0.06;
+      q.to = r * (centre ? 0.36 : smoke ? rnd(0.17, 0.23) : rnd(0.2, 0.28));
+      q.life = smoke ? rnd(1.3, 1.7) : centre ? 0.8 : rnd(0.6, 0.85);
+      q.delay = smoke ? rnd(0.16, 0.26) : centre ? 0 : rnd(0, 0.05);
+      q.burn0 = smoke ? 0.5 : 0;
+      q.burn1 = smoke ? 0.8 : 0.78;
+      q.mesh.rotation.set(rnd(0, 6), rnd(0, 6), rnd(0, 6));
+      q.mesh.visible = false;
+    });
+    // Gnister i lange striper, og glør som faller i buer
+    for (let i = 0; i < 44; i++) {
+      _v.set(rnd(-1, 1), rnd(-0.2, 1), rnd(-1, 1)).normalize();
+      if (_v.dot(up) < 0) _v.reflect(up);
+      _v.multiplyScalar(rnd(9, 24));
+      this.glints.spawn({ x: point.x, y: point.y, z: point.z, vx: _v.x, vy: _v.y, vz: _v.z, gravity: 7, drag: 3.2, life: rnd(0.25, 0.6), size: rnd(0.05, 0.09), color: EMBERS[Math.floor(Math.random() * 4)]!, streak: rnd(5, 9) });
     }
-    // Flammetunger som slår opp langs ringen
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * 6.28 + rnd(-0.15, 0.15);
-      _v.copy(_t1).multiplyScalar(Math.cos(a)).addScaledVector(_t2, Math.sin(a));
-      const sp = r * rnd(1.7, 2.3);
-      this.strokes.spawn({ x: point.x + _v.x * 0.5 + normal.x * 0.15, y: point.y + _v.y * 0.5 + normal.y * 0.15, z: point.z + _v.z * 0.5 + normal.z * 0.15, vx: _v.x * sp + normal.x * 2.2, vy: _v.y * sp + normal.y * 2.2, vz: _v.z * sp + normal.z * 2.2, drag: 4.4, life: rnd(0.32, 0.46), size: r * rnd(0.09, 0.13), color: i % 2 ? C.orange : C.red, edge: C.crimson, shape: DROP, stretch: 2.2 });
-    }
-    // Glør som spruter i buer
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < 34; i++) {
       _v.set(rnd(-1, 1), rnd(-0.1, 1), rnd(-1, 1)).normalize();
-      if (_v.dot(b.up) < 0) _v.reflect(b.up);
+      if (_v.dot(up) < 0) _v.reflect(up);
       _v.multiplyScalar(rnd(3, 10));
       _v.y += 2;
-      this.ember(point, _v, rnd(0.7, 1.7), 9);
+      this.ember(point, _v, rnd(0.8, 1.9), 9);
     }
 
     if (onGround && normal.y > 0.5) this.addScorch(point, normal);
@@ -468,12 +504,6 @@ export class Fireball {
         p.ringT = 0.08;
         this.ring(_point.copy(at).addScaledVector(p.dir, -0.25), p.dir, 0.22, 0.62, 0.3);
       }
-      // Runde røykdotter i kjølvannet
-      p.smokeT -= dt;
-      if (p.smokeT <= 0 && p.traveled > 0.8) {
-        p.smokeT = 0.045;
-        this.puff(_point.copy(at).addScaledVector(p.dir, -0.9), 0.08, 0.35, 0.5, 0.75, 0.42);
-      }
       // Glør som faller sakte
       if (Math.random() < dt * 70) {
         _point.copy(at).addScaledVector(p.dir, -rnd(0.1, 0.6));
@@ -499,32 +529,41 @@ export class Fireball {
         continue;
       }
       r.mesh.scale.setScalar(r.from + (r.to - r.from) * (1 - Math.pow(1 - t, 3)));
-      r.mat.uniforms.uT!.value = t * 0.62;
+      r.mat.uniforms.uT!.value = t;
       r.mat.uniforms.uAlpha!.value = t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4;
     }
 
     for (const b of this.bursts) {
       if (!b.live) continue;
       b.age += dt;
-      // Den hvitgule kjernen blåser seg opp og krymper bort
-      const t = b.age / 0.24;
+      // Den hvitgule kjernen blinker til
+      const t = b.age / 0.14;
       const r = this.explosion.radius;
-      if (t < 1) b.flash.scale.setScalar(r * 0.3 * (t < 0.35 ? 0.3 + 0.7 * (t / 0.35) : 1 - Math.pow((t - 0.35) / 0.65, 2)) + 0.01);
+      if (t < 1) b.flash.scale.setScalar(r * 0.3 * (t < 0.4 ? 0.3 + 0.7 * (t / 0.4) : 1 - Math.pow((t - 0.4) / 0.6, 2)) + 0.01);
       else b.flash.visible = false;
-      // Store, varme røykskyer velter opp over flammene idet ilden brenner ut
-      if (!b.smoked && b.age > 0.3) {
-        b.smoked = true;
-        this.sides(b.up);
-        for (let i = 0; i < 12; i++) {
-          const a = (i / 12) * 6.28 + rnd(-0.2, 0.2);
-          const out = rnd(0.1, 0.5) * r;
-          const sp = rnd(0.5, 2.4);
-          _v.copy(_t1).multiplyScalar(Math.cos(a)).addScaledVector(_t2, Math.sin(a));
-          const lift = rnd(0.3, 0.75) * r * 0.35;
-          this.strokes.spawn({ x: b.point.x + _v.x * out + b.up.x * lift, y: b.point.y + _v.y * out + b.up.y * lift, z: b.point.z + _v.z * out + b.up.z * lift, vx: _v.x * sp + b.up.x * 1.2, vy: _v.y * sp + b.up.y * 1.2 + rnd(1.2, 2.4), vz: _v.z * sp + b.up.z * 1.2, gravity: -0.5, drag: 1.3, life: rnd(1.0, 1.7), size: r * 0.16, grow: r * rnd(0.3, 0.42), color: i % 4 === 0 ? C.soot : C.smoke, edge: C.soot, shape: PUFF, rot: rnd(-0.8, 0.8), spin: rnd(-0.5, 0.5), erode: true });
+      let any = t < 1;
+      for (const q of b.blobs) {
+        const k = (b.age - q.delay) / q.life;
+        if (k < 0 || k >= 1) {
+          q.mesh.visible = false;
+          if (k < 0) any = true;
+          continue;
         }
+        any = true;
+        q.mesh.visible = true;
+        // Velter fort ut, bremser, og stiger sakte videre
+        const damp = Math.exp(-dt * 4.5);
+        q.vel.x *= damp;
+        q.vel.z *= damp;
+        q.vel.y = q.vel.y * damp + 1.1 * dt;
+        q.mesh.position.addScaledVector(q.vel, dt);
+        q.mesh.scale.setScalar(q.from + (q.to - q.from) * (1 - Math.pow(1 - Math.min(1, k * 2.4), 3)) * (1 + k * 0.25));
+        q.mat.uniforms.uTime!.value = this.time;
+        q.mat.uniforms.uBurn!.value = q.burn0 + (q.burn1 - q.burn0) * Math.pow(k, 0.7);
+        const e0 = q.burn0 > 0 ? 0.05 : 0.3;
+        q.mat.uniforms.uErode!.value = k < e0 ? 0 : Math.pow((k - e0) / (1 - e0), q.burn0 > 0 ? 0.8 : 1.3);
       }
-      if (b.age > 0.4) b.live = false;
+      if (!any) b.live = false;
     }
 
     for (let i = this.scorches.length - 1; i >= 0; i--) {
