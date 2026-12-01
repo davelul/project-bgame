@@ -22,10 +22,12 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { curve, tube } from '../player/apprentice/build';
 import { addOutline } from '../world/painted/outline';
 import { solidPaint } from '../world/painted/paint';
+import { DROP, PUFF, Strokes } from './spiderBoss/strokes';
 import { segmentDistance, SPIDER_BOSS } from './spiderBossMath';
 
 const MAX_BLOBS = 16;
 const SILK = new THREE.Color('#f3efff');
+const SILK_EDGE = new THREE.Color('#8f8ac0');
 
 /** Et rundt edderkoppnett tegnet på et lerret: eiker og en spiral. */
 function roundWeb(): THREE.CanvasTexture {
@@ -247,7 +249,26 @@ export class SpiderWebs {
   private readonly s = new THREE.Vector3();
   private readonly up = new THREE.Vector3(0, 1, 0);
 
+  /** Tegnede silkedotter og tråder (når en klump lander eller et nett rives). */
+  private readonly puffs = new Strokes(120);
+
+  /** Et puff av silke: noen dotter langs bakken og tråder som spruter opp. */
+  private puff(x: number, y: number, z: number, size: number, rng: () => number): void {
+    const n = Math.round(5 * size);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + rng();
+      const sp = (2.5 + rng() * 2.5) * size;
+      this.puffs.spawn({ x, y: y + 0.3, z, vx: Math.cos(a) * sp, vy: 0.6 + rng() * 1.4, vz: Math.sin(a) * sp, drag: 3, life: 0.45 + rng() * 0.3, size: 0.4 * size, grow: (0.9 + rng() * 0.5) * size, color: SILK, edge: SILK_EDGE, shape: PUFF, rot: rng() * 3, erode: true });
+    }
+    for (let i = 0; i < n + 2; i++) {
+      const a = rng() * Math.PI * 2;
+      const sp = (2 + rng() * 4) * size;
+      this.puffs.spawn({ x, y: y + 0.3, z, vx: Math.cos(a) * sp, vy: 3 + rng() * 5, vz: Math.sin(a) * sp, gravity: 16, life: 0.35 + rng() * 0.25, size: 0.14 + rng() * 0.12, color: SILK, edge: SILK_EDGE, shape: DROP, stretch: 2.8 });
+    }
+  }
+
   constructor(private readonly physics: PhysicsWorld) {
+    this.group.add(this.puffs.mesh);
     this.group.name = 'spider-webs';
     const patchMat = new THREE.MeshBasicMaterial({
       map: roundWeb(),
@@ -266,11 +287,11 @@ export class SpiderWebs {
     this.group.add(this.patchMesh);
 
     const blobGeo = blobGeometry();
-    const blobMat = solidPaint('#f4f0ff', { wrap: 0.75, shade: 0.72, gloss: 0.4, rim: 0.4 }, { emissive: '#c9c0e6', emissiveIntensity: 0.4 });
+    const blobMat = solidPaint('#f4f0ff', { wrap: 0.75, shade: 0.72, gloss: 0.4, rim: 0.4 }, { emissive: '#e6e0fa', emissiveIntensity: 1 });
     const warnGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
     const warnMap = spiralRing();
     for (let i = 0; i < MAX_BLOBS; i++) {
-      const mesh = addOutline(new THREE.Mesh(blobGeo, blobMat), 0.03, '#6f6690');
+      const mesh = addOutline(new THREE.Mesh(blobGeo, blobMat), 0.03, '#8f88b8');
       mesh.castShadow = true;
       const warn = new THREE.Mesh(
         warnGeo,
@@ -310,10 +331,7 @@ export class SpiderWebs {
     const pz = w.player.z;
     const gy = w.groundAt(px, pz);
     this.onStruggle?.(px, gy, pz);
-    for (let s = 0; s < 4; s++) {
-      const a = w.rng() * Math.PI * 2;
-      w.dust.spawn({ x: px, y: gy + 0.3, z: pz, vx: Math.cos(a) * 2, vy: 1 + w.rng() * 1.5, vz: Math.sin(a) * 2, color: SILK, life: 0.4, size: 0.1, gravity: 8 });
-    }
+    this.puff(px, gy, pz, 0.5, w.rng);
     if (this.pressesLeft > 0) return false;
     // Løs! Nettet du satt i rives i stykker
     this.graceT = SPIDER_BOSS.webGrace;
@@ -325,11 +343,7 @@ export class SpiderWebs {
       }
     }
     this.onBreak?.(px, gy, pz);
-    for (let s = 0; s < 14; s++) {
-      const a = w.rng() * Math.PI * 2;
-      const sp = 2 + w.rng() * 3;
-      w.dust.spawn({ x: px, y: gy + 0.2, z: pz, vx: Math.cos(a) * sp, vy: 1.5 + w.rng() * 2.5, vz: Math.sin(a) * sp, color: SILK, life: 0.6, size: 0.13, gravity: 8 });
-    }
+    this.puff(px, gy, pz, 1.3, w.rng);
     return true;
   }
 
@@ -493,6 +507,7 @@ export class SpiderWebs {
   // --- Hvert steg ---------------------------------------------------------------
 
   step(dt: number, w: MonsterWorld): void {
+    this.puffs.update(dt);
     this.world = w;
     this.graceT = Math.max(0, this.graceT - dt);
     const px = w.player.x;
@@ -521,10 +536,7 @@ export class SpiderWebs {
         b.mesh.visible = b.warn.visible = false;
         this.addPatch(b.x1, b.z1, SPIDER_BOSS.webRadius * (0.9 + w.rng() * 0.25), w);
         this.onLand?.(b.x1, gy, b.z1);
-        for (let s = 0; s < 10; s++) {
-          const a = w.rng() * Math.PI * 2;
-          w.dust.spawn({ x: b.x1, y: gy + 0.2, z: b.z1, vx: Math.cos(a) * 3, vy: 1.5 + w.rng() * 2, vz: Math.sin(a) * 3, color: SILK, life: 0.5, size: 0.14, gravity: 8 });
-        }
+        this.puff(b.x1, gy, b.z1, 1, w.rng);
         if (w.playerAlive && onGround && this.pressesLeft <= 0 && Math.hypot(px - b.x1, pz - b.z1) < SPIDER_BOSS.webRadius) {
           this.root(px, w.player.y, pz, b.x1, b.z1);
         }

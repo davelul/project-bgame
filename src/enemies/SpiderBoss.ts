@@ -35,10 +35,8 @@ import type { SpiderWebs } from './SpiderWebs';
 const B = SPIDER_BOSS;
 const UP = new THREE.Vector3(0, 1, 0);
 const VENOM = new THREE.Color('#9dff4a');
-const SILK = new THREE.Color('#f3efff');
 const EARTH = new THREE.Color('#7a6a55');
 const EARTH_LIGHT = new THREE.Color('#c9b48c');
-const _col = new THREE.Color();
 
 export { buildSilk } from './spiderBoss/trophy';
 
@@ -383,13 +381,8 @@ export class SpiderBoss extends Monster {
           const a = this.stabAt;
           this.sounds.stab(a.x, a.y, a.z);
           w.shake(0.22, a.x, a.z);
-          // Støv og jord spruter opp, og en fartsstripe står igjen etter beinet
+          // Støvskyer og jordklumper spruter opp, og en fartsstripe står igjen etter beinet
           this.sfx.impact(a.x, a.y, a.z);
-          for (let i = 0; i < 22; i++) {
-            const ang = this.rng() * Math.PI * 2;
-            const s = 1.5 + this.rng() * 3.5;
-            w.dust.spawn({ x: a.x, y: a.y + 0.1, z: a.z, vx: Math.cos(ang) * s, vy: 1.5 + this.rng() * 3.5, vz: Math.sin(ang) * s, color: i % 3 ? EARTH : EARTH_LIGHT, life: 0.5 + this.rng() * 0.3, size: 0.16 + this.rng() * 0.14, gravity: 9 });
-          }
           const dx = px - a.x;
           const dz = pz - a.z;
           const dd = Math.hypot(dx, dz);
@@ -418,6 +411,7 @@ export class SpiderBoss extends Monster {
             this.webs.shoot(from.x, from.y, from.z, s.x, s.z, B.volleyFlight + this.rng() * 0.3, w);
             // Et lite rekyl for hver klump
             this.kick = 1;
+            this.sfx.muzzle(from.x, from.y, from.z, s.x - from.x, s.z - from.z);
             if (this.shotI % 2 === 1) this.sounds.shoot(from.x, from.y, from.z);
           }
         }
@@ -433,6 +427,7 @@ export class SpiderBoss extends Monster {
           this.eggsLeft--;
           const from = this.tmp3.copy(this.spinneret);
           this.kick = 1;
+          this.sfx.burst(from.x, from.y, from.z, 2, 0.8);
           const a = this.yaw + Math.PI + (this.rng() - 0.5) * 2.6;
           const r = B.eggThrowMin + this.rng() * (B.eggThrowMax - B.eggThrowMin);
           const to = { x: this.x + Math.sin(a) * r, z: this.z + Math.cos(a) * r };
@@ -454,7 +449,7 @@ export class SpiderBoss extends Monster {
           if (this.dripT <= 0) {
             this.dripT = 0.07;
             const m = this.mouth;
-            w.goo.spawn({ x: m.x + (this.rng() - 0.5) * 0.5, y: m.y - 0.3, z: m.z + (this.rng() - 0.5) * 0.5, vx: 0, vy: -0.5, vz: 0, color: VENOM, life: 0.5, size: 0.1 + this.rng() * 0.06, gravity: 9 });
+            this.sfx.drip(m.x, m.y - 0.3, m.z);
           }
         } else {
           if (!this.sprayed) {
@@ -465,14 +460,9 @@ export class SpiderBoss extends Monster {
           this.sfx.showCone(cx, this.ground + 0.35, cz, this.yaw, 1, true, this.t);
           // Hodet feier fra side til side mens hun spruter
           this.sweep = Math.sin((this.t - wind) * Math.PI * 2 * 1.1) * 0.24 * Math.min(1, (this.t - wind) * 6) * Math.min(1, (wind + B.venomSpray - this.t) * 6);
-          // Sprut: grønne dråper i kjeglen
+          // Sprut: en strøm av dråper og giftskyer som følger hodet
           const m = this.mouth;
-          const n = Math.ceil(dt * 160);
-          for (let i = 0; i < n; i++) {
-            const a = this.yaw + (this.rng() * 2 - 1) * B.venomAngle;
-            const s = 7 + this.rng() * 8;
-            w.goo.spawn({ x: m.x, y: m.y, z: m.z, vx: Math.sin(a) * s, vy: 1 + this.rng() * 2.5, vz: Math.cos(a) * s, color: _col.copy(VENOM).multiplyScalar(0.7 + this.rng() * 0.5), life: 0.55 + this.rng() * 0.3, size: 0.13 + this.rng() * 0.12, gravity: 9, drag: 0.6 });
-          }
+          this.sfx.spray(m.x, m.y, m.z, this.yaw + this.sweep * 0.6, dt);
           if (w.playerAlive && inVenomCone(px - cx, pz - cz, this.yaw)) {
             if (this.poisonT <= 0) this.poisonTick = 0;
             this.poisonT = B.venomTime;
@@ -496,16 +486,9 @@ export class SpiderBoss extends Monster {
             const bx = px + Math.cos(r.a1) * B.wallRadius;
             const bz = pz + Math.sin(r.a1) * B.wallRadius;
             this.webs.addWall(ax, az, bx, bz, w);
-            // Stramme silkelinjer skytes ut til toppen av hver vegg, med små dotter som følger etter
+            // Stramme silkelinjer skytes ut til toppen av hver vegg, og ender i en dott silke
             const from = this.tmp3.copy(this.spinneret);
             this.sfx.silk(from, this.hitFrom.set(ax, w.groundAt(ax, az) + B.wallHeight, az));
-            for (let k = 0; k < 4; k++) {
-              const f = (k + 0.5) / 4;
-              const tx = ax + (bx - ax) * f;
-              const tz = az + (bz - az) * f;
-              const s = 0.12 + this.rng() * 0.1;
-              w.dust.spawn({ x: from.x, y: from.y, z: from.z, vx: (tx - from.x) * 2.2 * s * 4, vy: 3, vz: (tz - from.z) * 2.2 * s * 4, color: SILK, life: 0.5, size: 0.12, gravity: 6 });
-            }
           }
         }
         if (this.t >= 1.8) {
