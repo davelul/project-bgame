@@ -8,6 +8,7 @@
     "balance": "vite --open /balance.html",
     "tree": "vite --open /tree.html",
     "wizard": "vite --open /wizard.html",
+    "troll": "vite --open /troll.html",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
