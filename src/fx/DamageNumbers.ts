@@ -204,7 +204,7 @@ export class DamageNumbers {
       t: 0,
       text: damageText(amount),
       color: this.colors.get(element) ?? this.colors.get('physical')!,
-      scale: damageScale(amount),
+      scale: damageScale(amount) * (element === 'crit' ? 1.32 : 1),
       seed: Math.random(),
     });
   }

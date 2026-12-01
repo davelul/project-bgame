@@ -1,12 +1,13 @@
 /**
  * Hjulet for å velge trylleformel (hold høyre museknapp) og merket nede på
  * skjermen som viser hvilken formel som er valgt, med nedkjøling.
+ * Viser kun aktive, aktiverte formler (pausede og passive skjules).
  */
 import { slotAngle } from '../magic/radial';
-import { SPELLS, type SpellBook } from '../magic/spells';
+import { SPELLS, WHEEL_SPELL_INDICES, type SpellBook } from '../magic/spells';
 import { SPELL_ICONS } from './spellIcons';
 
-const RING = 150; // px fra midten til ikonene
+const RING = 140; // px fra midten til ikonene
 
 export class SpellWheel {
   private readonly wheel: HTMLDivElement;
@@ -19,7 +20,7 @@ export class SpellWheel {
   private readonly badgeName: HTMLSpanElement;
   private readonly badgeCool: HTMLDivElement;
   private shownSelected = -1;
-  private known: readonly boolean[] = SPELLS.map(() => true);
+  private known: readonly boolean[] = SPELLS.map((s) => s.enabled);
   open = false;
 
   constructor() {
@@ -28,13 +29,14 @@ export class SpellWheel {
     const disc = document.createElement('div');
     disc.className = 'spell-wheel-disc';
     this.wheel.appendChild(disc);
-    SPELLS.forEach((s, i) => {
-      const a = slotAngle(i, SPELLS.length);
+    WHEEL_SPELL_INDICES.forEach((spellIdx, slot) => {
+      const s = SPELLS[spellIdx]!;
+      const a = slotAngle(slot, WHEEL_SPELL_INDICES.length);
       const el = document.createElement('div');
       el.className = `spell-slot${s.ready ? '' : ' locked'}`;
       el.style.left = `${Math.sin(a) * RING}px`;
       el.style.top = `${-Math.cos(a) * RING}px`;
-      el.innerHTML = `<div class="spell-slot-icon">${SPELL_ICONS[s.id]}</div><div class="spell-slot-key">${i + 1}</div>`;
+      el.innerHTML = `<div class="spell-slot-icon">${SPELL_ICONS[s.id]}</div><div class="spell-slot-key">${slot + 1}</div>`;
       this.wheel.appendChild(el);
       this.slots.push(el);
     });
@@ -61,7 +63,11 @@ export class SpellWheel {
   /** Hvilke formler du kan (de andre vises grå i hjulet). */
   setKnown(known: readonly boolean[]): void {
     this.known = known;
-    this.slots.forEach((el, i) => el.classList.toggle('locked', !SPELLS[i]!.ready || !known[i]));
+    WHEEL_SPELL_INDICES.forEach((spellIdx, slot) => {
+      const el = this.slots[slot]!;
+      const s = SPELLS[spellIdx]!;
+      el.classList.toggle('locked', !s.ready || !known[spellIdx]);
+    });
   }
 
   setVisible(v: boolean): void {
@@ -74,20 +80,21 @@ export class SpellWheel {
     this.wheel.classList.toggle('hidden', !open);
   }
 
-  /** Oppdaterer hjulet: hvor pekeren er og hvilken plass som er markert. */
-  updateWheel(px: number, py: number, hovered: number | null, selected: number): void {
+  /** Oppdaterer hjulet: hvor pekeren er, hvilken hjul-plass som pekes på, og valgt spell-indeks. */
+  updateWheel(px: number, py: number, hoveredSlot: number | null, selectedSpellIdx: number): void {
     this.pointer.style.transform = `translate(${px * RING * 0.55}px, ${py * RING * 0.55}px)`;
-    this.slots.forEach((el, i) => {
-      el.classList.toggle('hover', i === hovered);
-      el.classList.toggle('selected', i === selected);
+    const selectedSlot = WHEEL_SPELL_INDICES.indexOf(selectedSpellIdx);
+    this.slots.forEach((el, slot) => {
+      el.classList.toggle('hover', slot === hoveredSlot);
+      el.classList.toggle('selected', slot === selectedSlot);
     });
-    const s = SPELLS[hovered ?? selected];
+    const showIdx = hoveredSlot !== null ? (WHEEL_SPELL_INDICES[hoveredSlot] ?? selectedSpellIdx) : selectedSpellIdx;
+    const s = SPELLS[showIdx]!;
     this.centreName.textContent = s.name;
-    this.centreSub.textContent = hovered === null ? 'Drag the mouse toward a spell' : !s.ready ? 'Coming later' : this.known[hovered ?? selected] ? 'Release to choose' : 'Learn it from a level-up card';
+    this.centreSub.textContent = hoveredSlot === null ? 'Drag the mouse toward a spell' : !s.ready ? 'Coming later' : this.known[showIdx] ? 'Release to choose' : 'Learn it from a level-up card';
   }
 
   /** Merket nede på skjermen: valgt formel og nedkjøling. */
-  /** `active` = hvor mye som er igjen (0–1) av en formel som varer, som skjoldet. */
   updateBadge(book: SpellBook, active?: number): void {
     if (this.shownSelected !== book.selected) {
       this.shownSelected = book.selected;

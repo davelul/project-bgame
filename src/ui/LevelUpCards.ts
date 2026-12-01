@@ -1,19 +1,29 @@
 /**
- * Valgkortene når du går opp et nivå: tre kort midt på skjermen, og spillet
- * står stille til du har valgt (klikk, eller 1/2/3). Kortene tar ikke imot
- * valg det første lille øyeblikket, så et klikk du allerede var i gang med
- * (for å kaste en formel) ikke velger et kort ved et uhell.
+ * Valgkortene når du går opp et nivå: tre (eller fire) kort midt på skjermen,
+ * med Common / Rare / Epic sjeldenhetsrammer. Spillet står stille til du har
+ * valgt (klikk, eller 1/2/3/4).
  */
 import { SPELLS, type SpellId } from '../magic/spells';
-import { HEAL_AMOUNT, MAX_LEVEL, STAT_INFO, upgradeText, type Card, type StatId } from '../game/upgrades';
+import {
+  HEAL_BY_RARITY,
+  MAX_LEVEL,
+  STAT_CAP,
+  STAT_NAME,
+  statText,
+  upgradeText,
+  type Card,
+  type Rarity,
+  type StatId,
+} from '../game/upgrades';
 import { SPELL_ICONS } from './spellIcons';
 
 /** Kort forklaring på kortet som lærer deg en ny formel. */
 const SPELL_TEXT: Record<SpellId, string> = {
-  force: 'A blast that pushes and hurts everything it hits',
-  fire: 'A fireball that explodes hard and sets the grass on fire',
-  shield: 'A bubble around you that keeps monsters out',
-  teleport: 'Jump to where you aim, straight past the monsters',
+  force: 'A quick arcane blast that pushes and hurts everything it hits',
+  fire: 'A heavy fireball that erupts in a massive fiery explosion',
+  shield: 'Quick-cast [Q]: Arcane shield with 0.5s Perfect Parry and Shatter Nova blast',
+  teleport: 'Hold [E] & release: Phase Blink with landing speed boost and imploding rift',
+  slimePulse: 'Passive: erupts a slimy shockwave when hit or surrounded, pushing and slowing monsters',
   cut: 'Draw a line, and everything it crosses is cut in two',
   meteor: 'Call down a meteor from the sky where you aim',
   void: 'A black hole that sucks in everything around it',
@@ -21,13 +31,23 @@ const SPELL_TEXT: Record<SpellId, string> = {
 };
 
 const STAT_ICONS: Record<StatId, string> = {
+  might: `<svg viewBox="0 0 48 48"><polygon points="24,3 29,18 45,18 32,28 37,44 24,34 11,44 16,28 3,18 19,18" fill="#ff8a4a"/><polygon points="24,13 27,21 35,21 29,26 31,34 24,29 17,34 19,26 13,21 21,21" fill="#ffe082"/></svg>`,
   vitality: `<svg viewBox="0 0 48 48"><polygon points="24,42 6,24 5,14 11,7 18,6 24,12" fill="#e8455f"/><polygon points="24,42 42,24 43,14 37,7 30,6 24,12" fill="#ff6b81"/><rect x="21" y="16" width="6" height="18" rx="1" fill="#fff"/><rect x="15" y="22" width="18" height="6" rx="1" fill="#fff"/></svg>`,
   swift: `<svg viewBox="0 0 48 48"><polygon points="14,10 26,10 26,30 40,34 40,40 12,40" fill="#7fd0ff"/><polygon points="14,10 20,10 20,40 12,40" fill="#4fa6e0"/><g stroke="#e9fbff" stroke-width="3" stroke-linecap="round"><path d="M2 20h8M4 28h7M2 36h8"/></g></svg>`,
+  endurance: `<svg viewBox="0 0 48 48"><polygon points="28,4 11,26 23,26 19,44 37,20 25,20" fill="#48e5c2"/><polygon points="26,10 16,23 24,23 22,36 32,22 24,22" fill="#c9fff3"/></svg>`,
   magnet: `<svg viewBox="0 0 48 48"><path d="M10 8v16a14 14 0 0 0 28 0V8h-9v16a5 5 0 0 1-10 0V8z" fill="#ff5a6e"/><rect x="10" y="6" width="9" height="7" fill="#e8f2ff"/><rect x="29" y="6" width="9" height="7" fill="#e8f2ff"/><polygon points="24,36 28,40 24,46 20,40" fill="#5fe8b0"/></svg>`,
   focus: `<svg viewBox="0 0 48 48"><polygon points="12,4 36,4 36,8 28,22 36,38 36,44 12,44 12,38 20,22 12,8" fill="#ffd166"/><polygon points="16,10 32,10 24,21" fill="#fff4cc"/><polygon points="24,28 32,40 16,40" fill="#fff4cc"/></svg>`,
+  wisdom: `<svg viewBox="0 0 48 48"><polygon points="6,11 24,15 24,41 6,37" fill="#7aa8ff"/><polygon points="42,11 24,15 24,41 42,37" fill="#4f7fe0"/><polygon points="24,4 27,9 32,10 28,13 29,18 24,15 19,18 20,13 16,10 21,9" fill="#ffd166"/></svg>`,
+  crit: `<svg viewBox="0 0 48 48"><polygon points="24,2 28,17 44,14 31,24 44,34 28,31 24,46 20,31 4,34 17,24 4,14 20,17" fill="#ffdf3b"/><circle cx="24" cy="24" r="6" fill="#fff8d6"/></svg>`,
 };
 
 const HEAL_ICON = `<svg viewBox="0 0 48 48"><polygon points="24,42 6,24 5,14 11,7 18,6 24,12" fill="#e8455f"/><polygon points="24,42 42,24 43,14 37,7 30,6 24,12" fill="#ff6b81"/></svg>`;
+
+const RARITY_LABEL: Record<Rarity, string> = {
+  common: 'Common',
+  rare: 'Rare',
+  epic: 'Epic',
+};
 
 const KEYS: Record<string, number> = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Numpad1: 0, Numpad2: 1, Numpad3: 2, Numpad4: 3 };
 
@@ -104,14 +124,14 @@ export class LevelUpCards {
     cards.forEach((c, i) => {
       const el = document.createElement('button');
       el.type = 'button';
-      el.className = `levelup-card levelup-${c.type}`;
+      const rarityClass = c.type === 'learn' ? '' : ` rarity-${c.rarity}`;
+      el.className = `levelup-card levelup-${c.type}${rarityClass}`;
       el.style.animationDelay = `${i * 70}ms`;
       el.innerHTML = this.cardHtml(c, i);
       el.addEventListener('pointerenter', () => {
         if (performance.now() >= this.lockedUntil) this.onHover?.();
       });
       el.addEventListener('click', () => this.choose(i));
-      // Når kortet har kommet inn, slipper vi animasjonen så det kan løfte seg når musa er over
       el.addEventListener('animationend', () => {
         el.style.animation = 'none';
         el.style.opacity = '1';
@@ -142,7 +162,6 @@ export class LevelUpCards {
     const c = this.cards[i];
     if (!c) return;
     if (this.banishing) {
-      // Livskortet kan ikke forvises
       if (c.type === 'heal') return;
       this.banishing = false;
       this.onBanish?.(c);
@@ -151,7 +170,6 @@ export class LevelUpCards {
     this.picked = true;
     const el = this.row.children[i] as HTMLElement | undefined;
     el?.classList.add('chosen');
-    // Et lite øyeblikk så du ser hvilket kort du tok
     window.setTimeout(() => {
       this.hide();
       this.onPick?.(c);
@@ -161,34 +179,47 @@ export class LevelUpCards {
   private cardHtml(c: Card, i: number): string {
     let icon = HEAL_ICON;
     let name = 'Life Potion';
-    let tag = 'Lucky card!';
-    let text = `Restores ${Math.round(HEAL_AMOUNT * 100)}% of your life, but no upgrade`;
+    let tag = '';
+    let rarityBadge = '';
+    let text = '';
     let level = 0;
-    if (c.type === 'learn') {
+    let maxDots = MAX_LEVEL;
+
+    if (c.type === 'heal') {
+      const pctHeal = Math.round(HEAL_BY_RARITY[c.rarity] * 100);
+      tag = 'Lucky card!';
+      rarityBadge = `<div class="levelup-rarity rarity-${c.rarity}">${RARITY_LABEL[c.rarity]}</div>`;
+      text = pctHeal >= 100 ? 'Restores all of your life!' : `Restores ${pctHeal}% of your life`;
+    } else if (c.type === 'learn') {
+      const info = SPELLS.find((s) => s.id === c.spell);
       icon = SPELL_ICONS[c.spell];
       name = spellName(c.spell);
-      tag = 'New spell!';
+      tag = info?.passive ? 'New passive!' : 'New spell!';
       text = SPELL_TEXT[c.spell];
     } else if (c.type === 'upgrade') {
       icon = SPELL_ICONS[c.spell];
       name = spellName(c.spell);
       level = c.level;
       tag = `Level ${c.level}`;
-      text = upgradeText(c.spell, c.kind);
+      rarityBadge = `<div class="levelup-rarity rarity-${c.rarity}">${RARITY_LABEL[c.rarity]}</div>`;
+      text = upgradeText(c.spell, c.kind, c.rarity);
     } else if (c.type === 'stat') {
       icon = STAT_ICONS[c.stat];
-      name = STAT_INFO[c.stat].name;
+      name = STAT_NAME[c.stat];
       level = c.level;
-      tag = `Level ${c.level}`;
-      text = STAT_INFO[c.stat].text;
+      maxDots = STAT_CAP[c.stat];
+      tag = `Rank ${c.level}/${maxDots}`;
+      rarityBadge = `<div class="levelup-rarity rarity-${c.rarity}">${RARITY_LABEL[c.rarity]}</div>`;
+      text = statText(c.stat, c.rarity);
     }
-    // Prikker som viser hvor langt formelen eller styrken har kommet (av 15)
+
     const dots =
       level > 0
-        ? `<div class="levelup-dots">${Array.from({ length: MAX_LEVEL }, (_, k) => `<i class="${k < level - 1 ? 'on' : k === level - 1 ? 'new' : ''}"></i>`).join('')}</div>`
+        ? `<div class="levelup-dots">${Array.from({ length: maxDots }, (_, k) => `<i class="${k < level - 1 ? 'on' : k === level - 1 ? 'new' : ''}"></i>`).join('')}</div>`
         : '';
     return `
       <div class="levelup-key">${i + 1}</div>
+      ${rarityBadge}
       <div class="levelup-icon">${icon}</div>
       <div class="levelup-name">${name}</div>
       <div class="levelup-tag">${tag}</div>

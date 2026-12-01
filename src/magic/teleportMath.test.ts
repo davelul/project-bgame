@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AREA, candidates, movedPosition, stepRadius, TELEPORT, walkable } from './teleportMath';
+import { AREA, candidates, ChargePool, movedPosition, stepRadius, TELEPORT, walkable } from './teleportMath';
 
 const from = { x: 0, y: 2, z: 0 };
 const dir = { x: 0, y: 0, z: -1 };
@@ -48,5 +48,25 @@ describe('stepRadius', () => {
   it('holder seg innenfor grensene', () => {
     expect(stepRadius(AREA.maxRadius, -5)).toBe(AREA.maxRadius);
     expect(stepRadius(AREA.minRadius, 5)).toBe(AREA.minRadius);
+  });
+});
+
+describe('ChargePool', () => {
+  it('bruker og lader opp Blink-ladninger', () => {
+    const p = new ChargePool();
+    p.setMax(2);
+    expect(p.charges).toBe(2);
+    expect(p.spend(6)).toBe(true);
+    expect(p.charges).toBe(1);
+    expect(p.spend(6)).toBe(true);
+    expect(p.charges).toBe(0);
+    expect(p.spend(6)).toBe(false);
+    p.update(3, 6);
+    expect(p.cooldownFraction).toBeCloseTo(0.5);
+    p.update(3.1, 6);
+    expect(p.charges).toBe(1);
+    p.update(6, 6);
+    expect(p.charges).toBe(2);
+    expect(p.cooldownFraction).toBe(0);
   });
 });

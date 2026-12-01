@@ -84,7 +84,7 @@ export class Menus {
     const start = el('button', 'menu-button primary', 'Start the adventure');
     start.addEventListener('click', () => this.cb.onStart());
     panel.append(start);
-    const talents = el('button', 'menu-button subtle', 'Talents');
+    const talents = el('button', 'menu-button subtle', 'Upgrades');
     this.talentBadge = el('span', 'menu-badge');
     this.talentBadge.hidden = true;
     talents.append(this.talentBadge);

@@ -99,7 +99,7 @@ export class Destruction {
     for (const prop of [...this.props.list]) {
       if (prop.broken) continue;
       const c = this.centre(prop);
-      const dmg = blastDamage(c.distanceTo(point), prop.size, e);
+      const dmg = blastDamage(c.distanceTo(point), prop.size, e === FORCE_EXPLOSION ? undefined : e);
       if (dmg > 0) this.damage(prop, dmg, point, e);
     }
     // Løse biter i nærheten blåses også unna

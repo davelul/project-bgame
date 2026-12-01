@@ -38,9 +38,9 @@ export const FORCE_EXPLOSION: Explosion = tune('spells', 'FORCE_EXPLOSION', {
   radius: 3.6,
   strength: 10,
   lift: 0.8,
-  damage: 50,
+  damage: 26,
   damageReach: 1.98,
-  selfDamage: 25,
+  selfDamage: 10,
   selfReach: 2.52,
 });
 
@@ -106,19 +106,19 @@ export const FIRE = tune('spells', 'FIRE', {
 /** Ildkula må lades i hånden før den kan skytes. */
 export const FIRE_CHARGE = tune('spells', 'FIRE_CHARGE', {
   /** Så lenge må knappen holdes før flammen er under kontroll (s). Slippes den før, slukner flammen. */
-  time: 0.85,
+  time: 0.65,
   /** Så fort han går mens han lader (1 = vanlig fart). */
   slow: 0.8,
 } as const);
 
 export const FIRE_EXPLOSION: Explosion = tune('spells', 'FIRE_EXPLOSION', {
   element: 'fire',
-  radius: 5,
+  radius: 5.8,
   strength: 13,
   lift: 1.1,
-  damage: 85,
-  damageReach: 3.2,
-  selfDamage: 45,
+  damage: 160,
+  damageReach: 4.2,
+  selfDamage: 22,
   selfReach: 3.8,
 });
 

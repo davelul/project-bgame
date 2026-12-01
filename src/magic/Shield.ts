@@ -3,20 +3,28 @@ import * as THREE from 'three';
 import type { ShieldSounds } from '../audio/ShieldSounds';
 import type { Particles } from '../fx/Particles';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
-import { pushBodies } from './push';
-import { reflect, SHIELD, SHIELD_PULSE, shieldVelocity, sphereEntry } from './shieldMath';
 import { FORCE_EXPLOSION } from './blast';
+import { waveGeometry, waveMaterial } from './paintFx';
+import { pushBodies } from './push';
+import { reflect, shatterDamage, SHIELD, SHIELD_PULSE, shieldVelocity, sphereEntry } from './shieldMath';
 
 /**
- * Kraftskjoldet: en glitrende, fasettert boble rundt magikeren. Prosjektiler
- * preller av, løse ting og biter dyttes ut, og smell og flammer utenfra gjør
- * ikke vondt. Hvert treff tærer på skjoldet, og til slutt brister det.
+ * Arcane Aegis (reworket skjold, hurtigkast på Q):
+ * - Aktivt HP-skjold (60 base HP, maks 5s varighet, 10s CD).
+ * - Perfect Parry i første 0.5s: blokkerer gratis, gyllen gnist og 35% kortere CD!
+ * - Shatter Nova: når skjoldet brister eller løper ut, eksploderer det i en
+ *   krystall-trykkbølge som gjør grunnskade + 100% av absorbert skade.
  */
 const RIPPLES = 4;
 const RIPPLE_LIFE = 0.75;
+const SHATTER_RING_LIFE = 0.42;
 const SPARK_COLORS = ['#e6fbff', '#9fe3ff', '#6fc8ff', '#c9b8ff'].map((c) => new THREE.Color(c));
+const PARRY_COLORS = ['#fffbe6', '#ffe066', '#ffd166', '#ffffff'].map((c) => new THREE.Color(c));
+const COLOR_PARRY = new THREE.Color('#ffe580');
+const COLOR_CYAN = new THREE.Color('#62c4ff');
+const COLOR_LOW = new THREE.Color('#d48cff');
 const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
-const pick = <T>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
+const pick = <T>(a: T[]): T => a[Math.floor(Math.random() * a.length)]!;
 
 const VERT = /* glsl */ `
   varying vec3 vNormal;
@@ -47,11 +55,9 @@ const FRAG = /* glsl */ `
     vec3 n = normalize(vNormal);
     vec3 view = normalize(cameraPosition - vPos);
     float facing = abs(dot(n, view));
-    float rim = pow(1.0 - facing, 2.4);
-    // Hver fasett glitrer i sin egen takt
+    float rim = pow(1.0 - facing, 2.3);
     float h = hash(floor(n * 40.0));
     float facet = 0.5 + 0.5 * sin(uTime * (1.4 + h * 1.6) + h * 6.283);
-    // Bølger der noe traff
     vec3 dir = normalize(vPos - uCenter);
     float wave = 0.0;
     for (int i = 0; i < ${RIPPLES}; i++) {
@@ -64,42 +70,61 @@ const FRAG = /* glsl */ `
       wave += ring + spot * 1.4;
     }
     vec3 col = mix(uColor, vec3(1.0), clamp(rim * 0.6 + wave * 0.7, 0.0, 1.0));
-    float a = 0.05 + rim * 0.6 + facet * 0.07 + wave * 0.65;
-    // Inni boblen (førsteperson): svakere kant, men et lett blått skjær over alt
-    a = (a * mix(1.0, 0.6, uInside) + uInside * (0.05 + facet * 0.05)) * uFade;
+    float a = 0.06 + rim * 0.62 + facet * 0.08 + wave * 0.68;
+    a = (a * mix(1.0, 0.55, uInside) + uInside * (0.05 + facet * 0.05)) * uFade;
     gl_FragColor = vec4(col * a, a);
   }
 `;
 
 export class Shield {
   readonly group = new THREE.Group();
-  /** Kalles når skjoldet forsvinner (selv eller fordi det brast). */
-  onLower?: (broke: boolean) => void;
+  /** Kalles når skjoldet forsvinner (broke = brast av skade, parried = traff Perfect Parry). */
+  onLower?: (broke: boolean, parried: boolean) => void;
+  /** Kalles når Perfect Parry blokkerer et angrep innen første 0.5s. */
+  onParry?: (point: THREE.Vector3) => void;
+  /** Kalles når Shatter Nova utløses idet skjoldet brister eller går ut. */
+  onShatter?: (center: THREE.Vector3, damage: number, radius: number, broke: boolean) => void;
   /** Om skjoldet er oppe. */
   active = false;
-  /** Sekunder igjen før skjoldet forsvinner av seg selv. */
-  energy = 0;
-  /** Oppgraderinger: hvor lenge det varer, og hvor vondt pulsen gjør (ganges med). */
+  /** Gjenværende skjold-HP og maks HP. */
+  hp = 0;
+  maxHp: number = SHIELD.maxHp;
+  /** Gjenværende varighet (s). */
+  timeLeft = 0;
+  /** Hvor lenge skjoldet har stått oppe (for Perfect Parry-vindu). */
+  age = 0;
+  /** Total skade skjoldet har absorbert i denne aktiveringen (lader Shatter Nova). */
+  absorbed = 0;
+  /** Traff en Perfect Parry? */
+  parried = false;
+  /** Oppgraderinger: skjold-HP, Shatter-skade, Shatter-radius, varighet. */
+  strengthMul = 1;
   durationMul = 1;
   pulseMul = 1;
+  areaMul = 1;
   readonly center = new THREE.Vector3();
   private readonly prevCenter = new THREE.Vector3();
   private readonly renderCenter = new THREE.Vector3();
   private readonly mesh: THREE.Mesh;
   private readonly mat: THREE.ShaderMaterial;
-  private readonly light = new THREE.PointLight('#8fdcff', 0, 7, 1.6);
+  private readonly shatterRing: THREE.Mesh;
+  private readonly shatterMat: THREE.ShaderMaterial;
+  private shatterAge = SHATTER_RING_LIFE;
+  private shatterMaxR: number = SHIELD.shatterRadius;
+  private readonly light = new THREE.PointLight('#8fdcff', 0, 8, 1.6);
   private readonly ripples: THREE.Vector4[] = [];
   private nextRipple = 0;
   private readonly R: typeof RAPIER;
   private readonly ball: RAPIER.Ball;
   private readonly colliders: RAPIER.Collider[] = [];
   private readonly pens = new Map<number, { body: RAPIER.RigidBody; pen: number; x: number; y: number; z: number }>();
-  private grow = 0; // 0–1, hvor langt boblen har vokst frem
+  private grow = 0;
   private time = 0;
   private lastHitSound = 0;
   private readonly tmp = new THREE.Vector3();
   private readonly hitPos = new THREE.Vector3();
   private readonly hitDir = new THREE.Vector3();
+  private readonly curColor = new THREE.Color('#62c4ff');
 
   constructor(
     private readonly physics: PhysicsWorld,
@@ -109,14 +134,13 @@ export class Shield {
     this.R = physics.rapier;
     this.ball = new this.R.Ball(SHIELD.radius);
     for (let i = 0; i < RIPPLES; i++) this.ripples.push(new THREE.Vector4(0, 1, 0, -1));
-    // Lavpoly boble: flate fasetter
-    const geo = new THREE.IcosahedronGeometry(SHIELD.radius, 2); // allerede uten indeks
+    const geo = new THREE.IcosahedronGeometry(SHIELD.radius, 2);
     geo.computeVertexNormals();
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
       uniforms: {
-        uColor: { value: new THREE.Color('#62c4ff') },
+        uColor: { value: this.curColor },
         uCenter: { value: new THREE.Vector3() },
         uTime: { value: 0 },
         uFade: { value: 0 },
@@ -133,56 +157,99 @@ export class Shield {
     this.mesh = new THREE.Mesh(geo, this.mat);
     this.mesh.visible = false;
     this.mesh.renderOrder = 5;
+
+    // Malt krystall-sjokkbølge for Shatter Nova
+    this.shatterMat = waveMaterial(new THREE.Color('#e6fbff'), new THREE.Color('#62c4ff'), 3.7, true);
+    this.shatterMat.uniforms.uThin!.value = 0.06;
+    this.shatterRing = new THREE.Mesh(waveGeometry(0.5, 64), this.shatterMat);
+    this.shatterRing.visible = false;
+    this.shatterRing.renderOrder = 4;
+
     this.group.name = 'shield';
-    this.group.add(this.mesh, this.light);
+    this.group.add(this.mesh, this.shatterRing, this.light);
   }
 
-  /** Andel igjen (0–1) mens skjoldet står. */
+  /** Andel igjen (0–1) mens skjoldet står (minste av HP og tid). */
   get level(): number {
-    return this.active ? this.energy / (SHIELD.duration * this.durationMul) : 0;
+    if (!this.active) return 0;
+    const hpF = this.maxHp > 0 ? this.hp / this.maxHp : 0;
+    const timeF = this.timeLeft / (SHIELD.duration * this.durationMul);
+    return Math.max(0, Math.min(hpF, timeF));
+  }
+
+  /** Er skjoldet inne i Perfect Parry-vinduet (første 0.5s)? */
+  get inParryWindow(): boolean {
+    return this.active && this.age <= SHIELD.parryWindow;
   }
 
   /** Setter opp skjoldet rundt føttene `feet`. */
   raise(feet: THREE.Vector3): void {
     if (this.active) return;
     this.active = true;
-    this.energy = SHIELD.duration * this.durationMul;
+    this.maxHp = SHIELD.maxHp * this.strengthMul;
+    this.hp = this.maxHp;
+    this.timeLeft = SHIELD.duration * this.durationMul;
+    this.age = 0;
+    this.absorbed = 0;
+    this.parried = false;
     this.grow = 0;
     this.center.set(feet.x, feet.y + SHIELD.centerY, feet.z);
     this.prevCenter.copy(this.center);
     for (const r of this.ripples) r.w = -1;
     this.mesh.visible = true;
     this.sounds.raise();
-    // Liten trykkbølge som skyver løse ting unna
     pushBodies(this.physics, this.center, { ...FORCE_EXPLOSION, ...SHIELD_PULSE, damage: SHIELD_PULSE.damage * this.pulseMul });
     for (let i = 0; i < 40; i++) {
       const v = this.tmp.set(Math.random() - 0.5, Math.random() - 0.2, Math.random() - 0.5).normalize();
       this.sparks.spawn({
         x: this.center.x + v.x * 0.4, y: this.center.y + v.y * 0.4, z: this.center.z + v.z * 0.4,
-        vx: v.x * 5, vy: v.y * 5, vz: v.z * 5,
-        color: pick(SPARK_COLORS), life: 0.3 + Math.random() * 0.3, size: 0.08 + Math.random() * 0.08, drag: 4,
+        vx: v.x * 5.5, vy: v.y * 5.5, vz: v.z * 5.5,
+        color: pick(PARRY_COLORS), life: 0.28 + Math.random() * 0.25, size: 0.08 + Math.random() * 0.08, drag: 4,
       });
     }
   }
 
-  /** Tar ned skjoldet. `broke` = det brast av treff. */
-  lower(broke = false): void {
+  /** Tar ned skjoldet og utløser Shatter Nova. */
+  lower(broke = false, silent = false): void {
     if (!this.active) return;
+    const wasParried = this.parried;
+    const absorbed = this.absorbed;
     this.active = false;
-    this.energy = 0;
+    this.hp = 0;
+    this.timeLeft = 0;
     this.sounds.lower(broke);
-    // Gnister fra hele boblen
-    const n = broke ? 90 : 36;
-    for (let i = 0; i < n; i++) {
-      const v = this.tmp.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
-      const s = broke ? 2 + Math.random() * 4 : 0.6 + Math.random();
-      this.sparks.spawn({
-        x: this.center.x + v.x * SHIELD.radius, y: this.center.y + v.y * SHIELD.radius, z: this.center.z + v.z * SHIELD.radius,
-        vx: v.x * s, vy: v.y * s, vz: v.z * s,
-        color: pick(SPARK_COLORS), life: 0.4 + Math.random() * 0.5, size: 0.07 + Math.random() * 0.08, gravity: broke ? 6 : -0.5, drag: 1.5,
-      });
+
+    if (!silent) {
+      const radius = SHIELD.shatterRadius * this.areaMul;
+      const dmg = shatterDamage(absorbed, this.pulseMul);
+      this.shatterAge = 0;
+      this.shatterMaxR = radius;
+      this.shatterRing.position.set(this.center.x, this.center.y - SHIELD.centerY + 0.16, this.center.z);
+      this.shatterRing.rotation.y = Math.random() * Math.PI * 2;
+      this.shatterRing.scale.setScalar(0.35);
+      this.shatterRing.visible = true;
+
+      const n = broke ? 95 : 55;
+      for (let i = 0; i < n; i++) {
+        const v = this.tmp.set(Math.random() - 0.5, Math.random() - 0.35, Math.random() - 0.5).normalize();
+        const s = broke ? 4 + Math.random() * 6 : 2.5 + Math.random() * 3.5;
+        this.sparks.spawn({
+          x: this.center.x + v.x * SHIELD.radius * 0.85,
+          y: this.center.y + v.y * SHIELD.radius * 0.6,
+          z: this.center.z + v.z * SHIELD.radius * 0.85,
+          vx: v.x * s,
+          vy: Math.max(0.5, v.y * s + 1.5),
+          vz: v.z * s,
+          color: pick(SPARK_COLORS),
+          life: 0.4 + Math.random() * 0.45,
+          size: 0.08 + Math.random() * 0.09,
+          gravity: broke ? 7 : 3,
+          drag: 1.8,
+        });
+      }
+      this.onShatter?.(this.center, dmg, radius, broke);
     }
-    this.onLower?.(broke);
+    this.onLower?.(broke, wasParried);
   }
 
   /**
@@ -190,7 +257,7 @@ export class Shield {
    * boblen utenfra, eller null.
    */
   hitDistance(pos: THREE.Vector3, dir: THREE.Vector3, max: number): number | null {
-    if (!this.active || this.grow < 0.5) return null;
+    if (!this.active || this.grow < 0.4) return null;
     return sphereEntry(pos, dir, max, this.center, SHIELD.radius);
   }
 
@@ -202,42 +269,65 @@ export class Shield {
     dir.set(r.x, r.y, r.z).normalize();
     pos.addScaledVector(n, 0.03);
     this.hit(pos, strength);
-    this.drain(6 * SHIELD.hitDrain);
+    this.takeShieldDamage(SHIELD.projectileDrain, pos);
   }
 
   /**
-   * Et smell i `point` som ville gjort `amount` skade. Er det utenfor
-   * boblen, tar skjoldet imot (true). Inni boblen hjelper det ikke.
+   * Et angrep eller smell i `point` som ville gjort `amount` skade.
+   * `allowInside = true` for nærkampsangrep fra monstre slik at de alltid blokkeres/pareres.
    */
-  absorb(point: THREE.Vector3, amount: number): boolean {
+  absorb(point: THREE.Vector3, amount: number, allowInside = false): boolean {
     if (!this.active) return false;
-    if (point.distanceTo(this.center) < SHIELD.radius * 0.85) return false;
-    this.hit(this.tmp.copy(point).sub(this.center).setLength(SHIELD.radius).add(this.center), Math.min(1, amount / 30));
-    this.drain(amount * SHIELD.hitDrain);
+    if (!allowInside && point.distanceTo(this.center) < SHIELD.radius * 0.85) return false;
+    const hitPt = this.tmp.copy(point).sub(this.center);
+    if (hitPt.lengthSq() < 1e-4) hitPt.set(0, 0, 1);
+    hitPt.setLength(SHIELD.radius).add(this.center);
+    this.hit(hitPt, Math.min(1, amount / 25));
+    this.takeShieldDamage(amount, hitPt);
     return true;
   }
 
-  /** Flammer rundt magikeren: skjoldet holder dem ute, men tæres litt. */
+  /** Flammer (beholdt for kompatibilitet). */
   absorbBurn(amount: number): boolean {
     if (!this.active) return false;
-    this.drain(amount * SHIELD.burnDrain);
+    this.takeShieldDamage(amount * 0.5, this.center);
     return true;
   }
 
-  /** Fysikk-steg: følg magikeren, dytt ting ut av boblen og tell ned. */
+  private takeShieldDamage(amount: number, at: THREE.Vector3): void {
+    if (!this.active || amount <= 0) return;
+    this.absorbed += amount;
+    // Perfect Parry-vindu (første 0.5s): 0 skjold-HP tapt + gyllen parering!
+    if (this.inParryWindow) {
+      this.parried = true;
+      for (let i = 0; i < 28; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const s = 3.5 + Math.random() * 5.5;
+        this.sparks.spawn({
+          x: at.x, y: at.y, z: at.z,
+          vx: Math.cos(a) * s, vy: 1 + Math.random() * 4, vz: Math.sin(a) * s,
+          color: pick(PARRY_COLORS), life: 0.35 + Math.random() * 0.3, size: 0.1 + Math.random() * 0.08, drag: 3,
+        });
+      }
+      this.onParry?.(at);
+      return;
+    }
+    this.hp -= amount;
+    if (this.hp <= 0) this.lower(true);
+  }
+
+  /** Fysikk-steg: følg magikeren, dytt ting ut av boblen og tell ned varighet. */
   fixedUpdate(dt: number, feet: THREE.Vector3): void {
     if (!this.active) return;
     this.prevCenter.copy(this.center);
     this.center.set(feet.x, feet.y + SHIELD.centerY, feet.z);
-    // Teleporterte du? Da hopper boblen med, uten å tegnes langs veien.
     if (this.center.distanceToSquared(this.prevCenter) > 4) this.prevCenter.copy(this.center);
-    this.energy -= dt;
-    if (this.energy <= 0) {
+    this.age += dt;
+    this.timeLeft -= dt;
+    if (this.timeLeft <= 0) {
       this.lower(false);
       return;
     }
-    // Samle først (Rapier tillater ikke endringer eller nye spørringer midt
-    // i en spørring), regn ut og dytt etterpå
     this.colliders.length = 0;
     const c = this.center;
     this.physics.world.intersectionsWithShape(c, IDENTITY, this.ball, (col) => {
@@ -245,7 +335,6 @@ export class Shield {
       if (b && b.isDynamic()) this.colliders.push(col);
       return true;
     });
-    // Hvor dypt hver ting stikker inn (den dypeste delen teller)
     this.pens.clear();
     for (const col of this.colliders) {
       const contact = col.contactShape(this.ball, c, IDENTITY, 0);
@@ -258,7 +347,6 @@ export class Shield {
     }
     const grown = Math.min(1, this.grow + 0.25);
     for (const { body: b, pen, x, y, z } of this.pens.values()) {
-      // Retning ut fra midten, mot den delen som stikker inn
       let nx = x - c.x;
       let ny = y - c.y;
       let nz = z - c.z;
@@ -273,7 +361,6 @@ export class Shield {
       nx /= len;
       ny /= len;
       nz /= len;
-      // Ikke dytt ting ned i bakken
       if (ny < -0.1) {
         ny = -0.1;
         const l = Math.hypot(nx, ny, nz);
@@ -285,7 +372,6 @@ export class Shield {
       const vn = v.x * nx + v.y * ny + v.z * nz;
       const nv = shieldVelocity(v, { x: nx, y: ny, z: nz }, pen * grown, b.mass());
       b.setLinvel(nv, true);
-      // Et skikkelig smell mot boblen: bølge og lyd
       if (vn < -3 && this.time - this.lastHitSound > 0.08) {
         this.lastHitSound = this.time;
         this.hit(this.tmp.set(c.x + nx * SHIELD.radius, c.y + ny * SHIELD.radius, c.z + nz * SHIELD.radius), Math.min(1, -vn / 14));
@@ -293,12 +379,23 @@ export class Shield {
     }
   }
 
-  /** Tegning: vokse frem, følge magikeren jevnt, bølger og glitter. */
+  /** Tegning: boblen, parry-glød, lav-HP farge, og Shatter Nova-ring. */
   update(dt: number, alpha: number, camera: THREE.Camera): void {
     this.time += dt;
     for (const r of this.ripples) if (r.w >= 0) r.w = r.w + dt > RIPPLE_LIFE ? -1 : r.w + dt;
+
+    if (this.shatterAge < SHATTER_RING_LIFE) {
+      this.shatterAge += dt;
+      const t = Math.min(1, this.shatterAge / SHATTER_RING_LIFE);
+      const r = this.shatterMaxR * (0.2 + 0.8 * (1 - Math.pow(1 - t, 3)));
+      this.shatterRing.scale.setScalar(Math.max(0.01, r));
+      this.shatterMat.uniforms.uT!.value = t;
+      this.shatterMat.uniforms.uAlpha!.value = 0.95 * (1 - t * t);
+      if (t >= 1) this.shatterRing.visible = false;
+    }
+
     if (this.active) this.grow = Math.min(1, this.grow + dt / SHIELD.growTime);
-    else this.grow = Math.max(0, this.grow - dt / 0.18);
+    else this.grow = Math.max(0, this.grow - dt / 0.16);
     this.mesh.visible = this.grow > 0;
     if (!this.mesh.visible) {
       this.light.intensity = 0;
@@ -306,37 +403,52 @@ export class Shield {
     }
     this.renderCenter.lerpVectors(this.prevCenter, this.center, alpha);
     this.mesh.position.copy(this.renderCenter);
-    // Spretter frem (litt over full størrelse først), krymper når den går
     const g = this.grow;
     const s = this.active ? 1 + 2.70158 * Math.pow(g - 1, 3) + 1.70158 * Math.pow(g - 1, 2) : g;
     this.mesh.scale.setScalar(Math.max(0.01, s));
-    this.mesh.rotation.y += dt * 0.15;
+    this.mesh.rotation.y += dt * 0.25;
+
+    const hpFrac = this.maxHp > 0 ? this.hp / this.maxHp : 0;
+    if (this.inParryWindow) {
+      const k = 1 - this.age / SHIELD.parryWindow;
+      this.curColor.copy(COLOR_CYAN).lerp(COLOR_PARRY, k);
+    } else {
+      const stress = Math.max(0, Math.min(1, (0.5 - hpFrac) * 2));
+      this.curColor.copy(COLOR_CYAN).lerp(COLOR_LOW, stress);
+    }
+
     const u = this.mat.uniforms;
-    u.uTime.value = this.time;
-    u.uCenter.value.copy(this.renderCenter);
-    // Flimrer når det er lite igjen
-    const low = this.active ? this.energy / (SHIELD.duration * this.durationMul) : 0;
-    const flicker = this.active && low < 0.25 ? 0.55 + 0.45 * Math.abs(Math.sin(this.time * (14 - low * 30))) : 1;
-    u.uFade.value = Math.min(1, g * 1.4) * flicker;
+    u.uTime!.value = this.time;
+    u.uCenter!.value.copy(this.renderCenter);
+    const low = this.level;
+    const flicker = this.active && low < 0.3 ? 0.55 + 0.45 * Math.abs(Math.sin(this.time * (18 - low * 30))) : 1;
+    u.uFade!.value = Math.min(1, g * 1.4) * flicker;
     camera.getWorldPosition(this.tmp);
-    u.uInside.value = this.tmp.distanceTo(this.renderCenter) < SHIELD.radius * s ? 1 : 0;
+    u.uInside!.value = this.tmp.distanceTo(this.renderCenter) < SHIELD.radius * s ? 1 : 0;
     this.light.position.copy(this.renderCenter);
-    this.light.intensity = 3.5 * u.uFade.value;
+    this.light.color.copy(this.curColor);
+    this.light.intensity = (this.inParryWindow ? 6 : 3.8) * (u.uFade!.value as number);
     this.sounds.setLevel(low);
   }
 
   reset(): void {
     this.active = false;
-    this.energy = 0;
+    this.hp = 0;
+    this.timeLeft = 0;
+    this.age = 0;
+    this.absorbed = 0;
+    this.parried = false;
     this.grow = 0;
     this.mesh.visible = false;
+    this.shatterAge = SHATTER_RING_LIFE;
+    this.shatterRing.visible = false;
     this.light.intensity = 0;
     this.sounds.lower(false);
   }
 
   private hit(at: THREE.Vector3, strength: number): void {
     const point = this.hitPos.copy(at);
-    const r = this.ripples[this.nextRipple];
+    const r = this.ripples[this.nextRipple]!;
     this.nextRipple = (this.nextRipple + 1) % RIPPLES;
     const d = this.hitDir.copy(point).sub(this.center).normalize();
     r.set(d.x, d.y, d.z, 0);
@@ -349,11 +461,5 @@ export class Shield {
         color: pick(SPARK_COLORS), life: 0.25 + Math.random() * 0.35, size: 0.06 + Math.random() * 0.07, drag: 3,
       });
     }
-  }
-
-  private drain(seconds: number): void {
-    if (!this.active) return;
-    this.energy -= seconds;
-    if (this.energy <= 0) this.lower(true);
   }
 }
