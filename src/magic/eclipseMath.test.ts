@@ -20,7 +20,7 @@ import {
 
 const T = ECLIPSE_T;
 const cam = (): EclipseCam => ({ weight: 0, pitch: 0, back: 0, fov: 0 });
-const screen = (): EclipseScreen => ({ sun: 0, lens: 0, lines: 0, duo: 0, invert: 0, flash: 0, aberr: 0 });
+const screen = (): EclipseScreen => ({ sun: 0, lens: 0, lines: 0, duo: 0, invert: 0, flash: 0, aberr: 0, shock: 0, shockAmount: 0 });
 
 describe('eclipse timeline', () => {
   it('runs in order', () => {
@@ -29,7 +29,8 @@ describe('eclipse timeline', () => {
     expect(T.hold).toBeLessThanOrEqual(T.release);
     expect(T.hush).toBeLessThan(T.release);
     expect(T.release).toBeLessThan(T.impact);
-    expect(T.impact).toBeLessThan(T.waveEnd);
+    expect(T.impact).toBeLessThan(T.burst);
+    expect(T.burst).toBeLessThan(T.waveEnd);
     expect(T.clearFrom).toBeLessThan(T.clearTo);
     expect(T.landFrom).toBeLessThan(T.end);
   });
@@ -67,24 +68,29 @@ describe('eclipse timeline', () => {
     expect(planetFall(mid)).toBeLessThan(0.5);
   });
 
-  it('sends the wave out after impact', () => {
-    expect(waveAt(T.impact - 0.1)).toBe(0);
+  it('holds the wave back until the burst, then sends it over the whole map', () => {
+    expect(waveAt(T.impact + 0.1)).toBe(0);
+    expect(waveAt(T.burst)).toBe(0);
     expect(waveAt(T.waveEnd)).toBe(1);
-    expect(waveAt((T.impact + T.waveEnd) / 2)).toBeGreaterThan(0.5);
+    expect(waveAt((T.burst + T.waveEnd) / 2)).toBeGreaterThan(0.5);
+    // Kartet er 320 m bredt: bølgen når ut uansett hvor planeten treffer
+    expect(ECLIPSE.waveRadius).toBeGreaterThan(300);
   });
 
   it('wave reach time is the inverse of the wave', () => {
     for (const d of [0, 10, 40, 80]) {
       const s = waveReachTime(d);
-      expect(waveAt(T.impact + s) * ECLIPSE.waveRadius).toBeCloseTo(d, 3);
+      expect(waveAt(T.burst + s) * ECLIPSE.waveRadius).toBeCloseTo(d, 3);
     }
-    expect(waveReachTime(500)).toBeCloseTo(T.waveEnd - T.impact);
+    expect(waveReachTime(500)).toBeCloseTo(T.waveEnd - T.burst);
   });
 
-  it('holds its breath, freezes at impact and comes back to normal speed', () => {
+  it('holds its breath, stands still from impact to burst and comes back to normal speed', () => {
     expect(eclipseTimeScale(1)).toBe(1);
     expect(eclipseTimeScale(T.release - 0.01)).toBeLessThan(0.4);
-    expect(eclipseTimeScale(T.impact + 0.05)).toBeLessThan(0.1);
+    expect(eclipseTimeScale(T.impact + 0.05)).toBeLessThan(0.05);
+    expect(eclipseTimeScale(T.burst - 0.01)).toBeLessThan(0.05);
+    expect(eclipseTimeScale(T.burst + 0.01)).toBeGreaterThan(0.25);
     expect(eclipseTimeScale(T.end)).toBeCloseTo(1, 2);
     for (let t = 0; t < T.end; t += 0.05) {
       const s = eclipseTimeScale(t);
@@ -95,7 +101,8 @@ describe('eclipse timeline', () => {
 
   it('shakes hardest at impact and goes quiet in the hush', () => {
     expect(eclipseShake(T.hush + 0.1)).toBe(0);
-    expect(eclipseShake(T.impact)).toBeCloseTo(1);
+    expect(eclipseShake(T.burst)).toBeCloseTo(1);
+    expect(eclipseShake(T.burst - 0.1)).toBeLessThan(0.3);
     expect(eclipseShake(T.end)).toBeLessThan(0.02);
   });
 
@@ -110,19 +117,24 @@ describe('eclipse timeline', () => {
     expect(eclipseCam(T.end, c).weight).toBeCloseTo(0);
   });
 
-  it('screen: negative frame, then flash and duotone at impact', () => {
+  it('screen: negative frame and duotone standstill at impact, flash and shock ring at the burst', () => {
     const s = screen();
     eclipseScreen(4, s);
     expect(s.sun).toBeCloseTo(1);
-    expect(s.invert + s.flash + s.duo).toBe(0);
+    expect(s.invert + s.flash + s.duo + s.shockAmount).toBe(0);
     eclipseScreen(T.impact + 0.02, s);
     expect(s.invert).toBe(1);
     expect(s.duo).toBe(1);
-    eclipseScreen(T.impact + 0.08, s);
+    eclipseScreen(T.burst - 0.1, s);
     expect(s.invert).toBe(0);
-    expect(s.flash).toBeGreaterThan(0.3);
+    expect(s.duo).toBe(1);
+    expect(s.shockAmount).toBe(0);
+    eclipseScreen(T.burst + 0.1, s);
+    expect(s.flash).toBeGreaterThan(0.5);
+    expect(s.shockAmount).toBeGreaterThan(0.5);
+    expect(s.shock).toBeGreaterThan(0);
     eclipseScreen(T.end, s);
-    expect(s.duo + s.invert + s.flash).toBe(0);
+    expect(s.duo + s.invert + s.flash + s.shockAmount).toBe(0);
   });
 
   it('break fades everything out', () => {
@@ -161,7 +173,7 @@ describe('Eclipse controller', () => {
         expect(e.letGo()).toBe(false);
       }
     }
-    expect(beats).toEqual(['release', 'impact', 'done']);
+    expect(beats).toEqual(['release', 'impact', 'burst', 'done']);
     expect(e.active).toBe(false);
     expect(e.immune).toBe(false);
   });

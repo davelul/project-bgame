@@ -141,6 +141,9 @@ export class EclipseLook {
   invert = 0;
   flash = 0;
   aberr = 0;
+  /** Sjokkbølgen: en ring som bøyer bildet, ut fra `focus`. Radius i skjermhøyder, og styrke (0–1). */
+  shock = 0;
+  shockAmount = 0;
   time = 0;
   private readonly p = new THREE.Vector3();
 
@@ -392,6 +395,13 @@ export class PostFx {
           float ring = sin(r * 34.0 / max(R * 6.0, 0.1) - uEclB.w * 3.2) * exp(-out1 / (R * 5.0 + 0.05)) * step(R, r);
           bend += uEclB.x * uEclB.y * ring * 0.006;
           p -= d / r * bend;
+          // Sjokkbølgen: en ring av sammenpresset luft som bøyer bildet idet den farer forbi
+          if (uEclD.w > 0.001) {
+            vec2 sd = p - uEclC.xy;
+            float sr = max(length(sd), 1e-4);
+            float band = exp(-pow((sr - uEclC.w) / (0.05 + uEclC.w * 0.06), 2.0));
+            p -= sd / sr * band * uEclD.w * 0.07;
+          }
           // Fargekanter ut fra midten av skjermen
           vec2 cp = (uv - 0.5) * scale;
           eclFringe = cp / scale * uEclC.z * 0.012;
@@ -449,9 +459,14 @@ export class PostFx {
           // Nedslaget: ett negativt bilde, så tusj i indigo og gull, og en hvit-gull blits
           col = mix(col, 1.0 - col, uEclD.y);
           float l3 = dot(col, vec3(0.2126, 0.7152, 0.0722));
-          vec3 duo = mix(vec3(0.06, 0.05, 0.19), vec3(1.0, 0.93, 0.72), smoothstep(0.28, 0.6, l3));
+          vec3 duo = mix(vec3(0.06, 0.05, 0.19), vec3(1.0, 0.93, 0.72), smoothstep(0.1, 0.42, l3));
           col = mix(col, duo, uEclD.x);
           col += uEclD.z * vec3(1.0, 0.92, 0.72);
+          if (uEclD.w > 0.001) {
+            // En tynn, lys kant fremst på sjokkbølgen
+            float sr = length(p - uEclC.xy);
+            col += exp(-pow((sr - uEclC.w) / (0.012 + uEclC.w * 0.012), 2.0)) * uEclD.w * vec3(1.0, 0.94, 0.8) * 0.35;
+          }
         }
         // Ørlite støy, så himmelen ikke får striper i de myke overgangene
         col += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
@@ -620,8 +635,8 @@ export class PostFx {
     (u.uRiftD.value as THREE.Vector4).set(rift.tail, 1 / h, 0, 0);
     (u.uEclA.value as THREE.Vector4).set(ecl.sun.x, ecl.sun.y, ecl.radius, ecl.on ? 1 : 0);
     (u.uEclB.value as THREE.Vector4).set(ecl.lens, ecl.sunOn, ecl.lines, ecl.time % 600);
-    (u.uEclC.value as THREE.Vector4).set(ecl.focus.x, ecl.focus.y, ecl.aberr, 0);
-    (u.uEclD.value as THREE.Vector4).set(ecl.duo, ecl.invert, ecl.flash, 0);
+    (u.uEclC.value as THREE.Vector4).set(ecl.focus.x, ecl.focus.y, ecl.aberr, ecl.shock);
+    (u.uEclD.value as THREE.Vector4).set(ecl.duo, ecl.invert, ecl.flash, ecl.shockAmount);
     this.draw(this.final, null);
     r.autoClear = autoClear;
   }

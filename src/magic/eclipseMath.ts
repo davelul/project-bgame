@@ -9,8 +9,11 @@
  *   2.0–5.0  trær og steiner rives opp og samles til en planet i lufta
  *   5.0–5.25 stillhet: alt holder pusten (verden går sakte)
  *   5.25     han slår hånden ned, og planeten styrter
- *   6.1      nedslag: blendende blits, tiden fryser et øyeblikk, sjokkbølge
- *   6.9–9.2  sola kommer tilbake, han daler ned igjen
+ *   6.1      nedslag: planeten borer seg ned i bakken, og tiden stopper
+ *   6.1–6.65 stillstand: verden står som en tusjtegning mens bakken sprekker
+ *   6.65     smellet: sjokkbølgen farer ut over hele kartet, river ned
+ *            trærne, knuser alt som kan knuses og tar med seg monstrene
+ *   8.6–10.6 sola kommer tilbake, han daler ned igjen
  *
  * Knappen holdes for å kanalisere fram til planeten er samlet (`hold`).
  * Slippes den før, brytes formelen (`breakLook` osv.).
@@ -19,8 +22,8 @@ import { tune } from '../balance/tune';
 
 export const ECLIPSE = tune('spells', 'ECLIPSE', {
   /** Så langt foran deg planeten slippes ned (m): nærmest og lengst unna. */
-  nearest: 24,
-  farthest: 42,
+  nearest: 30,
+  farthest: 48,
   /** Så høyt over bakken planeten samles (m). */
   height: 30,
   /** Planeten: størrelsen den starter og ender med (radius, m). */
@@ -30,14 +33,18 @@ export const ECLIPSE = tune('spells', 'ECLIPSE', {
   gatherRadius: 34,
   /** Så mange trær fra skogen som kan rives opp (de er borte resten av runden). */
   maxTrees: 14,
-  /** Sjokkbølgen vises så langt ut (m). Alle vanlige monstre på hele kartet dør uansett. */
-  waveRadius: 95,
+  /** Så langt ut sjokkbølgen farer (m): hele kartet, uansett hvor planeten treffer. */
+  waveRadius: 340,
+  /** Løvet på trærne suges opp i planeten så langt unna magikeren (m), så himmelen er fri. */
+  leafRadius: 62,
+  /** Løse ting slenges av gårde med denne farten når bølgen når dem (m/s). */
+  wavePush: 26,
   /** Så stor del av livet en sjef mister i nedslaget. */
   bossShare: 0.15,
   /** Ventetid hvis du slipper knappen før planeten er samlet (s). */
   breakCooldown: 12,
   /** Krateret der planeten treffer (m). */
-  craterRadius: 9,
+  craterRadius: 12,
 } as const);
 
 /** Tidslinja i ekte sekunder fra du trykket. */
@@ -52,11 +59,13 @@ export const ECLIPSE_T = {
   hush: 5.0,
   release: 5.25,
   impact: 6.1,
-  waveEnd: 8.3,
-  clearFrom: 7.2,
-  clearTo: 9.4,
-  landFrom: 7.8,
-  end: 9.6,
+  /** Stillstanden etter treffet varer hit; da smeller det, og sjokkbølgen farer ut. */
+  burst: 6.65,
+  waveEnd: 9.7,
+  clearFrom: 8.6,
+  clearTo: 10.6,
+  landFrom: 9.2,
+  end: 11,
 } as const;
 
 /** Når formelen brytes: så lenge det tar før alt er borte (s). */
@@ -104,7 +113,7 @@ export function planetFall(t: number): number {
 /** Hvor langt ut sjokkbølgen er kommet (0–1). */
 export function waveAt(t: number): number {
   const T = ECLIPSE_T;
-  return outQuad(span(t, T.impact, T.waveEnd));
+  return outQuad(span(t, T.burst, T.waveEnd));
 }
 
 /** Hvor mye kameraet rister (0–1). */
@@ -114,18 +123,19 @@ export function eclipseShake(t: number): number {
   if (t < T.hush) return 0.04 + 0.14 * span(t, T.gatherFrom, T.gatherTo);
   if (t < T.release) return 0;
   if (t < T.impact) return 0.12 + 0.3 * span(t, T.release, T.impact);
-  return Math.exp(-(t - T.impact) / 0.55);
+  // Treffet er ett hardt rykk, så dirrer bakken svakt i stillstanden før alt ryker
+  if (t < T.burst) return Math.max(0.1, 0.8 * Math.exp(-(t - T.impact) / 0.06));
+  return Math.exp(-(t - T.burst) / 1.1);
 }
 
-/** Hvor fort verden går (1 = vanlig): pusten holdes før slippet, og tiden fryser i nedslaget. */
+/** Hvor fort verden går (1 = vanlig): pusten holdes før slippet, tiden står stille i nedslaget, og smellet ruller ut i sakte film. */
 export function eclipseTimeScale(t: number): number {
   const T = ECLIPSE_T;
   if (t < T.hush - 0.1) return 1;
   if (t < T.release) return 1 - 0.7 * span(t, T.hush - 0.1, T.hush + 0.05);
   if (t < T.impact) return 0.3 + 0.7 * span(t, T.release, T.release + 0.3);
-  const s = t - T.impact;
-  if (s < 0.14) return 0.04;
-  return 0.04 + 0.96 * smooth((s - 0.14) / 0.55);
+  if (t < T.burst) return 0.02;
+  return 0.3 + 0.7 * smooth((t - T.burst) / 1.1);
 }
 
 /** Kameraet under kastet (blandes inn med `weight`). */
@@ -148,7 +158,9 @@ export function eclipseCam(t: number, out: EclipseCam): EclipseCam {
   out.pitch = up + (-0.08 - up) * follow;
   // Ikke for langt bak: i tett skog havner kameraet ellers inne i løvet
   out.back = 4.4 + 2.6 * smooth(span(t, 0.3, T.darkTo)) + 1.6 * smooth(span(t, T.release, T.impact));
-  const punch = t >= T.impact ? 12 * Math.exp(-(t - T.impact) / 0.18) : 0;
+  // Smellet: kameraet kastes bakover
+  out.back += t >= T.burst ? 2.2 * Math.exp(-(t - T.burst) / 0.7) : 0;
+  const punch = t >= T.burst ? 16 * Math.exp(-(t - T.burst) / 0.3) : 0;
   out.fov = 6 * smooth(span(t, 0.8, T.darkTo)) + 4 * follow + punch;
   return out;
 }
@@ -167,22 +179,30 @@ export interface EclipseScreen {
   flash: number;
   /** Fargekanter (rgb sklir fra hverandre). */
   aberr: number;
+  /** Sjokkbølgen over skjermen: hvor langt ringen er kommet (skjermhøyder) og hvor sterkt den bøyer bildet. */
+  shock: number;
+  shockAmount: number;
 }
 
 export function eclipseScreen(t: number, out: EclipseScreen): EclipseScreen {
   const T = ECLIPSE_T;
   const a = eclipseAmount(t);
   out.sun = a;
-  out.lens = a * (0.55 + 0.45 * span(t, T.gatherFrom, T.gatherTo)) * (t > T.impact ? Math.exp(-(t - T.impact) / 0.4) : 1);
-  const drop = span(t, T.release, T.release + 0.12) * (t < T.impact ? 1 : Math.exp(-(t - T.impact) / 0.25));
-  out.lines = drop;
+  out.lens = a * (0.55 + 0.45 * span(t, T.gatherFrom, T.gatherTo)) * (t > T.burst ? Math.exp(-(t - T.burst) / 0.4) : 1);
   const s = t - T.impact;
-  // Nedslaget: ett bilde negativt, så hvitt-gull blits, så tusj i to farger mens tiden står
-  out.invert = s >= 0 && s < 0.06 ? 1 : 0;
-  out.flash = s >= 0.06 ? 0.55 * Math.exp(-(s - 0.06) / 0.07) : 0;
+  const b = t - T.burst;
+  const drop = span(t, T.release, T.release + 0.12) * (s < 0 ? 1 : Math.exp(-s / 0.1));
+  // Fartsstrekene kommer tilbake i smellet, og peker da ut fra nedslaget
+  out.lines = Math.max(drop, b >= 0 ? 0.9 * Math.exp(-b / 0.5) : 0);
+  // Treffet: ett bilde negativt, så står verden som tusj i to farger. Smellet: ett
+  // negativt bilde til, en hvit-gull blits, og fargene kommer tilbake
+  out.invert = (s >= 0 && s < 0.07) || (b >= 0 && b < 0.05) ? 1 : 0;
+  out.flash = b >= 0.05 ? 0.85 * Math.exp(-(b - 0.05) / 0.16) : s >= 0.07 && b < 0 ? 0.12 * Math.exp(-(s - 0.07) / 0.1) : 0;
   if (out.flash < 0.004) out.flash = 0;
-  out.duo = s >= 0 ? (s < 0.2 ? 1 : clamp01(1 - (s - 0.2) / 0.35)) : t >= T.hush ? 0.35 * span(t, T.hush, T.release) : 0;
-  out.aberr = Math.max(drop * 0.6, s >= 0 ? Math.exp(-s / 0.3) : 0);
+  out.duo = b >= 0 ? clamp01(1 - b / 0.5) : s >= 0 ? 1 : t >= T.hush ? 0.35 * span(t, T.hush, T.release) : 0;
+  out.aberr = Math.max(drop * 0.6, b >= 0 ? Math.exp(-b / 0.5) : s >= 0 ? 0.45 : 0);
+  out.shock = b >= 0 ? b * 1.9 : 0;
+  out.shockAmount = b >= 0 ? Math.exp(-b / 0.55) * (1 - smooth(b / 1.6)) : 0;
   return out;
 }
 
@@ -191,10 +211,10 @@ export function breakFade(s: number): number {
   return 1 - smooth(s / BREAK_T);
 }
 
-/** Hvor monstre på avstand `d` fra nedslaget nås av bølgen (s etter nedslaget). Utenfor bølgen: når den er ferdig. */
+/** Når noe på avstand `d` fra nedslaget nås av bølgen (s etter smellet). Utenfor bølgen: når den er ferdig. */
 export function waveReachTime(d: number): number {
   const T = ECLIPSE_T;
-  const len = T.waveEnd - T.impact;
+  const len = T.waveEnd - T.burst;
   const k = Math.min(1, d / ECLIPSE.waveRadius);
   // Omvendt av waveAt
   return len * (1 - Math.sqrt(1 - k));

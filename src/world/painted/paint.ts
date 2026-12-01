@@ -117,6 +117,8 @@ const VERT_PARS = /* glsl */ `
       #ifdef PAINT_FALL
         attribute vec2 aFall; // bakken under dotten, og hvor lenge den venter før den slipper
         uniform float uFall;
+        uniform vec4 uPull; // w > 0: løvet suges mot xyz. w < 0: det blåses bort fra xyz. w = 0: det daler
+
       #endif
     #else
       attribute vec4 aCard;
@@ -179,8 +181,37 @@ const VERT_BEGIN = /* glsl */ `
       }
       #ifdef PAINT_FALL
       {
-        // Dotten slipper taket, daler og flagrer ned, og blir liggende litt før den visner bort
         float ground = aFall.x + 0.08;
+        if (uPull.w > 0.5) {
+          // Sugd opp (Eclipse): dotten rives løs, virvler rundt og forsvinner inn i punktet
+          float ft = max(uFall - aFall.y * 0.7, 0.0);
+          float k = clamp(ft / 1.5, 0.0, 1.0);
+          k = k * k * (3.0 - 2.0 * k);
+          float kk = k * k;
+          vec3 rel = aPos - uPull.xyz;
+          float ang = kk * (2.0 + aLeafI.y * 3.0);
+          float ca = cos(ang);
+          float sa = sin(ang);
+          rel.xz = vec2(ca * rel.x - sa * rel.z, sa * rel.x + ca * rel.z);
+          transformed = uPull.xyz + rel * (1.0 - kk);
+          transformed.y += sin(k * 3.14159) * (2.0 + aLeafI.y * 5.0);
+          pCard.w += ft * (aLeafI.y - 0.5) * 11.0;
+          pCard.z *= 1.0 - smoothstep(0.82, 1.0, kk);
+          pLeaf.z *= 1.0 - min(ft * 2.0, 1.0);
+        } else if (uPull.w < -0.5) {
+          // Blåst av gårde av sjokkbølgen: rett ut fra smellet, så daler det ned langt borte
+          float ft = max(uFall - aFall.y * 0.12, 0.0);
+          vec2 away = aPos.xz - uPull.xz;
+          away /= max(length(away), 1e-3);
+          float sp = 30.0 + aLeafI.y * 34.0;
+          float far = sp * (1.0 - exp(-ft * 1.1)) / 1.1;
+          transformed.xz = aPos.xz + away * far + vec2(sin(ft * 5.0 + aLeafI.y * 40.0), cos(ft * 4.3 + aLeafI.y * 23.0)) * 0.6 * min(ft, 1.0);
+          transformed.y = max(ground, aPos.y + (3.0 + aLeafI.y * 9.0) * ft - 3.2 * ft * ft);
+          pCard.w += ft * (aLeafI.y - 0.5) * 16.0;
+          pCard.z *= 1.0 - smoothstep(2.4, 3.6, ft);
+          pLeaf.z *= 1.0 - min(ft * 3.0, 1.0);
+        } else {
+        // Dotten slipper taket, daler og flagrer ned, og blir liggende litt før den visner bort
         float h = max(aPos.y - ground, 0.0);
         float landAt = (-1.4 + sqrt(1.96 + 6.4 * h)) / 3.2;
         float ft = min(max(uFall - aFall.y, 0.0), landAt);
@@ -191,6 +222,7 @@ const VERT_BEGIN = /* glsl */ `
         pCard.w += ft * (aLeafI.y - 0.5) * 7.0;
         pCard.z *= mix(1.0, 0.7, min(ft, 1.0)) * (1.0 - smoothstep(5.0, 7.0, uFall));
         pLeaf.z *= 1.0 - min(ft * 2.0, 1.0);
+        }
       }
       #endif
     #else
@@ -531,6 +563,8 @@ export function paintedMaterial(o: PaintOptions, params: THREE.MeshLambertMateri
     uPaintRef: { value: new THREE.Color(o.cutRef ?? '#000000') },
     /** Sekunder siden løvet slapp taket (bare løv som daler). */
     uFall: { value: 0 },
+    /** Løv som suges mot (w = 1) eller blåses bort fra (w = -1) et punkt, i stedet for å dale (w = 0). */
+    uPull: { value: new THREE.Vector4() },
     ...cardUniforms(o),
   };
   mat.userData.paint = u;
