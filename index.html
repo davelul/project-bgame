@@ -6,9 +6,40 @@
     <title>Project Wizard</title>
     <link rel="stylesheet" href="./src/style.css" />
   </head>
-  <body>
+  <body class="is-loading">
     <div id="app"></div>
-    <div id="loading">Loading magic…</div>
+    <!-- Det malte nøkkelbildet bak lasteskjermen og hovedmenyen (src/ui/MenuArt.ts) -->
+    <div id="menu-art" class="menu-art">
+      <div class="menu-art-stage"><div class="menu-art-image"></div></div>
+      <div class="menu-art-scrim"></div>
+    </div>
+    <div id="loading" class="loading">
+      <div class="loading-panel">
+        <h1 class="menu-title">Project Wizard</h1>
+        <p class="menu-subtitle">Explore the magical forest and survive what lives in it</p>
+        <div class="loading-status">
+          <svg class="loading-rune" viewBox="0 0 100 100" aria-hidden="true">
+            <defs>
+              <path id="rune-ring" d="M50 50 m-38 0 a38 38 0 1 1 76 0 a38 38 0 1 1 -76 0" />
+              <radialGradient id="rune-core">
+                <stop offset="0" stop-color="#eaffff" />
+                <stop offset="0.45" stop-color="#7fe6ff" />
+                <stop offset="1" stop-color="#7fe6ff" stop-opacity="0" />
+              </radialGradient>
+            </defs>
+            <circle class="rune-halo" cx="50" cy="50" r="30" fill="url(#rune-core)" />
+            <g class="rune-spin">
+              <circle cx="50" cy="50" r="45" class="rune-line" />
+              <circle cx="50" cy="50" r="31" class="rune-line thin" />
+              <text class="rune-text"><textPath href="#rune-ring" textLength="236">ᚠ ᚢ ᚦ ᚨ ᚱ ᚲ ᚷ ᚹ ᚺ ᚾ ᛁ ᛃ ᛇ ᛈ ᛉ ᛊ</textPath></text>
+            </g>
+            <path class="rune-crystal" d="M50 36 L57 48 L50 66 L43 48 Z" />
+          </svg>
+          <span class="loading-text">Loading magic…</span>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="./src/ui/MenuArt.ts"></script>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>
