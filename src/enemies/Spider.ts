@@ -13,20 +13,14 @@ import * as THREE from 'three';
 import type { SpiderSounds } from '../audio/SpiderSounds';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { GROUP, groups } from '../physics/groups';
-import { addOutline } from '../world/painted/outline';
-import { solidPaint } from '../world/painted/paint';
+import { ForestSpider, SPIDER_VARIANTS, type SpiderVariant } from './forestSpider/ForestSpider';
 import { Monster, type MonsterWorld } from './Monster';
 import { MONSTERS, pounceVelocity, SPIDER, SPIDER_SENSES, turnToward } from './monsterMath';
+import { PUFF, type Strokes } from './spiderBoss/strokes';
 
-/** Kroppsfarge og fargen på flekkene. */
-export const SPIDER_COLORS: [string, string][] = [
-  ['#4d3f66', '#ff9f43'],
-  ['#5c4836', '#7be0c3'],
-  ['#3a4a62', '#f7d046'],
-  ['#6a3f4f', '#ffd1e0'],
-  ['#2f5a4a', '#ffe066'],
-  ['#3b3b44', '#ff5a5a'],
-];
+/** Fargene på hvert slag: pels, lysende flekker og øyne. */
+export type SpiderColors = [fur: string, spot: string, eye?: string];
+export const SPIDER_COLORS: SpiderColors[] = SPIDER_VARIANTS.map((v) => [v.fur, v.spot, v.eye]);
 
 type State = 'ground' | 'crouch' | 'air' | 'wall' | 'perch';
 
@@ -35,26 +29,10 @@ const UP = new THREE.Vector3(0, 1, 0);
 // Kun faste ting (trær, steiner, hus, bakken) kan klatres på
 const STATIC_ONLY = groups(GROUP.MONSTER, 0xffff & ~(GROUP.PLAYER | GROUP.DEBRIS | GROUP.MONSTER | GROUP.RAGDOLL));
 
-const ball = new THREE.SphereGeometry(1, 18, 12);
-const eyeGeo = new THREE.SphereGeometry(1, 10, 8);
-const fangGeo = new THREE.ConeGeometry(0.035, 0.14, 7);
-const tuftGeo = new THREE.ConeGeometry(0.05, 0.16, 5);
-const jointGeo = new THREE.SphereGeometry(1, 8, 6);
-const thighGeo = new THREE.CylinderGeometry(0.036, 0.055, 1, 8, 1, true);
-const shinGeo = new THREE.CylinderGeometry(0.008, 0.036, 1, 8, 1, true);
-const shine = new THREE.MeshBasicMaterial({ color: '#ffffff' });
-const THIGH = 0.5;
-const SHIN = 0.8;
-const THIGH_UP = 0.7;
-const KNEE = -2.0;
-
-interface Leg {
-  hip: THREE.Group;
-  thigh: THREE.Group;
-  knee: THREE.Group;
-  base: number;
-  phase: number;
-}
+/** Tiden den spenner seg på lurestedet før den hopper (s): øynene glimter. */
+const ALERT = 0.15;
+const DUST = new THREE.Color('#cdbfa0');
+const DUST_EDGE = new THREE.Color('#6b5a40');
 
 export class Spider extends Monster {
   readonly kind = 'spider' as const;
@@ -63,8 +41,8 @@ export class Spider extends Monster {
   readonly collider: RAPIER.Collider;
   private readonly ray: RAPIER.Ray;
   private readonly pivot = new THREE.Group();
-  private readonly model = new THREE.Group();
-  private readonly legs: Leg[] = [];
+  /** Kroppen, beina og animasjonen. */
+  private readonly model: ForestSpider;
   private state: State = 'ground';
   private yaw: number;
   private wallN = new THREE.Vector3();
@@ -81,21 +59,29 @@ export class Spider extends Monster {
   private wanderTo = new THREE.Vector3();
   private groundN = new THREE.Vector3(0, 1, 0);
   private gravityOn = true;
-  private gait = 0;
   private speed = 0;
+  private alertT = 0;
+  private puffed = false;
   private skitterT = 0;
   private shrink = 1;
   private readonly size: number;
   private diedSound = false;
   private readonly targetQ = new THREE.Quaternion();
   private readonly basis = new THREE.Matrix4();
+  private readonly up = new THREE.Vector3();
+  private readonly fwd = new THREE.Vector3();
+  private readonly back = new THREE.Vector3();
+  private readonly right = new THREE.Vector3();
+  private readonly from = new THREE.Vector3();
 
   constructor(
     physics: PhysicsWorld,
-    readonly colors: [string, string],
+    readonly colors: SpiderColors,
     at: THREE.Vector3,
     private readonly sounds: SpiderSounds,
     rng: () => number,
+    /** Tegnet støv (deles av alle, eies av Monsters). */
+    private readonly strokes: Strokes | null = null,
   ) {
     const Ra = physics.rapier;
     const body = physics.world.createRigidBody(
@@ -116,100 +102,14 @@ export class Spider extends Monster {
     this.wanderTo.copy(at);
     // Noen er små og kvikke å se på, noen store og tunge
     this.size = 0.82 + rng() * 0.5;
-    this.build(colors);
-    this.model.scale.setScalar(this.size);
+    const variant: SpiderVariant = { fur: colors[0], spot: colors[1], eye: colors[2] ?? SPIDER_VARIANTS.find((v) => v.fur === colors[0])?.eye ?? '#b86b1e' };
+    this.model = new ForestSpider(variant, this.size, rng());
+    this.model.walkSpeed = SPIDER.walk;
+    this.materials.push(...this.model.materials);
+    this.root.add(this.pivot);
+    this.pivot.add(this.model.group);
     this.root.name = 'spider';
     physics.link(body, this.root);
-  }
-
-  private mat(color: string, look: { gloss?: number } = {}, glow = 0): THREE.MeshLambertMaterial {
-    const m = solidPaint(color, { rim: 0.4, wrap: 0.5, shade: 0.5, gloss: look.gloss ?? 0.15 }, { emissive: color, emissiveIntensity: glow });
-    m.userData.glow = glow;
-    this.materials.push(m);
-    return m;
-  }
-
-  private part(geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D, x: number, y: number, z: number, sx: number, sy = sx, sz = sx, outline = false): THREE.Mesh {
-    const m = new THREE.Mesh(geo, mat);
-    // Konturen er like tykk uansett hvor mye delen er strukket
-    if (outline) addOutline(m, 0.022 / Math.min(sx, sy, sz));
-    m.position.set(x, y, z);
-    m.scale.set(sx, sy, sz);
-    m.castShadow = true;
-    parent.add(m);
-    return m;
-  }
-
-  /** Bygger edderkoppen rundt midten av kula. Fram er -z, opp er +y. */
-  private build([bodyCol, spotCol]: [string, string]): void {
-    const body = this.mat(bodyCol);
-    const dark = this.mat(new THREE.Color(bodyCol).multiplyScalar(0.6).getStyle());
-    const spot = this.mat(spotCol, {}, 0.25);
-    const eye = this.mat('#120d18', { gloss: 1 });
-    const fang = this.mat('#e9dcc8', { gloss: 0.5 });
-
-    this.root.add(this.pivot);
-    this.pivot.add(this.model);
-    this.model.position.y = 0.02;
-    // Forkroppen og den store, runde bakkroppen
-    this.part(ball, body, this.model, 0, 0, -0.1, 0.25, 0.21, 0.27, true);
-    const abd = this.part(ball, body, this.model, 0, 0.12, 0.36, 0.36, 0.3, 0.42, true);
-    abd.rotation.x = 0.25;
-    // Lodden: små hårdotter som stritter bakover på bakkroppen og over øynene
-    for (const [x, y, z, tilt] of [[0, 0.43, 0.5, 0.9], [-0.2, 0.34, 0.5, 1.0], [0.2, 0.34, 0.5, 1.0], [-0.12, 0.3, 0.72, 1.3], [0.12, 0.3, 0.72, 1.3], [0, 0.16, 0.8, 1.6], [-0.09, 0.2, -0.2, -0.5], [0.09, 0.2, -0.2, -0.5]] as const) {
-      const tuft = this.part(tuftGeo, dark, this.model, x, y, z, 1);
-      tuft.rotation.x = tilt;
-      tuft.rotation.z = -x * 2;
-    }
-    // Flekker på ryggen
-    this.part(ball, spot, this.model, 0, 0.41, 0.3, 0.09, 0.04, 0.09);
-    for (const side of [-1, 1]) {
-      this.part(ball, spot, this.model, side * 0.15, 0.36, 0.46, 0.06, 0.03, 0.06);
-      this.part(ball, spot, this.model, side * 0.1, 0.3, 0.64, 0.05, 0.03, 0.05);
-    }
-    // Lodne dotter
-    this.part(ball, dark, this.model, 0, 0.18, -0.12, 0.13, 0.08, 0.13);
-    // Øynene: to store og fire små, med et lite lysglimt i hver
-    for (const side of [-1, 1]) {
-      this.part(eyeGeo, eye, this.model, side * 0.075, 0.08, -0.34, 0.06);
-      this.part(eyeGeo, shine, this.model, side * 0.075 + 0.02, 0.11, -0.39, 0.016);
-      this.part(eyeGeo, eye, this.model, side * 0.15, 0.12, -0.28, 0.035);
-      this.part(eyeGeo, shine, this.model, side * 0.15 + 0.012, 0.135, -0.31, 0.009);
-      this.part(eyeGeo, eye, this.model, side * 0.04, 0.16, -0.3, 0.03);
-      this.part(eyeGeo, eye, this.model, side * 0.2, 0.06, -0.2, 0.025);
-      const f = this.part(fangGeo, fang, this.model, side * 0.05, -0.08, -0.34, 1);
-      f.rotation.x = Math.PI + 0.3;
-    }
-    // Åtte bein: fire på hver side, fra fram til bak
-    const bases = [0.85, 0.3, -0.25, -0.8];
-    for (const side of [-1, 1]) {
-      const sideGroup = new THREE.Group();
-      sideGroup.scale.x = side;
-      this.model.add(sideGroup);
-      bases.forEach((base, i) => {
-        const hip = new THREE.Group();
-        hip.position.set(0.16, -0.02, -0.12 + (i - 1.5) * 0.06);
-        hip.rotation.y = base;
-        const thigh = new THREE.Group();
-        thigh.rotation.z = THIGH_UP;
-        const t = this.part(thighGeo, dark, thigh, THIGH / 2, 0, 0, 1, THIGH, 1);
-        addOutline(t, 0.018);
-        t.rotation.z = -Math.PI / 2;
-        this.part(jointGeo, dark, thigh, 0, 0, 0, 0.058);
-        this.part(jointGeo, body, thigh, THIGH, 0, 0, 0.05);
-        const knee = new THREE.Group();
-        knee.position.x = THIGH;
-        knee.rotation.z = KNEE;
-        const s = this.part(shinGeo, dark, knee, SHIN / 2, 0, 0, 1, SHIN, 1);
-        addOutline(s, 0.014);
-        s.rotation.z = -Math.PI / 2;
-        thigh.add(knee);
-        hip.add(thigh);
-        sideGroup.add(hip);
-        // To grupper som går annenhver gang
-        this.legs.push({ hip, thigh, knee, base, phase: ((i + (side > 0 ? 0 : 1)) % 2) * Math.PI });
-      });
-    }
   }
 
   protected barHeight(): number {
@@ -271,7 +171,7 @@ export class Spider extends Monster {
     // Biter når den er nær nok, også midt i et hopp
     if (this.mode === 'attack' && this.attackT <= 0 && this.state !== 'wall' && this.state !== 'perch') {
       this.attackT = SPIDER.biteEvery;
-      w.hurtPlayer(SPIDER.bite, new THREE.Vector3(c.x, c.y, c.z));
+      w.hurtPlayer(SPIDER.bite, this.from.set(c.x, c.y, c.z));
       const d = flat || 1;
       w.knockPlayer((dx / d) * MONSTERS.knock * 0.45, (dz / d) * MONSTERS.knock * 0.45);
       this.setGravity(true);
@@ -335,9 +235,16 @@ export class Spider extends Monster {
         this.wallN.set(n.x, 0, n.z).normalize();
         const h = c.y - this.climbFrom;
         if (this.mode !== 'wander' && this.pounceT <= 0 && h > 1 && flat < SPIDER.pounceMax + 4) {
-          this.leap(w);
+          // Har sett deg: øynene glimter og den spenner seg et øyeblikk før spranget
+          this.alertT += dt;
+          b.setLinvel({ x: -this.wallN.x * 0.3, y: 0, z: -this.wallN.z * 0.3 }, true);
+          if (this.alertT >= ALERT) {
+            this.alertT = 0;
+            this.leap(w);
+          }
           return;
         }
+        this.alertT = 0;
         if (this.state === 'perch') {
           // Sitter på lur med hodet ned
           this.perchT += dt;
@@ -430,6 +337,8 @@ export class Spider extends Monster {
   protected onHurt(): void {
     // Truffet på veggen: slipper taket
     if (this.state === 'wall' || this.state === 'perch') this.letGo(1);
+    this.alertT = 0;
+    this.model.jolt(0.7);
     if (this.mode === 'wander') this.mode = 'chase';
     if (this.hurtT > 0) return;
     this.hurtT = 0.25;
@@ -451,6 +360,7 @@ export class Spider extends Monster {
   onRemoved(w: MonsterWorld): void {
     const c = this.body.translation();
     const col = new THREE.Color(this.colors[0]);
+    const pale = new THREE.Color('#bfb4c8');
     for (let i = 0; i < 16; i++) {
       const a = w.rng() * Math.PI * 2;
       w.dust.spawn({
@@ -460,7 +370,7 @@ export class Spider extends Monster {
         vx: Math.cos(a) * (0.5 + w.rng()),
         vy: 0.5 + w.rng(),
         vz: Math.sin(a) * (0.5 + w.rng()),
-        color: col.clone().lerp(new THREE.Color('#bfb4c8'), 0.5),
+        color: col.clone().lerp(pale, 0.5),
         life: 0.7 + w.rng() * 0.4,
         size: 0.25 + w.rng() * 0.2,
         gravity: 0,
@@ -472,8 +382,9 @@ export class Spider extends Monster {
   update(dt: number, camera: THREE.Camera): void {
     super.update(dt, camera);
     // Hvilken vei er opp og fram for kroppen akkurat nå?
-    const up = new THREE.Vector3();
-    const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const { up, fwd, back, right } = this;
+    const v = this.body.linvel();
+    fwd.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     if (this.dead) {
       up.set(0, -1, 0);
     } else if (this.state === 'wall') {
@@ -484,37 +395,25 @@ export class Spider extends Monster {
       fwd.set(0, -1, 0);
     } else if (this.state === 'air') {
       up.copy(UP);
-      const v = this.body.linvel();
       // Nesa følger hoppet
-      fwd.add(new THREE.Vector3(0, THREE.MathUtils.clamp(v.y * 0.06, -0.6, 0.6), 0));
+      fwd.y += THREE.MathUtils.clamp(v.y * 0.06, -0.6, 0.6);
     } else up.copy(this.groundN);
     fwd.addScaledVector(up, -fwd.dot(up)).normalize();
     if (fwd.lengthSq() < 0.5) fwd.set(0, 0, -1);
-    const back = fwd.clone().negate();
-    const right = new THREE.Vector3().crossVectors(up, back);
+    back.copy(fwd).negate();
+    right.crossVectors(up, back);
     this.basis.makeBasis(right, up, back);
     this.targetQ.setFromRotationMatrix(this.basis);
     this.pivot.quaternion.slerp(this.targetQ, 1 - Math.exp(-dt * 14));
 
-    // Beina: annenhver gruppe løfter seg og svinger fram
-    const moving = Math.min(1, this.speed / SPIDER.walk);
-    this.gait += dt * (6 + this.speed * 3.2);
-    const crouch = this.state === 'crouch' ? 1 : 0;
-    const curl = this.dead ? Math.min(1, this.deadT / 0.3) : 0;
-    const air = this.state === 'air' && !this.dead ? 1 : 0;
-    for (const l of this.legs) {
-      const p = this.gait + l.phase;
-      const swing = Math.sin(p) * 0.3 * moving;
-      const lift = Math.max(0, Math.cos(p)) * 0.4 * moving;
-      l.hip.rotation.y = l.base + swing;
-      // Dukker seg: knærne opp; hopper: beina strekkes fram; død: krøllet sammen
-      l.thigh.rotation.z = THIGH_UP + lift + crouch * 0.35 - air * 0.3 + curl * 0.6;
-      l.knee.rotation.z = KNEE + crouch * -0.25 + air * 0.5 - curl * 0.7;
-    }
-    this.model.position.y = 0.02 - crouch * 0.12 + Math.abs(Math.sin(this.gait)) * 0.03 * moving + (this.size - 1) * 0.1;
-    // Kroppen vugger litt fra side til side i takt med beina, og bakkroppen dupper
-    this.model.rotation.z = Math.sin(this.gait) * 0.07 * moving;
-    this.model.rotation.x = Math.sin(this.gait * 2) * 0.03 * moving - crouch * 0.18;
+    // Kroppen og beina
+    const m = this.model;
+    m.state = this.state;
+    m.speed = this.speed;
+    m.rise = v.y;
+    m.dead = this.dead;
+    m.alert = this.state === 'perch' ? Math.min(1, this.alertT / ALERT) : 0;
+    m.update(dt);
 
     // Små klikk fra beina
     this.skitterT -= dt;
@@ -523,11 +422,25 @@ export class Spider extends Monster {
       const c = this.body.translation();
       this.sounds.skitter(c.x, c.y, c.z, Math.min(1, this.speed / SPIDER.run));
     }
-    // Til slutt krymper den bort
     if (this.dead) {
+      // En liten støvsky idet den velter over på ryggen
+      if (!this.puffed && this.deadT > 0.12 && this.strokes) {
+        this.puffed = true;
+        const c = this.body.translation();
+        for (let i = 0; i < 7; i++) {
+          const a = (i / 7) * Math.PI * 2 + c.x;
+          this.strokes.spawn({ x: c.x + Math.cos(a) * 0.3, y: c.y - R + 0.15, z: c.z + Math.sin(a) * 0.3, vx: Math.cos(a) * 1.6, vy: 0.5, vz: Math.sin(a) * 1.6, drag: 3, life: 0.55, size: 0.26 * this.size, grow: 0.9, color: DUST, edge: DUST_EDGE, shape: PUFF, erode: true });
+        }
+      }
+      // Til slutt krymper den bort
       const left = this.linger - this.deadT;
       this.shrink = THREE.MathUtils.clamp(left / 0.4, 0.01, 1);
-      this.model.scale.setScalar(this.shrink * this.size);
+      m.group.scale.setScalar(this.shrink * this.size);
     }
+  }
+
+  dispose(): void {
+    super.dispose();
+    this.model.dispose();
   }
 }
