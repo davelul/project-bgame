@@ -619,7 +619,7 @@ function cut(t: number, time: number): Pose {
   return blend(cutAt(1, follow(1)), idle(time), ease((t - T.hold) / (T.end - T.hold)));
 }
 
-export type ClipName = 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'hover' | 'raise' | 'claw' | 'slam' | 'snap' | 'cut';
+export type ClipName = 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'hover' | 'rise' | 'fall' | 'land' | 'raise' | 'claw' | 'slam' | 'snap' | 'cut';
 
 export interface Clip {
   /** Engelsk navn til knappene. */
@@ -638,9 +638,71 @@ export const CLIPS: Record<ClipName, Clip> = {
   sprint: { label: 'Sprint', duration: 0, events: [], pose: (t) => gaitPose('sprint', t) },
   jump: { label: 'Jump', duration: JUMP_T.end, events: [[JUMP_T.air, 'land']], pose: jump },
   hover: { label: 'Hover', duration: 0, events: [], pose: hover },
+  // I spillet styrer fysikken hoppet: da brukes bare stillingene i lufta og landingen
+  rise: { label: 'In the air: rising', duration: 0, events: [], pose: () => airPose(0.8) },
+  fall: { label: 'In the air: falling', duration: 0, events: [], pose: () => airPose(-0.9) },
+  land: { label: 'Landing', duration: JUMP_T.end - JUMP_T.air, events: [], pose: (t, time) => jump(t + JUMP_T.air, time) },
   raise: { label: 'Cast: raise staff', duration: 1.75, events: [[0.42, 'raise']], pose: raise },
   claw: { label: 'Cast: claw', duration: 1.5, events: [[0.38, 'claw']], pose: claw },
   slam: { label: 'Cast: ground slam', duration: 1.5, events: [[0.43, 'slam']], pose: slam },
   snap: { label: 'Cast: snap', duration: 1.25, events: [[0.49, 'snap']], pose: snap },
   cut: { label: 'Cast: cut', duration: CUT_T.end, events: [[CUT_T.wind, 'cut']], pose: cut },
 };
+
+// --- Kjappe kast i spillet ------------------------------------------------------
+
+/** Formlene kastes midt i løpet: da legges bare overkroppen fra trylle-stillingen oppå gangen. */
+export type CastKind = 'thrust' | 'raise' | 'claw' | 'slam' | 'snap' | 'cut';
+
+/** Støter staven frem som en lanse (kraftstøt og ildkule). */
+function thrust(): Pose {
+  const dir = norm([0.04, 0.26, -1]);
+  const t = 0.92;
+  const grip: Vec = [0.21, 1.3, -0.5];
+  return make(STAND, {
+    spine: [-0.2, -0.3, 0],
+    head: [0.1, 0.2, 0],
+    staffPos: [grip[0] - dir[0] * t, grip[1] - dir[1] * t, grip[2] - dir[2] * t],
+    staffDir: dir,
+    gripR: 1,
+    tR: t,
+    gripL: 0,
+    handL: [-0.2, -0.36, 0.16],
+    handRotL: [0.3, 0.6, 0],
+    elbowL: [-0.8, 0, 0.7],
+    elbowR: [0.9, -0.5, 0.3],
+    fingersL: FINGERS.open,
+    glow: 1,
+    gold: 0,
+    trail: 0.6,
+  });
+}
+
+const UPPER: (keyof Pose)[] = ['spine', 'head', 'handL', 'handR', 'handRotL', 'handRotR', 'elbowL', 'elbowR', 'gripL', 'gripR', 'tL', 'tR', 'staffPos', 'staffDir', 'fingersL', 'fingersR', 'glow', 'gold', 'spark', 'trail'];
+/** Kast med den ledige venstrehånden: staven bæres som før. */
+const LEFT: (keyof Pose)[] = ['head', 'handL', 'handRotL', 'elbowL', 'gripL', 'fingersL', 'glow', 'gold', 'spark'];
+
+const CASTS: Record<CastKind, { keys: (keyof Pose)[]; pose: (time: number) => Pose }> = {
+  thrust: { keys: UPPER, pose: thrust },
+  raise: { keys: UPPER, pose: (time) => raise(0.8, time) },
+  slam: { keys: UPPER, pose: (time) => slam(0.46, time) },
+  cut: { keys: UPPER, pose: (time) => cut(CUT_T.wind + 0.08, time) },
+  claw: { keys: LEFT, pose: (time) => claw(0.5, time) },
+  snap: { keys: LEFT, pose: (time) => snap(0.52, time) },
+};
+
+/** Legger et kast oppå en positur (w = 0–1): beina og hofta fortsetter med sitt. */
+export function castOver(base: Pose, kind: CastKind, w: number, time: number): Pose {
+  if (w <= 0) return base;
+  const c = CASTS[kind];
+  const top = c.pose(time) as unknown as Record<string, number | number[]>;
+  const out = { ...base } as unknown as Record<string, number | number[]>;
+  for (const key of c.keys) {
+    const a = out[key]!;
+    const b = top[key]!;
+    out[key] = typeof a === 'number' ? lerp(a, b as number, w) : a.map((v, i) => lerp(v, (b as number[])[i]!, w));
+  }
+  const p = out as unknown as Pose;
+  p.staffDir = norm(p.staffDir);
+  return p;
+}

@@ -3,7 +3,7 @@
  * gjørme og vann), sus når du hopper og et dunk når du lander.
  * Alt bygges av støy og toner, ingen lydfiler.
  */
-import type { Foot } from '../player/wizard/pose';
+import type { Foot } from '../player/Wizard';
 import type { AudioEngine } from './AudioEngine';
 import type { Surface } from './surface';
 

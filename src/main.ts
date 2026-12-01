@@ -16,8 +16,8 @@ import { load, save } from './core/storage';
 import { PhysicsWorld } from './physics/PhysicsWorld';
 import { CameraRig } from './player/CameraRig';
 import { BODY, PlayerController } from './player/PlayerController';
-import { Viewmodel } from './player/wizard/Viewmodel';
-import { Wizard } from './player/wizard/Wizard';
+import { Viewmodel } from './player/Viewmodel';
+import { Wizard } from './player/Wizard';
 import { Renderer } from './render/Renderer';
 import { Particles } from './fx/Particles';
 import { ForceBlast } from './magic/ForceBlast';
@@ -47,7 +47,7 @@ import { SpellWheel } from './ui/SpellWheel';
 import { keyLabel, SPELL_ACTIONS } from './core/keybinds';
 import { fallDamage, Health, selfBlastDamage } from './player/health';
 import { Hud } from './ui/Hud';
-import { Ragdoll } from './player/wizard/Ragdoll';
+import { Ragdoll } from './player/Ragdoll';
 import { FpsCounter } from './ui/FpsCounter';
 import { Menus, type Profile } from './ui/Menus';
 import { Swarm, type SwarmWorld } from './enemies/Swarm';
@@ -165,15 +165,13 @@ async function main(): Promise<void> {
   rig.yaw = spawnYaw;
   const stored = load<Partial<Profile>>('profile', {});
   const profile: Profile = {
-    gender: stored.gender === 'girl' ? 'girl' : 'boy',
-    weapon: stored.weapon === 'wand' ? 'wand' : 'staff',
     mode: stored.mode === 'sandbox' ? 'sandbox' : 'survival',
   };
   let mode = profile.mode;
-  const wizard = new Wizard(profile);
+  const wizard = new Wizard();
   wizard.face(rig.yaw + Math.PI); // står med ryggen mot dammen i menyen
   gfx.scene.add(wizard.group);
-  const viewmodel = new Viewmodel(profile.gender, profile.weapon);
+  const viewmodel = new Viewmodel(wizard.who.model);
   gfx.camera.add(viewmodel.group);
   gfx.scene.add(gfx.camera);
 
@@ -260,8 +258,6 @@ async function main(): Promise<void> {
 
   const menus = new Menus(profile, settings, bindings, {
     onProfileChange: (p) => {
-      wizard.setOptions(p);
-      viewmodel.setOptions(p.gender, p.weapon);
       mode = p.mode;
       save('profile', p);
     },
@@ -379,7 +375,7 @@ async function main(): Promise<void> {
     area.cancel();
     cutMagic.cancel();
     healthSounds.faint();
-    ragdoll = new Ragdoll(physics.world, R, wizard.group, wizard.model.joints, player.velocity);
+    ragdoll = new Ragdoll(physics.world, R, wizard.group, wizard.bones, player.velocity);
     wizard.limp = true;
     rig.forceThird = true;
     // Ble du truffet av noe som smalt? Da flyr du av gårde.
@@ -535,7 +531,7 @@ async function main(): Promise<void> {
           // Område-teleport: første klikk merker, andre sender
           if (area.click() !== 'none') {
             wizard.turnTo(rig.yaw);
-            wizard.cast();
+            wizard.cast('teleport');
             viewmodel.cast();
           }
           break;
@@ -581,7 +577,7 @@ async function main(): Promise<void> {
     if (cast) {
       spells.trigger();
       wizard.turnTo(rig.yaw);
-      wizard.cast();
+      wizard.cast(spells.current.id);
       viewmodel.cast();
     }
   }
@@ -1251,7 +1247,7 @@ async function main(): Promise<void> {
     for (const c of cutMonsters) report.points.push(new THREE.Vector3(c.x, c.y, c.z));
     spells.trigger(cutIndex);
     wizard.turnTo(rig.yaw);
-    wizard.cast();
+    wizard.cast('cut');
     viewmodel.cast();
     cutSounds.swing(report.cut > 0);
     if (!report.cut) return;
@@ -1577,6 +1573,7 @@ async function main(): Promise<void> {
       if (menuBlend > 0) showcase(feet, wizard.group.rotation.y, time, menuBlend);
       updateIntro(frameDt);
 
+      wizard.floating = !!grabbedBy && faintT < 0;
       wizard.update(feet, playing ? player.velocity : still, player.grounded || inMenu, visibility, frameDt);
       viewmodel.update(frameDt, player.speed, player.grounded, m.dx, m.dy, visibility < 0.35);
       forest.update(time);

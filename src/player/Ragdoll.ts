@@ -6,11 +6,25 @@
  */
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { blastImpulse, FORCE_EXPLOSION, type Explosion } from '../../magic/blast';
-import { RAGDOLL_GROUPS } from '../../physics/groups';
-import type { WizardJoints } from './WizardModel';
+import { blastImpulse, FORCE_EXPLOSION, type Explosion } from '../magic/blast';
+import { RAGDOLL_GROUPS } from '../physics/groups';
 
-type Bone = keyof WizardJoints;
+/** Leddene i figuren som fysikken tar over. Hvert ledd har −y langs lemmet og x som bøyeakse. */
+export interface RagdollBones {
+  hips: THREE.Object3D;
+  spine: THREE.Object3D;
+  head: THREE.Object3D;
+  shoulderL: THREE.Object3D;
+  shoulderR: THREE.Object3D;
+  elbowL: THREE.Object3D;
+  elbowR: THREE.Object3D;
+  thighL: THREE.Object3D;
+  thighR: THREE.Object3D;
+  kneeL: THREE.Object3D;
+  kneeR: THREE.Object3D;
+}
+
+type Bone = keyof RagdollBones;
 
 interface PartSpec {
   name: string;
@@ -24,18 +38,19 @@ interface PartSpec {
   hinge?: [number, number];
 }
 
+// Målene følger lærlingen (se BODY i ApprenticeModel): lår 0,44, legg 0,40, overarm 0,29, underarm 0,255
 const PARTS: PartSpec[] = [
-  { name: 'pelvis', bone: 'hips', parent: null, shape: { capsule: [0.06, 0.18] }, at: [0, -0.02, 0], mass: 14 },
-  { name: 'torso', bone: 'spine', parent: 'pelvis', shape: { capsule: [0.13, 0.19] }, at: [0, 0.24, 0], mass: 18 },
-  { name: 'head', bone: 'head', parent: 'torso', shape: { ball: 0.19 }, at: [0, 0.17, 0], mass: 5 },
-  { name: 'upperArmL', bone: 'shoulderL', parent: 'torso', shape: { capsule: [0.08, 0.065] }, at: [0, -0.135, 0], mass: 2.5 },
-  { name: 'upperArmR', bone: 'shoulderR', parent: 'torso', shape: { capsule: [0.08, 0.065] }, at: [0, -0.135, 0], mass: 2.5 },
-  { name: 'forearmL', bone: 'elbowL', parent: 'upperArmL', shape: { capsule: [0.08, 0.06] }, at: [0, -0.13, 0], mass: 2, hinge: [-0.1, 2.4] },
-  { name: 'forearmR', bone: 'elbowR', parent: 'upperArmR', shape: { capsule: [0.08, 0.06] }, at: [0, -0.13, 0], mass: 2.5, hinge: [-0.1, 2.4] },
-  { name: 'thighL', bone: 'thighL', parent: 'pelvis', shape: { capsule: [0.13, 0.075] }, at: [0, -0.2, 0], mass: 6 },
-  { name: 'thighR', bone: 'thighR', parent: 'pelvis', shape: { capsule: [0.13, 0.075] }, at: [0, -0.2, 0], mass: 6 },
-  { name: 'shinL', bone: 'kneeL', parent: 'thighL', shape: { capsule: [0.13, 0.06] }, at: [0, -0.19, 0], mass: 4, hinge: [-2.4, 0.1] },
-  { name: 'shinR', bone: 'kneeR', parent: 'thighR', shape: { capsule: [0.13, 0.06] }, at: [0, -0.19, 0], mass: 4, hinge: [-2.4, 0.1] },
+  { name: 'pelvis', bone: 'hips', parent: null, shape: { capsule: [0.05, 0.14] }, at: [0, 0, 0], mass: 14 },
+  { name: 'torso', bone: 'spine', parent: 'pelvis', shape: { capsule: [0.11, 0.145] }, at: [0, 0.25, 0], mass: 18 },
+  { name: 'head', bone: 'head', parent: 'torso', shape: { ball: 0.125 }, at: [0, 0.105, 0], mass: 5 },
+  { name: 'upperArmL', bone: 'shoulderL', parent: 'torso', shape: { capsule: [0.095, 0.05] }, at: [0, -0.145, 0], mass: 2.5 },
+  { name: 'upperArmR', bone: 'shoulderR', parent: 'torso', shape: { capsule: [0.095, 0.05] }, at: [0, -0.145, 0], mass: 2.5 },
+  { name: 'forearmL', bone: 'elbowL', parent: 'upperArmL', shape: { capsule: [0.12, 0.045] }, at: [0, -0.16, 0], mass: 2, hinge: [-0.1, 2.4] },
+  { name: 'forearmR', bone: 'elbowR', parent: 'upperArmR', shape: { capsule: [0.12, 0.045] }, at: [0, -0.16, 0], mass: 2.5, hinge: [-0.1, 2.4] },
+  { name: 'thighL', bone: 'thighL', parent: 'pelvis', shape: { capsule: [0.15, 0.07] }, at: [0, -0.22, 0], mass: 6 },
+  { name: 'thighR', bone: 'thighR', parent: 'pelvis', shape: { capsule: [0.15, 0.07] }, at: [0, -0.22, 0], mass: 6 },
+  { name: 'shinL', bone: 'kneeL', parent: 'thighL', shape: { capsule: [0.18, 0.055] }, at: [0, -0.23, 0], mass: 4, hinge: [-2.4, 0.1] },
+  { name: 'shinR', bone: 'kneeR', parent: 'thighR', shape: { capsule: [0.18, 0.055] }, at: [0, -0.23, 0], mass: 4, hinge: [-2.4, 0.1] },
 ];
 
 interface Part {
@@ -47,7 +62,7 @@ interface Part {
   currPos: THREE.Vector3;
   currRot: THREE.Quaternion;
   restPos: THREE.Vector3;
-  restRot: THREE.Euler;
+  restRot: THREE.Quaternion;
 }
 
 const tmpM = new THREE.Matrix4();
@@ -65,13 +80,13 @@ export class Ragdoll {
     private readonly world: RAPIER.World,
     R: typeof RAPIER,
     root: THREE.Object3D,
-    joints: WizardJoints,
+    joints: RagdollBones,
     velocity: THREE.Vector3,
   ) {
     root.updateMatrixWorld(true);
     const byName = new Map<string, Part>();
     for (const spec of PARTS) {
-      const bone = joints[spec.bone]!;
+      const bone = joints[spec.bone];
       bone.matrixWorld.decompose(tmpP, tmpQ, tmpS);
       const body = world.createRigidBody(
         R.RigidBodyDesc.dynamic()
@@ -101,7 +116,7 @@ export class Ragdoll {
         currPos: tmpP.clone(),
         currRot: tmpQ.clone(),
         restPos: bone.position.clone(),
-        restRot: bone.rotation.clone(),
+        restRot: bone.quaternion.clone(),
       };
       this.parts.push(part);
       byName.set(spec.name, part);
@@ -180,7 +195,7 @@ export class Ragdoll {
     for (const p of this.parts) {
       this.world.removeRigidBody(p.body);
       p.bone.position.copy(p.restPos);
-      p.bone.rotation.copy(p.restRot);
+      p.bone.quaternion.copy(p.restRot);
     }
     this.parts.length = 0;
   }

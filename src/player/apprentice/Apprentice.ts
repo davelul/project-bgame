@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 import { ApprenticeModel, BODY, type DangleSpec } from './ApprenticeModel';
-import { CLIPS, FINGERS, STAND, type ClipName, type Pose, type Vec } from './poses';
+import { castOver, CLIPS, ease, FINGERS, GAITS, STAND, type CastKind, type ClipName, type Pose, type Vec } from './poses';
 
 /**
  * Lærlingen i bevegelse: tar en positur (se poses.ts) og finner leddvinklene.
@@ -15,6 +15,11 @@ const _b = new THREE.Vector3();
 const _c = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _e = new THREE.Vector3();
+const _p = new THREE.Vector3();
+const _s = new THREE.Vector3();
+const _capA = [new THREE.Vector3(), new THREE.Vector3()];
+const _capB = [new THREE.Vector3(), new THREE.Vector3()];
+const _caps = new Float64Array(14);
 const _x = new THREE.Vector3();
 const _y = new THREE.Vector3();
 const _z = new THREE.Vector3();
@@ -121,8 +126,10 @@ class Dangle {
     const s = this.spec;
     const j = s.joint;
     const parent = j.parent!;
-    const pq = parent.getWorldQuaternion(_q);
-    const A = parent.localToWorld(_a.copy(j.position));
+    // Forelderens plass i verden er fersk: hele figuren er oppdatert, og ledd som dingler oppdaterer det som henger i dem
+    parent.matrixWorld.decompose(_p, _q, _s);
+    const pq = _q;
+    const A = _a.copy(j.position).applyMatrix4(parent.matrixWorld);
     const restDir = _b.copy(DOWN).applyQuaternion(pq);
     const restTip = _c.copy(A).addScaledVector(restDir, s.len);
     if (!this.started) {
@@ -136,7 +143,7 @@ class Dangle {
     this.anchor.copy(A);
     const damp = 2 * Math.sqrt(s.stiff) * 0.26 + 0.9;
     // Hvor fort det den henger i snur seg: da slenges den utover og henger etter
-    parent.getWorldPosition(_y);
+    _y.copy(_p);
     const spin = this.spin;
     _q2.copy(pq).multiply(_q3.copy(this.lastQ).invert());
     if (_q2.w < 0) _q2.set(-_q2.x, -_q2.y, -_q2.z, -_q2.w);
@@ -203,12 +210,14 @@ class Dangle {
   orient(): void {
     const j = this.spec.joint;
     const parent = j.parent!;
-    const pq = parent.getWorldQuaternion(_q);
-    const A = parent.localToWorld(_a.copy(j.position));
+    parent.matrixWorld.decompose(_p, _q, _s);
+    const pq = _q;
+    const A = _a.copy(j.position).applyMatrix4(parent.matrixWorld);
     const restDir = _b.copy(DOWN).applyQuaternion(pq);
     const cur = _x.subVectors(this.bob, A).normalize();
     _q2.setFromUnitVectors(restDir, cur);
     j.quaternion.copy(_q3.copy(pq).invert()).multiply(_q2).multiply(pq);
+    j.updateMatrixWorld(true);
   }
 }
 
@@ -275,6 +284,38 @@ export class Apprentice {
     this.start(name);
   }
 
+  /** Hvor fort gangen spilles (1 = farten animasjonen er laget for). */
+  pace = 1;
+  private castKind: CastKind | null = null;
+  private castT = 0;
+
+  /**
+   * Bytter det han holder på med (stå, gå, løpe, i lufta) uten å avbryte en
+   * engangsanimasjon som spilles: da går han dit når den er ferdig (`cut`
+   * avbryter den likevel).
+   */
+  setLoop(name: ClipName, cut = false): void {
+    if (CLIPS[name].duration !== 0) return;
+    if (CLIPS[this.clip].duration !== 0 && !cut) this.loop = name;
+    else if (this.clip !== name) {
+      // Fra en gangart til en annen: fortsett i samme steg
+      const keep = name in GAITS && this.clip in GAITS ? (this.t * GAITS[this.clip as 'walk'].freq) / GAITS[name as 'walk'].freq : 0;
+      this.start(name);
+      this.t = keep;
+    }
+  }
+
+  /** Et kjapt kast oppå det han ellers gjør (spillet): overkroppen snerter til og faller tilbake. */
+  cast(kind: CastKind): void {
+    this.castKind = kind;
+    this.castT = 0;
+  }
+
+  /** Hvor i steget han er (hele sykluser venstre + høyre), eller −1 når han ikke går. */
+  get stride(): number {
+    return this.clip in GAITS ? this.t * GAITS[this.clip as 'walk'].freq : -1;
+  }
+
   /** Samme som `play`, med navnene fra animasjonsbeskrivelsen (`cast_slam`, `cast_slash`, ...). */
   setState(state: string): void {
     const name = STATES[state] ?? (state in CLIPS ? (state as ClipName) : null);
@@ -286,6 +327,24 @@ export class Apprentice {
     this.clip = name;
     this.t = 0;
     if (CLIPS[name].duration === 0) this.loop = name;
+  }
+
+  /**
+   * Når kroppen styres av noe annet (besvimt og slapp): bare det som henger
+   * løst simuleres, så flasker, hår og tunika slenger med.
+   */
+  sway(dt: number): void {
+    dt = Math.min(dt, 1 / 20);
+    if (dt <= 0) return;
+    this.time += dt;
+    this.air.set(0, 0, 0);
+    this.loose(this.pose, dt);
+  }
+
+  /** Etter et hopp i posisjon (teleport, ny runde): det som dingler faller til ro der han står nå. */
+  resetLoose(): void {
+    for (const d of this.dangles) d.reset();
+    this.skirtBob.reset();
   }
 
   /** Hvor magien kommer ut: toppen av staven. */
@@ -313,7 +372,7 @@ export class Apprentice {
     }
     const clip = CLIPS[this.clip];
     const prev = this.t;
-    this.t += dt;
+    this.t += dt * (this.clip in GAITS ? this.pace : 1);
     let target: Pose;
     if (clip.duration > 0) {
       for (const [at, name] of clip.events) if (prev < at && this.t >= at) this.onEvent?.(name);
@@ -328,6 +387,14 @@ export class Apprentice {
         target = CLIPS[this.loop].pose(0, this.time);
       }
     } else target = clip.pose(this.t, this.time);
+    if (this.castKind) {
+      // Snert inn, hold et øyeblikk, og slipp rolig
+      this.castT += dt;
+      const c = this.castT;
+      const w = c < 0.09 ? ease(c / 0.09) : c < 0.3 ? 1 : 1 - ease((c - 0.3) / 0.36);
+      if (c >= 0.66) this.castKind = null;
+      else target = castOver(target, this.castKind, w, this.time);
+    }
     this.pose = this.follow(target, dt);
     this.apply(this.pose, dt);
   }
@@ -524,10 +591,14 @@ export class Apprentice {
       g.staff.material.opacity = glow * p.gold * p.gripL * 0.75;
     }
 
-    // Alt som dingler
-    this.group.updateMatrixWorld(true);
     if (this.moving) this.air.set(0, 0, 0);
     else this.air.set(0, 0, p.wind).applyQuaternion(rootQ);
+    this.loose(p, dt);
+  }
+
+  /** Alt som dingler: flasker, amuletter, fjær, hår og tunikaen. */
+  private loose(p: Pose, dt: number): void {
+    this.group.updateMatrixWorld(true);
     for (const d of this.dangles) d.update(dt, this.air, p.updraft, this.time);
     // Flaskene dulter borti hverandre i stedet for å gå gjennom hverandre
     const bs = this.bumpers;
@@ -559,38 +630,90 @@ export class Apprentice {
     const off = j.pelvis.worldToLocal(_a.copy(this.skirtBob.tip));
     const ox = off.x;
     const oz = off.z;
-    const caps: [THREE.Vector3, THREE.Vector3][] = [];
-    for (const thigh of [j.thighL, j.thighR]) {
-      const A = thigh.position.clone();
-      const Bv = new THREE.Vector3(0, -BODY.thigh, 0).applyQuaternion(thigh.quaternion).add(A);
-      caps.push([A, Bv]);
+    for (let c = 0; c < 2; c++) {
+      const thigh = c === 0 ? j.thighL : j.thighR;
+      _capA[c]!.copy(thigh.position);
+      _capB[c]!.set(0, -BODY.thigh, 0).applyQuaternion(thigh.quaternion).add(thigh.position);
     }
     const breeze = p.updraft + Math.min(1, p.wind / 6) * 0.5;
-    const v = _b;
-    const ab = _c;
+    const lift = Math.sqrt(ox * ox + oz * oz) * 0.35;
+    const t1 = this.time * 7.5;
+    const t2 = this.time * 5.1;
+    // Lårene som to kapsler (i hoftas rom): skjørtet legger seg utenpå dem
+    const cap = _caps;
+    for (let c = 0; c < 2; c++) {
+      const A = _capA[c]!;
+      const B = _capB[c]!;
+      const o = c * 7;
+      cap[o] = A.x;
+      cap[o + 1] = A.y;
+      cap[o + 2] = A.z;
+      cap[o + 3] = B.x - A.x;
+      cap[o + 4] = B.y - A.y;
+      cap[o + 5] = B.z - A.z;
+      cap[o + 6] = 1 / (cap[o + 3]! * cap[o + 3]! + cap[o + 4]! * cap[o + 4]! + cap[o + 5]! * cap[o + 5]!);
+    }
     for (let k = 0; k < rings; k++) {
       const t = k / (rings - 1);
       const w = t * t;
       for (let s = 0; s < segs; s++) {
         const i = (k * segs + s) * 3;
         const ang = (s / segs) * Math.PI * 2;
-        const flare = 1 + 0.14 * p.updraft * t + 0.03 * breeze * t * Math.sin(ang * 4 + this.time * 7.5) + 0.02 * breeze * t * Math.sin(ang * 7 - this.time * 5.1);
-        v.set(rest[i]! * flare + ox * w, rest[i + 1]! + Math.hypot(ox, oz) * 0.35 * w + 0.03 * p.updraft * t, rest[i + 2]! * flare + oz * w);
-        for (const [A, Bv] of caps) {
-          ab.subVectors(Bv, A);
-          const u = Math.min(1, Math.max(0, _d.subVectors(v, A).dot(ab) / ab.lengthSq()));
-          const r = 0.097 - 0.02 * u + 0.012;
-          _d.copy(A).addScaledVector(ab, u);
-          const dist = v.distanceTo(_d);
-          if (dist < r && dist > 1e-5) v.sub(_d).multiplyScalar(r / dist).add(_d);
+        const flare = 1 + 0.14 * p.updraft * t + (breeze > 1e-4 ? 0.03 * breeze * t * Math.sin(ang * 4 + t1) + 0.02 * breeze * t * Math.sin(ang * 7 - t2) : 0);
+        let x = rest[i]! * flare + ox * w;
+        let y = rest[i + 1]! + lift * w + 0.03 * p.updraft * t;
+        let z = rest[i + 2]! * flare + oz * w;
+        for (let o = 0; o < 14; o += 7) {
+          const dx = x - cap[o]!;
+          const dy = y - cap[o + 1]!;
+          const dz = z - cap[o + 2]!;
+          const u = Math.min(1, Math.max(0, (dx * cap[o + 3]! + dy * cap[o + 4]! + dz * cap[o + 5]!) * cap[o + 6]!));
+          const r = 0.109 - 0.02 * u;
+          const cx = dx - cap[o + 3]! * u;
+          const cy = dy - cap[o + 4]! * u;
+          const cz = dz - cap[o + 5]! * u;
+          const d2 = cx * cx + cy * cy + cz * cz;
+          if (d2 < r * r && d2 > 1e-10) {
+            const f = r / Math.sqrt(d2) - 1;
+            x += cx * f;
+            y += cy * f;
+            z += cz * f;
+          }
         }
-        arr[i] = v.x;
-        arr[i + 1] = v.y;
-        arr[i + 2] = v.z;
+        arr[i] = x;
+        arr[i + 1] = y;
+        arr[i + 2] = z;
       }
     }
     pos.needsUpdate = true;
-    mesh.geometry.computeVertexNormals();
+    // Normalene rett fra rutenettet (rundt × nedover): mye billigere enn å regne dem ut trekant for trekant
+    const nrm = mesh.geometry.getAttribute('normal') as THREE.BufferAttribute;
+    const out = nrm.array as Float32Array;
+    for (let k = 0; k < rings; k++) {
+      const up = (k > 0 ? k - 1 : k) * segs;
+      const down = (k < rings - 1 ? k + 1 : k) * segs;
+      for (let s = 0; s < segs; s++) {
+        const a = (k * segs + ((s + 1) % segs)) * 3;
+        const b = (k * segs + ((s + segs - 1) % segs)) * 3;
+        const c = (down + s) * 3;
+        const d = (up + s) * 3;
+        const ux = arr[a]! - arr[b]!;
+        const uy = arr[a + 1]! - arr[b + 1]!;
+        const uz = arr[a + 2]! - arr[b + 2]!;
+        const vx = arr[c]! - arr[d]!;
+        const vy = arr[c + 1]! - arr[d + 1]!;
+        const vz = arr[c + 2]! - arr[d + 2]!;
+        const nx = uy * vz - uz * vy;
+        const ny = uz * vx - ux * vz;
+        const nz = ux * vy - uy * vx;
+        const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+        const i = (k * segs + s) * 3;
+        out[i] = nx / len;
+        out[i + 1] = ny / len;
+        out[i + 2] = nz / len;
+      }
+    }
+    nrm.needsUpdate = true;
   }
 }
 
