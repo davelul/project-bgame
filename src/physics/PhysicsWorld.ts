@@ -13,6 +13,8 @@ interface Link {
   prevRot: THREE.Quaternion;
   currPos: THREE.Vector3;
   currRot: THREE.Quaternion;
+  /** Faste og sovende legemer står stille: slipper WASM-kall og slerp til de våkner. */
+  settled: boolean;
 }
 
 export class PhysicsWorld {
@@ -56,12 +58,18 @@ export class PhysicsWorld {
       prevRot: rot.clone(),
       currPos: pos.clone(),
       currRot: rot.clone(),
+      settled: body.isFixed(),
     });
   }
 
   step(dt: number): void {
     this.world.timestep = dt;
     for (const l of this.links) {
+      if (l.body.isFixed()) {
+        l.settled = true;
+        continue;
+      }
+      if (l.body.isSleeping() && l.settled) continue;
       l.prevPos.copy(l.currPos);
       l.prevRot.copy(l.currRot);
     }
@@ -79,6 +87,24 @@ export class PhysicsWorld {
       for (let i = 0; i < contacts.length; i += 3) this.onContactForce(contacts[i], contacts[i + 1], contacts[i + 2]);
     }
     for (const l of this.links) {
+      if (l.body.isFixed()) {
+        l.settled = true;
+        continue;
+      }
+      if (l.body.isSleeping()) {
+        if (l.settled) continue;
+        const t = l.body.translation();
+        const r = l.body.rotation();
+        l.prevPos.set(t.x, t.y, t.z);
+        l.currPos.set(t.x, t.y, t.z);
+        l.prevRot.set(r.x, r.y, r.z, r.w);
+        l.currRot.set(r.x, r.y, r.z, r.w);
+        l.object.position.copy(l.currPos);
+        l.object.quaternion.copy(l.currRot);
+        l.settled = true;
+        continue;
+      }
+      l.settled = false;
       const t = l.body.translation();
       const r = l.body.rotation();
       l.currPos.set(t.x, t.y, t.z);
@@ -97,6 +123,9 @@ export class PhysicsWorld {
       l.currPos.set(t.x, t.y, t.z);
       l.prevRot.set(r.x, r.y, r.z, r.w);
       l.currRot.set(r.x, r.y, r.z, r.w);
+      l.object.position.copy(l.currPos);
+      l.object.quaternion.copy(l.currRot);
+      l.settled = body.isFixed();
     }
   }
 
@@ -118,6 +147,7 @@ export class PhysicsWorld {
   /** Oppdaterer 3D-objektene. `alpha` = hvor langt vi er mot neste fysikk-steg. */
   sync(alpha: number): void {
     for (const l of this.links) {
+      if (l.settled) continue;
       l.object.position.lerpVectors(l.prevPos, l.currPos, alpha);
       l.object.quaternion.slerpQuaternions(l.prevRot, l.currRot, alpha);
     }

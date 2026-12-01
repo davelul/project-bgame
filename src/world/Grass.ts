@@ -59,6 +59,8 @@ export class Grass {
   private readonly meshes: { mesh: THREE.InstancedMesh; full: number }[] = [];
   /** Gress og blomster som kan brenne (se fire/Wildfire.ts). */
   readonly burnables: THREE.InstancedMesh[] = [];
+  /** Gresset i lysningen (og langs stien/bekken), delt i ruter som kan skjules og tynnes på avstand. */
+  private readonly clearing: { mesh: THREE.InstancedMesh; full: number; cx: number; cz: number; radius: number }[] = [];
   /** Gresset utenfor lysningen, rute for rute. */
   private readonly field: { mesh: THREE.InstancedMesh; full: number; cx: number; cz: number; radius: number }[] = [];
   private density = 1;
@@ -103,9 +105,12 @@ export class Grass {
 
     // Fargen kommer fra hver tust (samme som bakken under), så gresset glir
     // over i bakken og brannen kan svi det ved å endre fargen.
+    // Delt i ruter så gress bak kamera og langt unna ikke tegnes, og skogbrann bare
+    // laster opp rutene som faktisk brenner.
     const grassMat = paintedMaterial({ palette: GRASS_PALETTE, fromColor: true, wind: 'grass', upNormal: true, wrap: 0.3, soft: 0.1, translucency: 0.25, shade: 0.5 }, { side: THREE.DoubleSide });
     const count = Math.floor(TUFTS * density);
-    const grass = new THREE.InstancedMesh(tuft, grassMat, count);
+    const CLEAR_SECTOR = 20;
+    const clearBuckets = new Map<string, { mats: number[]; cols: number[] }>();
     let i = 0;
     while (i < count) {
       const [x, z] = spot(rng, 42, 0.8);
@@ -119,13 +124,29 @@ export class Grass {
       const h = range(rng, 0.2, 0.34) * (0.75 + high * 0.9);
       const k = range(rng, 0.85, 1.35);
       s.set(k, h, k);
-      grass.setMatrixAt(i, m.compose(p, q, s));
-      grass.setColorAt(i, terrain.colorAt(x, z, y, c).offsetHSL(range(rng, -0.012, 0.012), 0, range(rng, -0.05, 0.02)));
+      m.compose(p, q, s);
+      terrain.colorAt(x, z, y, c).offsetHSL(range(rng, -0.012, 0.012), 0, range(rng, -0.05, 0.02));
+      const key = `${Math.floor(x / CLEAR_SECTOR)},${Math.floor(z / CLEAR_SECTOR)}`;
+      let bucket = clearBuckets.get(key);
+      if (!bucket) clearBuckets.set(key, (bucket = { mats: [], cols: [] }));
+      const me = m.elements;
+      for (let j = 0; j < 16; j++) bucket.mats.push(me[j]!);
+      bucket.cols.push(c.r, c.g, c.b);
       i++;
     }
-    grass.receiveShadow = true;
-    grass.frustumCulled = false;
-    this.group.add(grass);
+    for (const bucket of clearBuckets.values()) {
+      const n = bucket.cols.length / 3;
+      const mesh = new THREE.InstancedMesh(tuft, grassMat, n);
+      (mesh.instanceMatrix.array as Float32Array).set(bucket.mats);
+      mesh.setColorAt(0, c);
+      (mesh.instanceColor!.array as Float32Array).set(bucket.cols);
+      mesh.receiveShadow = true;
+      mesh.computeBoundingSphere();
+      const bs = mesh.boundingSphere!;
+      this.clearing.push({ mesh, full: n, cx: bs.center.x, cz: bs.center.z, radius: bs.radius });
+      this.burnables.push(mesh);
+      this.group.add(mesh);
+    }
 
     // Resten av kartet: gress helt ut til åsene, delt i ruter som tegnes hver for seg.
     // Tettest inn mot lysningen (så du ikke ser en kant), glisnere inne i skogen.
@@ -247,17 +268,20 @@ export class Grass {
         i++;
       }
     }
+    heads.userData.flower = true;
+    stems.userData.flower = true;
     heads.frustumCulled = false;
     stems.frustumCulled = false;
     this.group.add(heads, stems);
     this.group.name = 'grass';
-    this.meshes.push({ mesh: grass, full: count }, { mesh: heads, full: fCount }, { mesh: stems, full: fCount });
-    this.burnables.push(grass, heads, stems);
+    this.meshes.push({ mesh: heads, full: fCount }, { mesh: stems, full: fCount });
+    this.burnables.push(heads, stems);
   }
 
   /** Antall gresstuster i hele kartet (på høyeste grafikkvalg). */
   get tuftCount(): number {
-    let n = this.meshes[0]?.full ?? 0;
+    let n = 0;
+    for (const f of this.clearing) n += f.full;
     for (const f of this.field) n += f.full;
     return n;
   }
@@ -267,11 +291,13 @@ export class Grass {
    * langt unna (der ser du ikke forskjell).
    */
   cull(x: number, z: number, far: number): void {
-    for (const f of this.field) {
-      const d = Math.hypot(f.cx - x, f.cz - z) - f.radius;
-      f.mesh.visible = d < far;
-      const k = Math.min(1, Math.max(0, (d - 22) / 63));
-      f.mesh.count = Math.floor(f.full * this.density * (1 - k * 0.78));
+    for (const list of [this.clearing, this.field]) {
+      for (const f of list) {
+        const d = Math.hypot(f.cx - x, f.cz - z) - f.radius;
+        f.mesh.visible = d < far;
+        const k = Math.min(1, Math.max(0, (d - 22) / 63));
+        f.mesh.count = Math.floor(f.full * this.density * (1 - k * 0.78));
+      }
     }
   }
 
@@ -302,6 +328,8 @@ export class Grass {
   /** Viser bare en andel (0–1) av gresset og blomstene, for bedre ytelse. */
   setDensity(fraction: number): void {
     this.density = Math.min(1, Math.max(0, fraction));
-    for (const { mesh, full } of this.meshes) mesh.count = Math.floor(full * Math.min(1, Math.max(0, fraction)));
+    for (const { mesh, full } of this.meshes) mesh.count = Math.floor(full * this.density);
+    for (const f of this.clearing) f.mesh.count = Math.floor(f.full * this.density);
+    for (const f of this.field) f.mesh.count = Math.floor(f.full * this.density);
   }
 }

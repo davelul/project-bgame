@@ -32,7 +32,8 @@ describe('SectorBatch', () => {
     expect(items[0]!.layers.mask).toBe(1 << BATCHED_LAYER);
     const after = batch.group.children[0] as THREE.Mesh;
     expect(after).not.toBe(before);
-    expect(after.geometry.getAttribute('position').count).toBe(36);
+    expect(after.geometry.getAttribute('position').count).toBe(24);
+    expect(after.geometry.index!.count).toBe(36);
   });
 
   it('tar ut en ting som har fått et annet materiale (et tre som brenner)', () => {
@@ -85,6 +86,7 @@ describe('bake', () => {
     expect(out.boundingBox!.min.toArray()).toEqual([9, 1, -4]);
     expect(out.boundingBox!.max.toArray()).toEqual([11, 3, -2]);
     expect(out.getAttribute('color').getX(0)).toBeCloseTo(0.5);
-    expect(out.index).toBeNull();
+    expect(out.index).not.toBeNull();
+    expect(out.index!.count).toBe(36);
   });
 });

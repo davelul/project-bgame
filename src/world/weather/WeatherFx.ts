@@ -250,8 +250,9 @@ export class WeatherFx {
       camera.getWorldPosition(u.uCam.value);
       // Hvor skrått regnet faller: vind delt på fallfarten
       u.uWind.value.set(w.wind.x * 0.45, w.wind.z * 0.45);
-      u.uAmount.value = amount;
+      u.uAmount.value = 1;
       u.uColor.value.set(p.fog > 0.5 ? '#c4cfd8' : '#b7c9da');
+      this.rain.geometry.setDrawRange(0, Math.min(RAIN_DROPS.high, Math.ceil(RAIN_DROPS.high * amount)) * 2);
     }
 
     if (!active) return;

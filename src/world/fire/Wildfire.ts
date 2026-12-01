@@ -387,7 +387,7 @@ export class Wildfire {
           const mesh = this.meshes[mi];
           m4.fromArray(this.baseMatrices[mi], index * 16).decompose(pos, q, s);
           // Blomster forsvinner, gresset blir korte, svarte stubber
-          const flowerPart = mi > 0;
+          const flowerPart = !!mesh.userData.flower;
           const keep = flowerPart ? (c > 0.4 ? 0.001 : 1) : 1 - c * 0.75;
           s.y *= keep;
           if (flowerPart && c > 0.4) s.set(0.001, 0.001, 0.001);

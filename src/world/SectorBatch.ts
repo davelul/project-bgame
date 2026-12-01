@@ -160,19 +160,24 @@ export class SectorBatch {
   }
 }
 
-/** Slår sammen meshene til én form i verdens-koordinater (posisjon, normal og farge). */
+/** Slår sammen meshene til én indeksert form i verdens-koordinater (posisjon, normal og farge). */
 export function bake(meshes: THREE.Mesh[]): THREE.BufferGeometry {
-  let count = 0;
+  let vCount = 0;
+  let iCount = 0;
   for (const m of meshes) {
     const g = m.geometry;
-    count += g.index ? g.index.count : g.getAttribute('position').count;
+    const p = g.getAttribute('position');
+    vCount += p.count;
+    iCount += g.index ? g.index.count : p.count;
   }
-  const pos = new Float32Array(count * 3);
-  const nor = new Float32Array(count * 3);
-  const col = new Float32Array(count * 3);
+  const pos = new Float32Array(vCount * 3);
+  const nor = new Float32Array(vCount * 3);
+  const col = new Float32Array(vCount * 3);
+  const idx = vCount <= 65535 ? new Uint16Array(iCount) : new Uint32Array(iCount);
   const v = new THREE.Vector3();
   const nm = new THREE.Matrix3();
-  let o = 0;
+  let vo = 0;
+  let io = 0;
   for (const m of meshes) {
     m.updateWorldMatrix(true, false);
     nm.getNormalMatrix(m.matrixWorld);
@@ -180,23 +185,28 @@ export function bake(meshes: THREE.Mesh[]): THREE.BufferGeometry {
     const p = g.getAttribute('position');
     const n = g.getAttribute('normal');
     const c = g.getAttribute('color');
-    const index = g.index;
-    const total = index ? index.count : p.count;
-    for (let k = 0; k < total; k++, o++) {
-      const j = index ? index.getX(k) : k;
-      v.fromBufferAttribute(p, j).applyMatrix4(m.matrixWorld).toArray(pos, o * 3);
-      if (n) v.fromBufferAttribute(n, j).applyMatrix3(nm).normalize().toArray(nor, o * 3);
+    const base = vo;
+    for (let j = 0; j < p.count; j++, vo++) {
+      v.fromBufferAttribute(p, j).applyMatrix4(m.matrixWorld).toArray(pos, vo * 3);
+      if (n) v.fromBufferAttribute(n, j).applyMatrix3(nm).normalize().toArray(nor, vo * 3);
       if (c) {
-        col[o * 3] = c.getX(j);
-        col[o * 3 + 1] = c.getY(j);
-        col[o * 3 + 2] = c.getZ(j);
-      } else col.fill(1, o * 3, o * 3 + 3);
+        col[vo * 3] = c.getX(j);
+        col[vo * 3 + 1] = c.getY(j);
+        col[vo * 3 + 2] = c.getZ(j);
+      } else col.fill(1, vo * 3, vo * 3 + 3);
+    }
+    const index = g.index;
+    if (index) {
+      for (let k = 0; k < index.count; k++, io++) idx[io] = base + index.getX(k);
+    } else {
+      for (let k = 0; k < p.count; k++, io++) idx[io] = base + k;
     }
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
   geo.computeBoundingSphere();
   return geo;
 }

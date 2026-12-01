@@ -45,9 +45,11 @@ export class CloudLayer {
   };
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  private frame = 0;
+  private readonly prevScissor = new THREE.Vector4();
+  private slice = 0;
+  private initialized = false;
 
-  constructor(width = 2048, height = 640) {
+  constructor(width = 1024, height = 384) {
     this.target = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter });
     this.target.texture.wrapS = THREE.RepeatWrapping;
     this.target.texture.wrapT = THREE.ClampToEdgeWrapping;
@@ -117,12 +119,34 @@ export class CloudLayer {
     this.scene.add(quad);
   }
 
-  /** Maler skyene på nytt hvert `every`-ende bilde. */
-  render(gl: THREE.WebGLRenderer, every = 6): void {
-    if (this.frame++ % every !== 0) return;
+  /**
+   * Maler skyene på nytt i striper fordelt over `slices` bilder, så det ikke blir
+   * et tungt GPU-hopp hvert sjette bilde. Første gang tegnes hele himmelen med én gang.
+   */
+  render(gl: THREE.WebGLRenderer, slices = 8): void {
     const prev = gl.getRenderTarget();
+    const prevAutoClear = gl.autoClear;
     gl.setRenderTarget(this.target);
+    if (!this.initialized || slices <= 1) {
+      this.initialized = true;
+      gl.render(this.scene, this.camera);
+      gl.setRenderTarget(prev);
+      return;
+    }
+    const prevScissorTest = gl.getScissorTest();
+    gl.getScissor(this.prevScissor);
+    const w = this.target.width;
+    const h = this.target.height;
+    const x0 = Math.floor((this.slice * w) / slices);
+    const x1 = Math.floor(((this.slice + 1) * w) / slices);
+    this.slice = (this.slice + 1) % slices;
+    gl.autoClear = false;
+    gl.setScissorTest(true);
+    gl.setScissor(x0, 0, x1 - x0, h);
     gl.render(this.scene, this.camera);
+    gl.setScissor(this.prevScissor);
+    gl.setScissorTest(prevScissorTest);
+    gl.autoClear = prevAutoClear;
     gl.setRenderTarget(prev);
   }
 }

@@ -36,6 +36,12 @@ export class Hud {
   private healGlow = 0;
   private time = 0;
   private lastHp = -1;
+  private lastFill = '';
+  private lastTrail = '';
+  private lastText = '';
+  private lastVignette = '';
+  private lastLow = false;
+  private lastHealing = false;
 
   constructor() {
     this.root = document.createElement('div');
@@ -71,7 +77,10 @@ export class Hud {
 
   setVisible(v: boolean): void {
     this.root.classList.toggle('hidden', !v);
-    if (!v) this.vignette.style.opacity = '0';
+    if (!v) {
+      this.vignette.style.opacity = '0';
+      this.lastVignette = '0';
+    }
   }
 
   /** Kalles når du blir skadet: rødt blink i kantene og hjertet rister. */
@@ -130,16 +139,39 @@ export class Hud {
     else this.healGlow = Math.max(0, this.healGlow - dt * 2);
     this.lastHp = health.hp;
 
-    this.fill.style.width = `${(this.shown * 100).toFixed(2)}%`;
-    this.trail.style.width = `${(this.trailValue * 100).toFixed(2)}%`;
-    this.text.textContent = `${Math.ceil(Math.max(0, health.hp))}`;
+    const fillW = `${(this.shown * 100).toFixed(2)}%`;
+    if (fillW !== this.lastFill) {
+      this.fill.style.width = fillW;
+      this.lastFill = fillW;
+    }
+    const trailW = `${(this.trailValue * 100).toFixed(2)}%`;
+    if (trailW !== this.lastTrail) {
+      this.trail.style.width = trailW;
+      this.lastTrail = trailW;
+    }
+    const text = `${Math.ceil(Math.max(0, health.hp))}`;
+    if (text !== this.lastText) {
+      this.text.textContent = text;
+      this.lastText = text;
+    }
     const low = target > 0 && target < 0.3;
-    this.root.classList.toggle('low', low);
-    this.root.classList.toggle('healing', this.healGlow > 0.3 && target < 1);
+    if (low !== this.lastLow) {
+      this.root.classList.toggle('low', low);
+      this.lastLow = low;
+    }
+    const healing = this.healGlow > 0.3 && target < 1;
+    if (healing !== this.lastHealing) {
+      this.root.classList.toggle('healing', healing);
+      this.lastHealing = healing;
+    }
 
     // Rødt i kantene: blink ved skade, og svak puls når livet er lavt
     this.hurtPulse = Math.max(0, this.hurtPulse - dt * 1.6);
     const pulse = low ? (0.4 + 0.15 * Math.sin(this.time * 5)) * (1.6 - target / 0.3) : 0;
-    this.vignette.style.opacity = Math.min(1, this.hurtPulse * 0.9 + pulse).toFixed(3);
+    const vig = Math.min(1, this.hurtPulse * 0.9 + pulse).toFixed(3);
+    if (vig !== this.lastVignette) {
+      this.vignette.style.opacity = vig;
+      this.lastVignette = vig;
+    }
   }
 }
