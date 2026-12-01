@@ -64,7 +64,7 @@ export class Wizard {
   private isLimp = false;
   private readonly last = new THREE.Vector3();
   private placed = false;
-  /** TEST: kroppen fra Meshy, som følger animasjonen i stedet for kroppen vi bygger i kode. */
+  /** Kroppen som ferdig 3D-modell: følger animasjonen i stedet for kroppen vi bygger i kode. */
   private body: MeshyBody | null = null;
 
   constructor() {
@@ -75,8 +75,8 @@ export class Wizard {
   }
 
   /**
-   * TEST: bytter kroppen til modellen fra Meshy (eller tilbake til den vi bygger
-   * i kode med `null`). Animasjonen, staven og effektene er de samme.
+   * Bytter kroppen og staven til de ferdige 3D-modellene (eller tilbake til dem
+   * vi bygger i kode med `null`). Animasjonen og effektene er de samme.
    */
   useMeshy(asset: MeshyAsset | null): void {
     this.body?.dispose();
@@ -147,12 +147,10 @@ export class Wizard {
     feet: THREE.Vector3,
     vel: THREE.Vector3,
     grounded: boolean,
-    visibility: number,
     dt: number,
     backpedal = false,
     aimYaw?: number,
   ): void {
-    this.group.visible = visibility > 0.35;
     if (this.isLimp) {
       this.who.sway(dt);
       this.body?.update(dt, true);

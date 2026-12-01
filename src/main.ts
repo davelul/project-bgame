@@ -18,8 +18,7 @@ import { PhysicsWorld } from './physics/PhysicsWorld';
 import { aimRayOrigin } from './player/aimMath';
 import { CameraRig } from './player/CameraRig';
 import { BODY, PlayerController } from './player/PlayerController';
-import { loadMeshy, type MeshyAsset } from './player/meshy/MeshyBody';
-import { Viewmodel } from './player/Viewmodel';
+import { loadMeshy } from './player/meshy/MeshyBody';
 import { THRUST_RELEASE } from './player/apprentice/poses';
 import { Wizard } from './player/Wizard';
 import { Renderer } from './render/Renderer';
@@ -164,6 +163,11 @@ import { TalentScreen } from './ui/TalentScreen';
  */
 async function main(): Promise<void> {
   const container = document.getElementById('app')!;
+  // Magikeren og staven hentes mens resten av verden bygges
+  const meshyLoading = loadMeshy().catch((e: unknown) => {
+    console.warn('Fikk ikke hentet modellen av magikeren, bruker kroppen som bygges i kode', e);
+    return null;
+  });
   const bus = new EventBus<GameEvents>();
   const gfx = new Renderer(container);
   const physics = await PhysicsWorld.create();
@@ -194,25 +198,10 @@ async function main(): Promise<void> {
   const wizard = new Wizard();
   wizard.face(rig.yaw + Math.PI); // står med ryggen mot dammen i menyen
   gfx.scene.add(wizard.group);
-  const viewmodel = new Viewmodel(wizard.who.model);
-  gfx.camera.add(viewmodel.group);
-  // TEST (bare på testgreina): magikeren som ferdig modell fra Meshy. F8 bytter
-  // mellom den og kroppen vi bygger i kode; `?wizard=code` starter med den gamle.
-  {
-    let asset: MeshyAsset | null = null;
-    let on = new URLSearchParams(location.search).get('wizard') !== 'code';
-    const apply = () => wizard.useMeshy(on ? asset : null);
-    void loadMeshy().then((a) => {
-      asset = a;
-      apply();
-    }, (e: unknown) => console.warn('Fikk ikke lastet Meshy-modellen', e));
-    window.addEventListener('keydown', (e) => {
-      if (e.code !== 'F8' || e.repeat) return;
-      e.preventDefault();
-      on = !on;
-      apply();
-    });
-  }
+  // Kroppen og staven er ferdige 3D-modeller (se player/meshy). Animasjonen er vår egen.
+  // Får vi ikke hentet dem, brukes kroppen som bygges i kode.
+  const meshy = await meshyLoading;
+  if (meshy) wizard.useMeshy(meshy);
   gfx.scene.add(gfx.camera);
 
   const input = new Input(gfx.renderer.domElement);
@@ -445,7 +434,6 @@ async function main(): Promise<void> {
     healthSounds.faint();
     ragdoll = new Ragdoll(physics.world, R, wizard.group, wizard.bones, player.velocity);
     wizard.limp = true;
-    rig.forceThird = true;
     // Ble du truffet av noe som smalt? Da flyr du av gårde.
     if (from) ragdoll.knock(from, 1.8, e);
   }
@@ -454,7 +442,6 @@ async function main(): Promise<void> {
     ragdoll?.dispose();
     ragdoll = null;
     wizard.limp = false;
-    rig.forceThird = false;
     stamina.reset();
     faintT = -1;
   }
@@ -471,7 +458,6 @@ async function main(): Promise<void> {
         ragdoll?.dispose();
         ragdoll = null;
         wizard.limp = false;
-        rig.forceThird = false;
         player.teleport(spawn);
         rig.yaw = spawnYaw;
         wizard.face(spawnYaw);
@@ -667,8 +653,7 @@ async function main(): Promise<void> {
     aimRay.dir = { x: aimDir.x, y: aimDir.y, z: aimDir.z };
     const hit = physics.world.castRay(aimRay, 90, true, undefined, PLAYER_GROUPS, player.collider);
     aimTo.copy(aimFrom).addScaledVector(aimDir, hit ? hit.timeOfImpact : 90);
-    if (rig.bodyVisibility < 0.35) viewmodel.tipWorld(tip);
-    else wizard.tipWorld(tip);
+    wizard.tipWorld(tip);
   }
   /** Kraftstøt som er kastet, men ikke har forlatt staven ennå: tid igjen (s) og hvor mange. */
   let forceWait = 0;
@@ -690,7 +675,6 @@ async function main(): Promise<void> {
     shield.raise(player.feet);
     wizard.turnTo(rig.yaw);
     wizard.cast('shield');
-    viewmodel.cast();
   }
 
   /** Hurtigkast: Phase Blink (slipp E etter sikting). */
@@ -710,7 +694,6 @@ async function main(): Promise<void> {
     blinkBoostT = TELEPORT.speedBoostDuration;
     wizard.turnTo(rig.yaw);
     wizard.cast('teleport');
-    viewmodel.cast();
   }
 
   /** Kaster den valgte trylleformelen mot siktet. */
@@ -720,7 +703,6 @@ async function main(): Promise<void> {
       if (area.click() !== 'none') {
         wizard.turnTo(rig.yaw);
         wizard.cast('teleport');
-        viewmodel.cast();
       }
       return;
     }
@@ -778,7 +760,6 @@ async function main(): Promise<void> {
       spells.trigger();
       wizard.turnTo(rig.yaw);
       wizard.cast(spells.current.id);
-      viewmodel.cast();
     }
   }
   const castForceBlast = castSpell;
@@ -936,7 +917,6 @@ async function main(): Promise<void> {
       player.velocity.y = up;
       flung = true;
     }
-    rig.forceThird = faintT >= 0;
     rig.pullBack = 0;
   }
   const monsterRng = createRng(Date.now() % 104729);
@@ -971,7 +951,6 @@ async function main(): Promise<void> {
       grabAt.set(at.x, at.y, at.z);
       area.cancel();
       cutMagic.cancel();
-      rig.forceThird = true;
       rig.pullBack = 8;
       return true;
     },
@@ -1585,7 +1564,7 @@ async function main(): Promise<void> {
     gfx.camera.getWorldDirection(cutB);
     cutA.copy(cutAnchor).sub(cutEye).normalize();
     // Riften begynner et stykke foran magikeren
-    cutNear = (rig.bodyVisibility < 0.35 ? 0 : cutEye.distanceTo(player.feet)) + 3;
+    cutNear = cutEye.distanceTo(player.feet) + 3;
     // Retningen streken går på skjermen bestemmer hvilken vei han hugger
     cutLocal.copy(cutA).transformDirection(gfx.camera.matrixWorldInverse);
     if (Math.hypot(cutLocal.x, cutLocal.y) > 0.03) wizard.who.castLevel = Math.atan2(-cutLocal.y, -cutLocal.x) - Math.PI;
@@ -1610,7 +1589,6 @@ async function main(): Promise<void> {
           cutMagic.release();
           spells.trigger(cutIndex);
           wizard.who.cast('cleave');
-          viewmodel.cast();
           cutSounds.swing(true);
         } else stopCut();
       }
@@ -2262,13 +2240,11 @@ async function main(): Promise<void> {
       const inMenu = state.state === 'menu';
       menuBlend += ((inMenu ? 1 : 0) - menuBlend) * Math.min(1, frameDt * 3.5);
       if (!inMenu && menuBlend < 0.002) menuBlend = 0;
-      const visibility = Math.max(rig.bodyVisibility, menuBlend);
       if (menuBlend > 0) showcase(feet, wizard.group.rotation.y, time, menuBlend);
       updateIntro(frameDt);
 
       wizard.floating = !!grabbedBy && faintT < 0;
-      wizard.update(feet, playing ? player.velocity : still, player.grounded || inMenu, visibility, frameDt, playing && wantBackpedal, rig.yaw);
-      viewmodel.update(frameDt, player.speed, player.grounded, m.dx, m.dy, visibility < 0.35);
+      wizard.update(feet, playing ? player.velocity : still, player.grounded || inMenu, frameDt, playing && wantBackpedal, rig.yaw);
       forest.update(time);
       leaves.update(time, frameDt, gfx.camera.position, weather.wind, weather.strength);
       props.syncBatches();
@@ -2303,16 +2279,14 @@ async function main(): Promise<void> {
             // Under kontroll og sluppet: flammen flyr over på staven og skytes
             fireCast.release();
             wizard.who.cast('fire');
-            viewmodel.cast();
           } else if (stopped || !input.held('attack')) {
             // Sluppet for tidlig (eller avbrutt): flammen slukner
             fireCast.fizzle();
             wizard.who.stopCast();
           }
         }
-        // I førsteperson synes ikke hånden: da brenner flammen på staven
-        if (rig.bodyVisibility < 0.35) viewmodel.tipWorld(palm), fireTip.copy(palm);
-        else wizard.palmWorld(palm), wizard.tipWorld(fireTip);
+        wizard.palmWorld(palm);
+        wizard.tipWorld(fireTip);
         if (fireCast.update(frameDt, palm, fireTip)) {
           aimNow();
           fan(projectiles(build, 'fire') + bonus.extraCast, (to) => {
@@ -2331,8 +2305,7 @@ async function main(): Promise<void> {
           stopSolarBeam();
         } else {
           setCameraAim();
-          if (rig.bodyVisibility < 0.35) viewmodel.tipWorld(tip);
-          else wizard.tipWorld(tip);
+          wizard.tipWorld(tip);
           if (solarBeam.firing) rig.shake(0.045);
           if (solarBeam.update(frameDt, tip, aimFrom, aimDir)) stopSolarBeam();
         }

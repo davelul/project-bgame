@@ -1,7 +1,7 @@
 /**
- * TEST (åpnes med `npm run meshy`): lærlingen som ferdig 3D-modell fra Meshy
- * ved siden av den vi bygger i kode. Begge spiller samme animasjon, så kropp,
- * stil og bevegelser kan sammenlignes før noe byttes i spillet.
+ * Åpnes med `npm run meshy`: lærlingen som ferdig 3D-modell fra Meshy (den som
+ * brukes i spillet) ved siden av den vi bygger i kode. Begge spiller samme
+ * animasjon, så kropp, stil og bevegelser kan sammenlignes.
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';

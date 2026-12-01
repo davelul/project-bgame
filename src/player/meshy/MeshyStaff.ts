@@ -4,7 +4,7 @@ import type { ApprenticeModel } from '../apprentice/ApprenticeModel';
 import { LINE, lineMaterial, ramp } from '../apprentice/build';
 
 /**
- * TEST: staven som ferdig 3D-modell fra Meshy. Den settes inn der kodestaven
+ * Staven som ferdig 3D-modell fra Meshy. Den settes inn der kodestaven
  * er (samme ledd, så alle animasjonene og grepene virker som før), og
  * kodestavens egne deler skjules. Toppen (der magien kommer ut) og lysglimtet
  * flyttes til krystallen på den nye staven.

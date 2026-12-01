@@ -18,15 +18,15 @@ const PAINT_LIFT = 1.25;
 const SPINE_SHARE = [0.55, 0.85, 1];
 
 /**
- * TEST: lærlingen som ferdig 3D-modell (laget i Meshy, Mixamo-skjelett) i
- * stedet for kroppen vi bygger i kode.
+ * Lærlingen som ferdig 3D-modell (laget i Meshy, Mixamo-skjelett) i stedet
+ * for kroppen vi bygger i kode.
  *
  * Animasjonssystemet vårt (Apprentice + poses.ts) er «hjernen» som før: det
  * regner ut hvor hofte, hender og føtter skal være, og denne klassen lar
  * Mixamo-beina følge etter. Overkroppen kopierer leddenes retning, mens armer
  * og bein løses mot de samme målene (hender og ankler), så staven fortsatt
  * ligger i hendene og føttene står i bakken selv om kroppene har ulike mål.
- * Gange og løp kan i stedet spilles fra animasjonene som fulgte med fila.
+ * Gange og løp spilles fra animasjonene som fulgte med fila.
  */
 export const MESHY_URL = `${import.meta.env.BASE_URL}models/apprentice-meshy.glb`;
 

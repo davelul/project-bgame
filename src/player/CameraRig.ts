@@ -4,40 +4,33 @@ import { CAMERA_GROUPS } from '../physics/groups';
 import { BODY } from './PlayerController';
 
 /**
- * Kamera i første- eller tredjeperson. Musa styrer retningen. I tredjeperson
- * står kameraet bak skulderen og trekkes inn hvis et tre eller en stein er i
- * veien. Bytte mellom modusene glir mykt.
+ * Kamera i tredjeperson. Musa styrer retningen. Kameraet står bak skulderen
+ * og trekkes inn hvis et tre eller en stein er i veien.
  */
-export type ViewMode = 'first' | 'third';
 
 export class CameraRig {
   yaw = 0;
   pitch = -0.1;
-  mode: ViewMode = 'third';
-  /** Vis tredjeperson uansett valgt modus (f.eks. mens magikeren ligger besvimt). */
-  forceThird = false;
-  /** Minste avstand bak magikeren i tredjeperson (f.eks. når Slimkongen har slukt deg, så du ser ham utenfra). */
+  /** Minste avstand bak magikeren (f.eks. når Slimkongen har slukt deg, så du ser ham utenfra). */
   pullBack = 0;
   /**
    * Filmatisk overstyring (ultimaten Eclipse): tilt, avstand bak og ekstra
    * synsfelt blandes inn med `weight` (0–1), og øyet følger `rise` (m) opp
-   * når magikeren svever. Tvinger tredjeperson mens den er på.
+   * når magikeren svever.
    */
   readonly cine = { weight: 0, pitch: 0, back: 4.2, fov: 0, rise: 0 };
   /**
-   * Myk skulder-/off-side-forskyvning i tredjeperson (f.eks. Solar Beam) som
+   * Myk skulder-/off-side-forskyvning (f.eks. Solar Beam) som
    * beholder full musestyring, glir jevnt inn/ut og stoppes trygt ved vegger.
    */
   readonly focus = { weight: 0, side: 0, up: 0, back: 0, fov: 0 };
-  /** Ønsket avstand bak spilleren i tredjeperson (musehjul). */
+  /** Ønsket avstand bak spilleren (musehjul). */
   thirdDistance = 4.2;
   /** Grunnfølsomhet, ganges med spillerens innstilling. */
   static readonly BASE_SENSITIVITY = 0.0022;
   sensitivity = CameraRig.BASE_SENSITIVITY;
   invertY = false;
 
-  /** 0 = førsteperson, 1 = tredjeperson. Glir mellom verdiene. */
-  private blend = 1;
   private currentDistance = 4.2;
   private bobPhase = 0;
   private bobAmount = 0;
@@ -65,8 +58,7 @@ export class CameraRig {
   look(dx: number, dy: number): void {
     this.yaw -= dx * this.sensitivity;
     this.pitch -= dy * this.sensitivity * (this.invertY ? -1 : 1);
-    const limit = this.mode === 'first' ? 1.5 : 1.25;
-    this.pitch = Math.max(-limit, Math.min(this.mode === 'first' ? 1.5 : 0.9, this.pitch));
+    this.pitch = Math.max(-1.25, Math.min(0.9, this.pitch));
   }
 
   /** Setter synsfeltet (grader). Kameraet glir dit. */
@@ -76,10 +68,6 @@ export class CameraRig {
 
   zoom(steps: number): void {
     this.thirdDistance = Math.max(1.8, Math.min(8, this.thirdDistance + steps * 0.5));
-  }
-
-  toggle(): void {
-    this.mode = this.mode === 'first' ? 'third' : 'first';
   }
 
   /** Retningen spilleren skal gå når W holdes (bare horisontalt). */
@@ -108,9 +96,6 @@ export class CameraRig {
 
   update(feet: THREE.Vector3, speed: number, grounded: boolean, sprinting: boolean, dt: number, exclude: RAPIER.Collider): void {
     const cw = this.cine.weight;
-    const target = this.mode === 'third' || this.forceThird || cw > 0.01 ? 1 : 0;
-    this.blend += (target - this.blend) * Math.min(1, dt * 10);
-    if (Math.abs(this.blend - target) < 0.001) this.blend = target;
 
     // Myk demping for skulder-/off-side-fokus (Solar Beam m.m.)
     const fk = Math.min(1, dt * 7);
@@ -120,20 +105,19 @@ export class CameraRig {
     this.focusBack += (this.focus.back * fw - this.focusBack) * fk;
     this.focusFov += (this.focus.fov * fw - this.focusFov) * fk;
 
-    // Gange-dupp, mest synlig i førsteperson
+    // Gange-dupp
     const moving = grounded && speed > 0.5;
     this.bobAmount += ((moving ? Math.min(1, speed / 8) : 0) - this.bobAmount) * Math.min(1, dt * 8);
     this.bobPhase += dt * (speed * 1.9);
-    const bob = Math.sin(this.bobPhase) * 0.045 * this.bobAmount * (1 - this.blend * 0.7);
-    const sway = Math.cos(this.bobPhase * 0.5) * 0.03 * this.bobAmount * (1 - this.blend);
+    const bob = Math.sin(this.bobPhase) * 0.0135 * this.bobAmount;
     this.landDip += (0 - this.landDip) * Math.min(1, dt * 7);
 
     const eye = new THREE.Vector3(feet.x, feet.y + BODY.eyeHeight + bob - this.landDip + this.cine.rise, feet.z);
     const pitch = this.pitch + (this.cine.pitch - this.pitch) * cw;
     const rot = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, this.yaw, 0, 'YXZ'));
 
-    // Tredjeperson: over skulderen (eller bredere off-side under Solar Beam), trygt stoppet ved vegger/trær
-    const shoulder = new THREE.Vector3(0.45 + this.focusSide, 0.15 + this.focusUp, 0).applyQuaternion(rot).multiplyScalar(this.blend);
+    // Over skulderen (eller bredere off-side under Solar Beam), trygt stoppet ved vegger/trær
+    const shoulder = new THREE.Vector3(0.45 + this.focusSide, 0.15 + this.focusUp, 0).applyQuaternion(rot);
     const shLen = shoulder.length();
     if (shLen > 0.05) {
       const shDir = shoulder.clone().divideScalar(shLen);
@@ -143,7 +127,7 @@ export class CameraRig {
     const pivot = eye.clone().add(shoulder);
     const back = new THREE.Vector3(0, 0, 1).applyQuaternion(rot);
     const baseDist = Math.max(1.6, Math.max(this.thirdDistance, this.pullBack) + this.focusBack);
-    let wanted = (baseDist * (1 - cw) + this.cine.back * cw) * this.blend;
+    let wanted = baseDist * (1 - cw) + this.cine.back * cw;
 
     // Ikke la kameraet gå gjennom trær og steiner
     if (wanted > 0.01) {
@@ -157,7 +141,6 @@ export class CameraRig {
 
     this.camera.position.copy(pivot).addScaledVector(back, this.currentDistance);
     this.camera.quaternion.copy(rot);
-    this.camera.rotateZ(sway * 0.3);
     if (this.shakeAmount > 0) {
       // Ujevn risting som dør ut: summen av noen sinuser i ulikt tempo
       this.shakeTime += dt;
@@ -174,15 +157,10 @@ export class CameraRig {
     this.fovKick *= Math.exp(-dt * 6);
     if (this.fovKick < 0.05) this.fovKick = 0;
     this.smoothFov += (fov - this.smoothFov) * Math.min(1, dt * 6);
-    const wantFov = this.smoothFov + this.fovKick + this.focusFov * this.blend + this.cine.fov * cw;
+    const wantFov = this.smoothFov + this.fovKick + this.focusFov + this.cine.fov * cw;
     if (Math.abs(this.camera.fov - wantFov) > 0.01) {
       this.camera.fov = wantFov;
       this.camera.updateProjectionMatrix();
     }
-  }
-
-  /** Hvor synlig spillerens egen kropp skal være (0 i førsteperson). */
-  get bodyVisibility(): number {
-    return this.blend;
   }
 }

@@ -7,7 +7,7 @@ const feet = new THREE.Vector3();
 function run(w: Wizard, vel: THREE.Vector3, seconds: number, grounded = true): void {
   for (let t = 0; t < seconds; t += 1 / 60) {
     feet.addScaledVector(vel, 1 / 60);
-    w.update(feet, vel, grounded, 1, 1 / 60);
+    w.update(feet, vel, grounded, 1 / 60);
   }
 }
 
@@ -89,7 +89,7 @@ describe('magikeren i spillet', () => {
     // Går bakover (+Z) uten sprint: skal backpeddle og beholde blikket langs aimYaw (0)
     for (let t = 0; t < 0.8; t += 1 / 60) {
       feet.addScaledVector(new THREE.Vector3(0, 0, 4.5), 1 / 60);
-      w.update(feet, new THREE.Vector3(0, 0, 4.5), true, 1, 1 / 60, true, aimYaw);
+      w.update(feet, new THREE.Vector3(0, 0, 4.5), true, 1 / 60, true, aimYaw);
     }
     expect(w.who.clip).toBe('backpedal');
     expect(Math.abs(w.group.rotation.y)).toBeLessThan(0.05);
@@ -97,7 +97,7 @@ describe('magikeren i spillet', () => {
     // Sprinter bakover (+Z, backpedal = false): skal snu seg mot fartsretningen (π) og sprinte!
     for (let t = 0; t < 0.8; t += 1 / 60) {
       feet.addScaledVector(new THREE.Vector3(0, 0, 8.2), 1 / 60);
-      w.update(feet, new THREE.Vector3(0, 0, 8.2), true, 1, 1 / 60, false, aimYaw);
+      w.update(feet, new THREE.Vector3(0, 0, 8.2), true, 1 / 60, false, aimYaw);
     }
     expect(w.who.clip).toBe('sprint');
     expect(Math.abs(Math.abs(w.group.rotation.y) - Math.PI)).toBeLessThan(0.12);
