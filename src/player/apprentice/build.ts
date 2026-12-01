@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
  * rør langs en bue, og en samler som slår sammen alt som sitter på samme
  * ledd til få tegnekall.
  */
-export const ramp = new THREE.DataTexture(new Uint8Array([92, 168, 255]), 3, 1, THREE.RedFormat);
+export const ramp = new THREE.DataTexture(new Uint8Array([132, 202, 255]), 3, 1, THREE.RedFormat);
 ramp.minFilter = THREE.NearestFilter;
 ramp.magFilter = THREE.NearestFilter;
 ramp.needsUpdate = true;
@@ -34,7 +34,7 @@ export function toon(color: string, o: ToonOptions = {}): THREE.MeshToonMaterial
 }
 
 /** Konturfarger: varm mørkebrun til hud, hår og lær, mørk skoggrønn til tunikaen. */
-export const LINE = { brown: '#3d261a', green: '#1f3522', dark: '#24201c' };
+export const LINE = { brown: '#361f14', green: '#173821', dark: '#211b17' };
 const lines = new Map<string, THREE.MeshBasicMaterial>();
 
 /** Tynn, farget kontur: formen tegnes vrengt og litt større bak figuren. */

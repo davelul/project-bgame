@@ -33,9 +33,9 @@ const _eu = new THREE.Euler();
 const UP = new THREE.Vector3(0, 1, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
 
-const CYAN = new THREE.Color('#8ff3ff');
+const CYAN = new THREE.Color('#14d8f5');
 const GOLD = new THREE.Color('#ffd98a');
-const INK = new THREE.Color('#f1ecdf');
+const INK = new THREE.Color('#0e9ec0');
 
 function basis(x: THREE.Vector3, y: THREE.Vector3, z: THREE.Vector3, out: THREE.Quaternion): THREE.Quaternion {
   return out.setFromRotationMatrix(_m.makeBasis(x, y, z));
@@ -104,11 +104,18 @@ const flat = (p: Pose): Flat => {
   return out;
 };
 
+interface DangleCollider {
+  pelvis: THREE.Object3D;
+  thighL: THREE.Object3D;
+  pack: THREE.Object3D;
+  packBackZ: number;
+}
+
 class Dangle {
   private readonly bob = new THREE.Vector3();
   private readonly anchor = new THREE.Vector3();
   private started = false;
-  constructor(readonly spec: DangleSpec, private readonly index: number, private readonly pelvis: THREE.Object3D | null) {}
+  constructor(readonly spec: DangleSpec, private readonly index: number, private readonly col: DangleCollider | null) {}
 
   reset(): void {
     this.started = false;
@@ -142,7 +149,7 @@ class Dangle {
     }
     const vA = _d.subVectors(A, this.anchor).divideScalar(dt);
     this.anchor.copy(A);
-    const damp = 2 * Math.sqrt(s.stiff) * 0.26 + 0.9;
+    const damp = 2 * Math.sqrt(s.stiff) * 0.28 + 1.1;
     // Hvor fort det den henger i snur seg: da slenges den utover og henger etter
     _y.copy(_p);
     const spin = this.spin;
@@ -159,6 +166,7 @@ class Dangle {
     const flutter = s.light * (updraft * 3.2 + Math.min(8, air.length()) * 0.3);
     const steps = Math.max(1, Math.ceil(dt / 0.011));
     const h = dt / steps;
+    const max = s.maxAngle ?? (s.stiff > 400 ? 0.08 : s.stiff > 0 ? 0.55 : 2.0);
     for (let k = 0; k < steps; k++) {
       const acc = _e.set(0, -s.gravity + updraft * s.light * (s.gravity * 0.9 + 4), 0);
       acc.addScaledVector(_x.subVectors(restTip, this.bob), s.stiff);
@@ -174,8 +182,6 @@ class Dangle {
       _x.subVectors(this.bob, A);
       const len = _x.length() || 1;
       _x.multiplyScalar(s.len / len);
-      // Stive ting (sekken) får bare rikke litt på seg
-      const max = s.stiff > 400 ? 0.1 : s.stiff > 0 ? 0.6 : 2.2;
       const ang = _x.angleTo(restDir);
       if (ang > max) {
         _y.crossVectors(restDir, _x).normalize();
@@ -186,19 +192,70 @@ class Dangle {
       this.vel.addScaledVector(_z.subVectors(_y, this.bob), 1 / h);
       this.bob.copy(_y);
     }
-    if (this.pelvis) {
-      // Flaskene på hofta holder seg utenpå tunikaen
-      const l = this.pelvis.worldToLocal(_x.copy(this.bob));
-      const r = Math.hypot(l.x / 0.215, l.z / 0.17);
-      if (r < 1 && l.y < 0.1) {
-        l.x /= r;
-        l.z /= r;
-        this.pelvis.localToWorld(l);
+    this.clampCollider(dt);
+    this.orient();
+  }
+
+  /** Holder flasker garantert utenfor skjørt, lår og sekk — null klipping i alle animasjoner! */
+  clampCollider(dt: number): void {
+    const s = this.spec;
+    const col = this.col;
+    if (!col || !s.collider) return;
+    const rFlask = s.radius ?? 0.038;
+    if (s.collider === 'hip') {
+      const l = col.pelvis.worldToLocal(_x.copy(this.bob));
+      let moved = false;
+      if (l.y < 0.08) {
+        // Eksakt skjørt-ellipse ved flaskens høyde + flaskens egen radius + sikkerhetsmargin
+        const t = Math.min(1, Math.max(0, (0.052 - l.y) / 0.325));
+        const w = Math.pow(t, 0.82);
+        const rx = 0.137 + (0.188 - 0.137) * w + rFlask + 0.016;
+        const rz = 0.094 + (0.146 - 0.094) * w + rFlask + 0.016;
+        const r = Math.hypot(l.x / rx, l.z / rz);
+        if (r < 1 && r > 1e-5) {
+          l.x /= r;
+          l.z /= r;
+          moved = true;
+        }
+        // Sjekk også mot venstre lår-kapsel så kneløft i løp/sprint/hopp skyver flaskene rent utover
+        const thigh = col.thighL;
+        _d.copy(thigh.position);
+        _e.set(0, -BODY.thigh, 0).applyQuaternion(thigh.quaternion).add(thigh.position);
+        const ax = _e.x - _d.x;
+        const ay = _e.y - _d.y;
+        const az = _e.z - _d.z;
+        const len2 = ax * ax + ay * ay + az * az || 1;
+        const u = Math.min(1, Math.max(0, ((l.x - _d.x) * ax + (l.y - _d.y) * ay + (l.z - _d.z) * az) / len2));
+        const cx = l.x - (_d.x + ax * u);
+        const cy = l.y - (_d.y + ay * u);
+        const cz = l.z - (_d.z + az * u);
+        const minR = 0.095 - 0.018 * u + rFlask + 0.014;
+        const d2 = cx * cx + cy * cy + cz * cz;
+        if (d2 < minR * minR && d2 > 1e-8) {
+          const dist = Math.sqrt(d2);
+          const push = (minR - dist) / dist;
+          // Dytt utover mot venstre (-X) så den ikke smettes inn mellom lårene
+          l.x += Math.min(cx * push, -0.002);
+          l.z += cz * push * 0.7;
+          moved = true;
+        }
+      }
+      if (moved) {
+        col.pelvis.localToWorld(l);
+        this.vel.addScaledVector(_y.subVectors(l, this.bob), 0.5 / dt);
+        this.bob.copy(l);
+      }
+    } else if (s.collider === 'pack') {
+      // Flaskene bak på sekken holdes alltid tett utenfor selve bakflaten (+Z i sekkens rom)
+      const l = col.pack.worldToLocal(_x.copy(this.bob));
+      const minZ = col.packBackZ + rFlask + 0.002;
+      if (l.z < minZ) {
+        l.z = minZ;
+        col.pack.localToWorld(l);
         this.vel.addScaledVector(_y.subVectors(l, this.bob), 0.5 / dt);
         this.bob.copy(l);
       }
     }
-    this.orient();
   }
 
   /** Dytter tuppen (to flasker som dulter borti hverandre). */
@@ -262,20 +319,22 @@ export class Apprentice {
   constructor() {
     this.group.add(this.model.root);
     this.group.name = 'apprentice';
-    const pelvis = this.model.joints.pelvis;
-    this.dangles = this.model.dangles.map((d, i) => new Dangle(d, i, d.joint.parent === pelvis ? pelvis : null));
+    const { pelvis, thighL, pack } = this.model.joints;
     const bob = new THREE.Group();
     bob.position.set(0, 0.05, 0);
     pelvis.add(bob);
-    // Sekken (med sidelommer) i ryggens rom: armene holdes utenfor
+    // Sekken (med sidelommer) i ryggens rom: armene holdes utenfor, og flaskene bak holdes klar av bakflaten
     this.group.updateMatrixWorld(true);
     const spineInv = this.model.joints.spine.matrixWorld.clone().invert();
-    this.model.joints.pack.traverse((o) => {
+    pack.traverse((o) => {
       const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || mesh.name === 'outline' || o.parent !== this.model.joints.pack) return;
+      if (!mesh.isMesh || mesh.name === 'outline' || o.parent !== pack) return;
       mesh.geometry.computeBoundingBox();
       this.packBox.union(_box.copy(mesh.geometry.boundingBox!).applyMatrix4(_m.multiplyMatrices(spineInv, mesh.matrixWorld)));
     });
+    const packBackZ = (pack.userData.packBackZ as number | undefined) ?? 0.21;
+    const col: DangleCollider = { pelvis, thighL, pack, packBackZ };
+    this.dangles = this.model.dangles.map((d, i) => new Dangle(d, i, d.collider ? col : null));
     this.bumpers = this.dangles.filter((d) => d.spec.radius !== undefined);
     this.skirtBob = new Dangle({ joint: bob, len: 0.3, gravity: 9.8, stiff: 40, drag: 1.6, light: 0.7 }, 40, null);
   }
@@ -589,24 +648,35 @@ export class Apprentice {
     fingers(m.fingers.R, p.fingersR, p.gripR, -1);
 
     // Runene og krystallen lyser opp når han tryller
-    // Svakt i ro, sterkt og pulserende i svev og trylling
+    // Tydelig turkis-cyan glød allerede i ro, og kraftig pulserende under svev og trylling
     const raw = Math.min(1, Math.max(0, p.glow));
-    const glow = Math.min(1, 0.1 + 0.03 * Math.sin(this.time * 1.7) + raw * (0.9 + 0.14 * Math.sin(this.time * 9)));
-    const color = _colA.copy(CYAN).lerp(GOLD, Math.min(1, Math.max(0, p.gold)));
-    m.runeMaterial.color.copy(INK).lerp(color, glow);
-    m.runeMaterial.opacity = 0.8 + 0.2 * glow;
-    m.crystalMaterial.emissiveIntensity = 0.85 + glow * 1.7;
+    const goldAmt = Math.min(1, Math.max(0, p.gold));
+    const glow = Math.min(1, 0.42 + 0.04 * Math.sin(this.time * 1.9) + raw * (0.58 + 0.14 * Math.sin(this.time * 9)));
+    const color = _colA.copy(CYAN).lerp(GOLD, goldAmt);
+    m.runeMaterial.color.copy(INK).lerp(color, Math.min(1, 0.35 + glow * 0.65));
+    m.runeMaterial.opacity = 0.88 + 0.12 * glow;
+    m.crystalMaterial.color.set('#4ce4ff').lerp(_colB.set('#ffe47a'), goldAmt);
+    m.crystalMaterial.emissive.set('#08a6e8').lerp(_colB.set('#ff9b1c'), goldAmt);
+    m.crystalMaterial.emissiveIntensity = 0.62 + raw * 1.45 + 0.08 * Math.sin(this.time * 2.4);
     const g = m.glows;
     for (const s of [g.handL, g.handR]) {
       if (!s) continue;
-      s.material.opacity = glow * 0.6;
+      s.material.opacity = raw * 0.6;
       s.material.color.copy(color);
-      s.scale.setScalar((s.userData.size as number) * (0.8 + glow * 0.5));
+      s.scale.setScalar((s.userData.size as number) * (0.8 + raw * 0.55));
     }
-    if (g.crystal) g.crystal.material.opacity = 0.3 + glow * 0.6;
+    if (g.crystal) {
+      g.crystal.material.opacity = 0.28 + raw * 0.55;
+      g.crystal.material.color.copy(color);
+    }
+    if (g.staffCrystal) {
+      g.staffCrystal.material.opacity = 0.3 + raw * 0.55 + 0.05 * Math.sin(this.time * 2.4);
+      g.staffCrystal.material.color.copy(color);
+      g.staffCrystal.scale.setScalar((g.staffCrystal.userData.size as number) * (0.9 + raw * 0.5 + 0.04 * Math.sin(this.time * 2.4)));
+    }
     if (g.staff) {
       m.staffMid.position.y = (p.tL + p.tR) / 2;
-      g.staff.material.opacity = glow * p.gold * p.gripL * 0.75;
+      g.staff.material.opacity = glow * goldAmt * p.gripL * 0.75;
     }
 
     if (this.moving) this.air.set(0, 0, 0);
@@ -618,7 +688,7 @@ export class Apprentice {
   private loose(p: Pose, dt: number): void {
     this.group.updateMatrixWorld(true);
     for (const d of this.dangles) d.update(dt, this.air, p.updraft, this.time);
-    // Flaskene dulter borti hverandre i stedet for å gå gjennom hverandre
+    // Flaskene dulter borti hverandre i stedet for å gå gjennom hverandre, og holdes utenfor kropp/sekk
     const bs = this.bumpers;
     for (let a = 0; a < bs.length; a++) {
       for (let b = a + 1; b < bs.length; b++) {
@@ -631,6 +701,8 @@ export class Apprentice {
         gap.multiplyScalar(((min - dist) / dist) * 0.5);
         B.push(gap, dt);
         A.push(gap.negate(), dt);
+        A.clampCollider(dt);
+        B.clampCollider(dt);
         A.orient();
         B.orient();
       }
@@ -736,3 +808,4 @@ export class Apprentice {
 }
 
 const _colA = new THREE.Color();
+const _colB = new THREE.Color();
