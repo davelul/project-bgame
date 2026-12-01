@@ -11,6 +11,8 @@ export type Action =
   | 'jump'
   | 'sprint'
   | 'attack'
+  | 'castShield'
+  | 'castTeleport'
   | 'altCast'
   | 'interact'
   | 'spellMenu'
@@ -23,31 +25,33 @@ export type Action =
   | 'spell7'
   | 'spell8';
 
-/** Handlingene som velger trylleformel 1–7. */
+/** Handlingene som velger hovedformel 1–8. */
 export const SPELL_ACTIONS: Action[] = ['spell1', 'spell2', 'spell3', 'spell4', 'spell5', 'spell6', 'spell7', 'spell8'];
 
 export type Bindings = Record<Action, [string, string]>;
 
-/** Rekkefølge og norske navn slik de vises i innstillingene. */
+/** Rekkefølge og navn slik de vises i innstillingene. */
 export const ACTIONS: { action: Action; label: string }[] = [
   { action: 'forward', label: 'Move forward' },
   { action: 'back', label: 'Move back' },
   { action: 'left', label: 'Move left' },
   { action: 'right', label: 'Move right' },
   { action: 'jump', label: 'Jump' },
-  { action: 'sprint', label: 'Run' },
+  { action: 'sprint', label: 'Run (stamina)' },
   { action: 'attack', label: 'Cast spell' },
-  { action: 'altCast', label: 'Teleport area / draw cut' },
+  { action: 'castShield', label: 'Shield (quick cast)' },
+  { action: 'castTeleport', label: 'Teleport (hold to aim)' },
+  { action: 'altCast', label: 'Alt cast (sandbox)' },
   { action: 'interact', label: 'Use (open doors)' },
   { action: 'spellMenu', label: 'Pick spell (wheel)' },
-  { action: 'spell1', label: 'Force Blast' },
-  { action: 'spell2', label: 'Fireball' },
-  { action: 'spell3', label: 'Shield' },
-  { action: 'spell4', label: 'Teleport' },
-  { action: 'spell5', label: 'Cut' },
-  { action: 'spell6', label: 'Meteor' },
-  { action: 'spell7', label: 'Black Hole' },
-  { action: 'spell8', label: 'Eclipse' },
+  { action: 'spell1', label: 'Spell slot 1' },
+  { action: 'spell2', label: 'Spell slot 2' },
+  { action: 'spell3', label: 'Spell slot 3' },
+  { action: 'spell4', label: 'Spell slot 4' },
+  { action: 'spell5', label: 'Spell slot 5' },
+  { action: 'spell6', label: 'Spell slot 6' },
+  { action: 'spell7', label: 'Spell slot 7' },
+  { action: 'spell8', label: 'Spell slot 8' },
 ];
 
 export const DEFAULT_BINDINGS: Bindings = {
@@ -58,7 +62,9 @@ export const DEFAULT_BINDINGS: Bindings = {
   jump: ['Space', ''],
   sprint: ['ShiftLeft', 'ShiftRight'],
   attack: ['Mouse0', ''],
-  altCast: ['KeyE', ''],
+  castShield: ['KeyQ', ''],
+  castTeleport: ['KeyE', ''],
+  altCast: ['KeyR', ''],
   interact: ['KeyF', ''],
   spellMenu: ['Mouse2', ''],
   spell1: ['Digit1', ''],

@@ -30,7 +30,7 @@ import { FireCast } from './magic/FireCast';
 import { Shield } from './magic/Shield';
 import { Teleport } from './magic/Teleport';
 import { AreaTeleport } from './magic/AreaTeleport';
-import { AREA, TELEPORT } from './magic/teleportMath';
+import { AREA, ChargePool, TELEPORT } from './magic/teleportMath';
 import { TeleportSounds } from './audio/TeleportSounds';
 import { SHIELD } from './magic/shieldMath';
 import { ShieldSounds } from './audio/ShieldSounds';
@@ -44,7 +44,7 @@ import { MeteorSounds } from './audio/MeteorSounds';
 import { cleaveBodies, pushBodies } from './magic/push';
 import { CRATER } from './world/crater';
 import { RadialPicker } from './magic/radial';
-import { SpellBook, SPELLS } from './magic/spells';
+import { FOREST_SPELLS, SpellBook, SPELLS, WHEEL_SPELL_INDICES, type SpellId } from './magic/spells';
 import { SpellWheel } from './ui/SpellWheel';
 import { keyLabel, SPELL_ACTIONS } from './core/keybinds';
 import { fallDamage, Health, selfBlastDamage } from './player/health';
@@ -111,36 +111,45 @@ import { LevelUpCards } from './ui/LevelUpCards';
 import {
   applyCard,
   areaMul,
+  blinkCharges,
   collapseMul,
   cooldownMul,
+  chargeMul,
+  critChanceBonus,
   damageMul,
   durationMul,
+  expGainMul,
+  globalDamageMul,
+  healFraction,
+  knows,
   magnetMul,
   maxHp,
   newBuild,
   projectiles,
   pulseMul,
   rangeMul,
-  rechargeMul,
   reachMul,
   rollCards,
-  shockDamage,
   speedMul,
+  staminaMul,
+  strengthMul,
   type Build,
   type Card,
-  HEAL_AMOUNT,
   HEAL_CHANCE,
   banKey,
   openKinds,
 } from './game/upgrades';
 import { HEALTH } from './player/health';
+import { STAMINA, Stamina } from './player/stamina';
 import { VOID } from './magic/voidMath';
+import { SilkTrail } from './magic/SilkTrail';
+import { SLIME_PULSE, SlimePulseFx } from './magic/SlimePulse';
 import { EXP, HEART, MONSTER_EXP } from './game/expMath';
 import { ringSpot, SWARM, waveAt } from './enemies/swarmMath';
 import { Bosses } from './game/Bosses';
 import { NO_RECORDS, updateRecords } from './game/records';
 import { RunResults } from './ui/RunResults';
-import { awardRun, ITEMS, metaBonus, newMeta, pointsFree, sanitizeMeta, type MetaBonus } from './game/meta';
+import { awardRun, ITEMS, metaBonus, newMeta, pointsFree, sanitizeMeta, unlockBossSpells, type MetaBonus } from './game/meta';
 import { TalentScreen } from './ui/TalentScreen';
 
 /**
@@ -325,6 +334,11 @@ async function main(): Promise<void> {
     wheel.setVisible(to !== 'menu' && to !== 'intro');
     input.clickToLock = to === 'playing' || to === 'intro';
     input.releaseAll();
+    if (to !== 'playing') {
+      teleportAiming = false;
+      teleportCanceled = true;
+      teleport.showMarker(null);
+    }
     if (to !== 'playing' && to !== 'intro') input.unlock();
   });
 
@@ -338,11 +352,20 @@ async function main(): Promise<void> {
   // --- Liv: HUD, skade og besvimelse -------------------------------------
   /** Hvor fort magikeren kan gå akkurat nå (slimpøler), nullstilles hvert steg. */
   let slowMul = 1;
+  /** Grunnhastighet fra bygg + meta (brukes sammen med Blink-fartboost). */
+  let baseSpeedMul = 1;
+  /** Phase Blink (hold E): sikter på bakken, avbrutt, eller fartboost etter landing. */
+  let teleportAiming = false;
+  let teleportCanceled = false;
+  let blinkBoostT = 0;
   /** Udødelig (testpanelet i sandkassen). */
   let testGod = false;
   const health = new Health();
+  const stamina = new Stamina();
   const hud = new Hud();
   const healthSounds = new HealthSounds(audio);
+  /** Valgfri callback for passiv Slim-trykkbølge ved skade (settes etter svermen er opprettet). */
+  let onHurtPulse: (() => void) | null = null;
   /** Sekunder siden magikeren besvimte, eller -1 hvis våken. */
   let faintT = -1;
   let heartbeatT = 0;
@@ -371,18 +394,26 @@ async function main(): Promise<void> {
       revivesLeft--;
       health.hp = health.max * 0.5;
       health.protection = HEALTH.spawnProtection;
+      stamina.reset();
       leveling.announce('Second Chance!');
       expSounds.levelUp();
       swarm.blast(levelPushAt.set(player.feet.x, player.feet.y + 0.5, player.feet.z), REVIVE_PUSH);
       return;
     }
-    if (health.dead) faint(from, e);
+    if (health.dead) {
+      faint(from, e);
+      return;
+    }
+    onHurtPulse?.();
   }
   function faint(from?: THREE.Vector3, e: Explosion = FORCE_EXPLOSION): void {
     faintT = 0;
     // I overlevelses-modus er runden over: vis hvor lenge du holdt ut
     hud.setFaintText(survival.active ? '' : 'You fainted …');
-    shield.lower(true);
+    shield.lower(true, true);
+    teleportAiming = false;
+    teleportCanceled = true;
+    teleport.showMarker(null);
     area.cancel();
     cutMagic.cancel();
     stopEclipse();
@@ -394,11 +425,12 @@ async function main(): Promise<void> {
     if (from) ragdoll.knock(from, 1.8, e);
   }
   function wakeUp(): void {
-    shield.lower();
+    shield.lower(false, true);
     ragdoll?.dispose();
     ragdoll = null;
     wizard.limp = false;
     rig.forceThird = false;
+    stamina.reset();
     faintT = -1;
   }
   function updateHealth(dt: number): void {
@@ -419,6 +451,7 @@ async function main(): Promise<void> {
         rig.yaw = spawnYaw;
         wizard.face(spawnYaw);
         health.reset();
+        stamina.reset();
       }
       if (before < FAINT.fadeIn && faintT >= FAINT.fadeIn) healthSounds.wake();
       if (faintT >= FAINT.done) faintT = -1;
@@ -452,20 +485,21 @@ async function main(): Promise<void> {
   const aimDir = new THREE.Vector3();
   const aimTo = new THREE.Vector3();
   const tip = new THREE.Vector3();
-  // --- Trylleformler: velges med hjulet (hold høyre mus) eller 1–7 --------
+  // --- Trylleformler: velges med hjulet (hold høyre mus) eller talltastene --------
   const spells = new SpellBook();
-  const ALL_SPELLS = SPELLS.map((s) => s.id);
-  /** Hva du har lært og oppgradert i denne runden (i fri lek: alt, uten oppgraderinger). */
-  let build: Build = newBuild(ALL_SPELLS);
-  // --- Det permanente: nivå, talenter og boss souls (lagres i nettleseren) ---
+  /** Hva du har lært og oppgradert i denne runden (i fri lek: alle Skog-formler). */
+  let build: Build = newBuild(FOREST_SPELLS);
+  // --- Det permanente: nivå, oppgraderingstre, troféer og opplåste formler ---
   const meta = sanitizeMeta(load('meta', newMeta()));
   /** Ingen talenter i fri lek. */
   const NO_BONUS: MetaBonus = metaBonus(newMeta());
-  /** Det talentene og sjelene gir i runden som pågår. */
+  /** Det talentene og troféene gir i runden som pågår. */
   let bonus: MetaBonus = NO_BONUS;
   let rerollsLeft = 0;
   let banishesLeft = 0;
   let revivesLeft = 0;
+  /** Nye formler låst opp i løpet av denne runden (for RunResults-banneret). */
+  let runUnlockedSpells: SpellId[] = [];
   const saveMeta = () => {
     save('meta', meta);
     menus.setTalentBadge(pointsFree(meta));
@@ -474,7 +508,7 @@ async function main(): Promise<void> {
   talents.onChange = saveMeta;
   talents.onSound = (kind) => ui.play(kind === 'learn' ? 'select' : kind === 'deny' ? 'pause' : 'click');
   menus.setTalentBadge(pointsFree(meta));
-  const picker = new RadialPicker(SPELLS.length);
+  const picker = new RadialPicker(WHEEL_SPELL_INDICES.length);
   const wheel = new SpellWheel();
   let wheelHover: number | null = null;
   const fireSounds = new FireSounds(audio);
@@ -485,29 +519,78 @@ async function main(): Promise<void> {
   gfx.scene.add(fireCast.group);
   const palm = new THREE.Vector3();
   const fireTip = new THREE.Vector3();
-  // Kraftskjoldet: prosjektiler preller av, ting dyttes ut, smell utenfra gjør ikke vondt
+  // Arcane Aegis (hurtigkast på Q): HP-skjold, Perfect Parry (0.5s) og Shatter Nova
   const shield = new Shield(physics, new ShieldSounds(audio), sparks);
   gfx.scene.add(shield.group);
   fireball.deflector = shield;
   blast.deflector = shield;
+  // Phase Blink (hold E for indikator, slipp for å blinke): ladninger, avreise-implosjon og i-frames
   const teleportSounds = new TeleportSounds(audio);
   const teleport = new Teleport(physics, teleportSounds, sparks, player.collider);
   gfx.scene.add(teleport.group);
+  const blinkPool = new ChargePool();
+  const teleportCooldownSec = () => TELEPORT.cooldown * cooldownMul(build, 'teleport') * bonus.cooldownMul;
   const area = new AreaTeleport(physics, teleportSounds, sparks, player.collider);
   gfx.scene.add(area.group);
   const teleportIndex = SPELLS.findIndex((s) => s.id === 'teleport');
   area.onSend = () => spells.setCooldown(teleportIndex, AREA.cooldown);
   area.onEject = (body) => destruction.protect(body, 2.5);
   area.solids = forest.trees.group.children;
-  area.altKey = () => keyLabel(bindings.altCast[0] || bindings.altCast[1] || 'KeyE');
+  area.altKey = () => keyLabel(bindings.altCast[0] || bindings.altCast[1] || 'KeyR');
   const shieldIndex = SPELLS.findIndex((s) => s.id === 'shield');
-  shield.onLower = () => spells.setCooldown(shieldIndex, SHIELD.recharge * rechargeMul(build, 'shield') * bonus.cooldownMul);
+  const parryAt = new THREE.Vector3();
+  shield.onLower = (_broke, parried) =>
+    spells.setCooldown(shieldIndex, SHIELD.recharge * cooldownMul(build, 'shield') * bonus.cooldownMul * (parried ? SHIELD.parryCooldownScale : 1));
+  shield.onParry = (at) => {
+    if (faintT >= 0) return;
+    leveling.announce('Perfect Parry!');
+    expSounds.levelUp();
+    parryAt.copy(at);
+    const parryExp: Explosion = {
+      radius: 4.2,
+      strength: 16,
+      lift: 0.55,
+      damage: 25 * globalDamageMul(build) * bonus.damageMul,
+      damageReach: 4.2,
+      selfDamage: 0,
+      selfReach: 0,
+      element: 'ice',
+    };
+    pushBodies(physics, parryAt, parryExp);
+  };
+  shield.onShatter = (center, dmg, radius) => {
+    const shatterExp: Explosion = {
+      radius,
+      strength: SHIELD.shatterStrength,
+      lift: 0.65,
+      damage: dmg * globalDamageMul(build) * bonus.damageMul,
+      damageReach: radius,
+      selfDamage: 0,
+      selfReach: 0,
+      element: 'ice',
+    };
+    pushBodies(physics, center, shatterExp);
+    destruction.blast(center, shatterExp);
+  };
+  teleport.onImplode = (point, radius, dmg) => {
+    const implodeExp: Explosion = {
+      radius,
+      strength: 10,
+      lift: 0.7,
+      damage: dmg,
+      damageReach: radius,
+      selfDamage: 0,
+      selfReach: 0,
+      element: 'void',
+    };
+    pushBodies(physics, point, implodeExp);
+    destruction.blast(point, implodeExp);
+  };
 
   function selectSpell(i: number): void {
     if (i === spells.selected || eclipse.active) return;
     if (spells.select(i)) {
       ui.play('select');
-      if (SPELLS[i].id !== 'teleport') area.cancel();
       if (SPELLS[i].id !== 'cut') cutMagic.cancel();
     }
   }
@@ -532,13 +615,55 @@ async function main(): Promise<void> {
   /** Begynner å kanalisere Eclipse (settes lenger ned). */
   let beginEclipse = (): void => {};
 
+  /** Hurtigkast: Arcane Aegis (Q). Trykk igjen mens aktivt for å utløse Shatter Nova tidlig. */
+  function castQuickShield(): void {
+    if (!knows(build, 'shield') || grabbedBy || eclipse.active) return;
+    if (shield.active) {
+      shield.lower(false);
+      return;
+    }
+    if (!spells.ready(shieldIndex)) return;
+    shield.raise(player.feet);
+    wizard.turnTo(rig.yaw);
+    wizard.cast('shield');
+    viewmodel.cast();
+  }
+
+  /** Hurtigkast: Phase Blink (slipp E etter sikting). */
+  function castQuickTeleport(): void {
+    if (!knows(build, 'teleport') || !blinkPool.ready || grabbedBy || eclipse.active) return;
+    aimNow();
+    const target = teleport.findTarget(aimFrom, aimDir, player.feet);
+    if (!target) {
+      teleport.fizzle(tip);
+      return;
+    }
+    blinkPool.spend(teleportCooldownSec());
+    teleport.jump(player.feet.clone(), target);
+    player.teleport(target.feet);
+    rig.kick(TELEPORT.fovKick);
+    health.protection = Math.max(health.protection, TELEPORT.iframeDuration);
+    blinkBoostT = TELEPORT.speedBoostDuration;
+    wizard.turnTo(rig.yaw);
+    wizard.cast('teleport');
+    viewmodel.cast();
+  }
+
   /** Kaster den valgte trylleformelen mot siktet. */
   function castSpell(): void {
-    // Slukt: hver formel du kaster gir ham vondt i magen (og teleport virker ikke derfra)
+    // Sandkasse: område-teleport har aktiv merking
+    if (area.active) {
+      if (area.click() !== 'none') {
+        wizard.turnTo(rig.yaw);
+        wizard.cast('teleport');
+        viewmodel.cast();
+      }
+      return;
+    }
+    // Slukt: hver formel du kaster gir ham vondt i magen
     if (grabbedBy) {
       // (Trollet vrir du deg løs fra med bevegelsestastene, ikke med formler)
       if (!grabbedBy.mashToEscape) grabStruggle?.();
-      if (spells.current.id === 'teleport') return;
     }
     if (!spells.ready()) return;
     aimNow();
@@ -559,35 +684,6 @@ async function main(): Promise<void> {
           wizard.who.cast('charge');
         }
         break;
-      case 'teleport': {
-        if (area.active) {
-          // Område-teleport: første klikk merker, andre sender
-          if (area.click() !== 'none') {
-            wizard.turnTo(rig.yaw);
-            wizard.cast('teleport');
-            viewmodel.cast();
-          }
-          break;
-        }
-        const target = teleport.findTarget(aimFrom, aimDir, player.feet);
-        if (target) {
-          teleport.jump(player.feet.clone(), target);
-          player.teleport(target.feet);
-          rig.kick(TELEPORT.fovKick);
-          cast = true;
-          // Oppgradert: et smell der du lander
-          const shock = shockDamage(build, 'teleport');
-          if (shock > 0) {
-            shockAt.set(target.feet.x, target.feet.y + 0.6, target.feet.z);
-            pushBodies(physics, shockAt, { ...TELEPORT_SHOCK, damage: shock });
-            for (let k = 0; k < 24; k++) {
-              const a = (k / 24) * Math.PI * 2;
-              sparks.spawn({ x: shockAt.x, y: shockAt.y - 0.3, z: shockAt.z, vx: Math.cos(a) * 7, vy: 1, vz: Math.sin(a) * 7, color: shockColor, life: 0.4, size: 0.2, drag: 3 });
-            }
-          }
-        } else teleport.fizzle(tip);
-        break;
-      }
       case 'meteor':
         cast = meteor.call(player.feet);
         break;
@@ -601,12 +697,6 @@ async function main(): Promise<void> {
       case 'eclipse':
         // Hold knappen for å kanalisere (resten skjer i frame-løkka, se updateEclipse)
         beginEclipse();
-        break;
-      case 'shield':
-        // Klikk igjen for å ta det ned
-        if (shield.active) shield.lower();
-        else shield.raise(player.feet);
-        cast = true;
         break;
       default:
         break;
@@ -634,29 +724,28 @@ async function main(): Promise<void> {
     }
     return any;
   }
-  const shockAt = new THREE.Vector3();
-  const shockColor = new THREE.Color('#c9a6ff');
-  const TELEPORT_SHOCK: Explosion = { radius: 4, strength: 9, lift: 0.7, damage: 0, damageReach: 3, selfDamage: 0, selfReach: 0 };
-  /** Ekstra-tasten: teleportering av et område (eller avbryter). */
+  /** Ekstra-tasten (R i sandkassen): teleportering av et område (eller avbryter). */
   function altCast(): void {
-    if (area.mode === 'transit') return;
-    if (!area.active) selectSpell(teleportIndex);
-    if (spells.current.id === 'teleport') area.toggle();
+    if (survival.active || area.mode === 'transit') return;
+    area.toggle();
   }
 
   // Knusing: kraftstøtet og harde støt gir skade, ting går i biter
   const breakSounds = new BreakSounds(audio);
   const destruction = new Destruction(physics, props, dust, breakSounds, magicSounds);
   gfx.scene.add(destruction.group);
+  /** Valgfri Split Cast-eksplosjon (The Slime King's Crown) — settes etter monstre/sverm er opprettet. */
+  let onSplitCast: ((point: THREE.Vector3, base: Explosion) => void) | null = null;
   blast.onImpact = (point) => {
     destruction.blast(point);
-    // For nærme ditt eget smell? Det gjør litt vondt.
+    onSplitCast?.(point, blast.explosion);
+    // For nærme ditt eget smell? Det gjør litt vondt (redusert av Blast Ward).
     const c = player.feet;
-    const dmg = selfBlastDamage(Math.hypot(point.x - c.x, point.y - (c.y + 0.9), point.z - c.z));
+    const dmg = selfBlastDamage(Math.hypot(point.x - c.x, point.y - (c.y + 0.9), point.z - c.z)) * bonus.selfDamageMul;
     if (dmg > 0 && shield.absorb(point, dmg)) return;
     hurt(dmg, point);
   };
-  // Skogbrann: ildkula setter fyr på gress, trær og ting
+  // Skogbrann (deaktivert, beholdes kun for krater-gressrydding)
   const fireFlames = new Particles(5000, true);
   const fireSmoke = new Particles(2500, false);
   gfx.scene.add(fireFlames.points, fireSmoke.points);
@@ -674,15 +763,14 @@ async function main(): Promise<void> {
   const wildfire = new Wildfire(forest, props, destruction, fireFlames, fireSmoke, fireSounds);
   gfx.scene.add(wildfire.group);
   wildfire.onPlayerBurn = (amount) => {
-    // Skjoldet holder flammene ute (men tæres litt)
     if (!shield.absorbBurn(amount)) hurt(amount);
   };
 
   fireball.onImpact = (point) => {
     destruction.blast(point, FIRE_EXPLOSION);
-    wildfire.igniteAt(point, 2.2);
+    onSplitCast?.(point, fireball.explosion);
     const c = player.feet;
-    const dmg = selfBlastDamage(Math.hypot(point.x - c.x, point.y - (c.y + 0.9), point.z - c.z), FIRE_EXPLOSION);
+    const dmg = selfBlastDamage(Math.hypot(point.x - c.x, point.y - (c.y + 0.9), point.z - c.z), FIRE_EXPLOSION) * bonus.selfDamageMul;
     if (dmg > 0 && shield.absorb(point, dmg)) return;
     hurt(dmg, point, FIRE_EXPLOSION);
   };
@@ -751,7 +839,12 @@ async function main(): Promise<void> {
     return !blocked;
   });
   gfx.scene.add(monsters.group);
-  blastListeners.push((point, e) => monsters.blast(point, e));
+  const blastMods = () => ({
+    critChance: bonus.critChance + critChanceBonus(build),
+    critMul: bonus.critMul,
+    bossDamageMul: bonus.bossDamageMul,
+  });
+  blastListeners.push((point, e) => monsters.blast(point, e, blastMods()));
   blastResist.of = (body) => monsters.pushResist(body);
   const knock = new THREE.Vector3();
   // Slukt av Slimkongen: magikeren holdes fast inni ham
@@ -785,7 +878,7 @@ async function main(): Promise<void> {
       if (faintT >= 0) return;
       // Inni Slimkongen når ingen andre monstre deg
       if (grabbedBy) return;
-      if (shield.absorb(from, amount)) return;
+      if (shield.absorb(from, amount, true)) return;
       hurt(amount, from);
     },
     slowPlayer: (f) => {
@@ -840,7 +933,54 @@ async function main(): Promise<void> {
     else damageNumbers.add(x, y, z, lost, element);
   };
   gfx.scene.add(swarm.group);
-  blastListeners.push((point, e) => swarm.blast(point, e));
+  blastListeners.push((point, e) => swarm.blast(point, e, blastMods()));
+  // Silkesone (The Spider's Silk) og Slim-trykkbølge (Slime Pulse passivt kort)
+  const silkTrail = new SilkTrail();
+  gfx.scene.add(silkTrail.group);
+  const slimePulseFx = new SlimePulseFx(dust);
+  gfx.scene.add(slimePulseFx.group);
+  const slimePulseIndex = SPELLS.findIndex((s) => s.id === 'slimePulse');
+  const slimePulseAt = new THREE.Vector3();
+  const splitAt = new THREE.Vector3();
+  const splitColor = new THREE.Color('#a6ff96');
+  function triggerSlimePulse(): void {
+    if (slimePulseIndex < 0 || !knows(build, 'slimePulse') || !spells.ready(slimePulseIndex)) return;
+    if (faintT >= 0 || health.dead) return;
+    spells.trigger(slimePulseIndex);
+    const radius = SLIME_PULSE.radius * areaMul(build, 'slimePulse') * bonus.areaMul;
+    const dmg = SLIME_PULSE.damage * damageMul(build, 'slimePulse') * bonus.damageMul;
+    slimePulseFx.burst(player.feet, radius);
+    slimePulseAt.set(player.feet.x, player.feet.y + 0.5, player.feet.z);
+    const exp: Explosion = { radius, strength: SLIME_PULSE.strength, lift: SLIME_PULSE.lift, damage: dmg, damageReach: radius, selfDamage: 0, selfReach: 0, element: 'slime' };
+    const mods = blastMods();
+    swarm.blast(slimePulseAt, exp, mods);
+    monsters.blast(slimePulseAt, exp, mods);
+    swarm.slowInRadius(player.feet.x, player.feet.z, radius, SLIME_PULSE.slowDuration);
+  }
+  onHurtPulse = () => triggerSlimePulse();
+  onSplitCast = (point, base) => {
+    if (bonus.splitCastChance <= 0 || Math.random() >= bonus.splitCastChance) return;
+    const a = Math.random() * Math.PI * 2;
+    const off = 0.8 + Math.random() * 0.9;
+    splitAt.set(point.x + Math.cos(a) * off, point.y + 0.25, point.z + Math.sin(a) * off);
+    const sub: Explosion = {
+      ...base,
+      radius: base.radius * 0.72,
+      damage: base.damage * bonus.splitCastDamage,
+      damageReach: base.damageReach * 0.72,
+      strength: base.strength * 0.6,
+      selfDamage: 0,
+      selfReach: 0,
+    };
+    const mods = blastMods();
+    swarm.blast(splitAt, sub, mods);
+    monsters.blast(splitAt, sub, mods);
+    for (let i = 0; i < 18; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 2.5 + Math.random() * 4.5;
+      sparks.spawn({ x: splitAt.x, y: splitAt.y, z: splitAt.z, vx: Math.cos(ang) * spd, vy: 2 + Math.random() * 3.5, vz: Math.sin(ang) * spd, color: splitColor, life: 0.4 + Math.random() * 0.3, size: 0.13, gravity: 9, drag: 1.8 });
+    }
+  };
   const blockBall = new R.Ball(0.28);
   const blockFlags = R.QueryFilterFlags.EXCLUDE_DYNAMIC | R.QueryFilterFlags.EXCLUDE_SENSORS;
   const shieldSphere = { x: 0, y: 0, z: 0, r: SHIELD.radius };
@@ -861,6 +1001,7 @@ async function main(): Promise<void> {
     burningAt: (x, z) => wildfire.isBurningAt(x, z),
     hurtPlayer: (amount, from) => monsterWorld.hurtPlayer(amount, from),
     shield: null,
+    slowAt: (x, z) => silkTrail.slowAt(x, z),
   };
   const survival = new Survival(swarm, monsters);
   // Eggsekkene til The Spider klekkes til små edderkopper i svermen (like seige som resten av bølgen)
@@ -889,7 +1030,7 @@ async function main(): Promise<void> {
     if (value < 0) {
       // Livskule
       health.heal(-value + bonus.heartBonus);
-    } else leveling.add(value * bonus.expMul);
+    } else leveling.add(value * bonus.expMul * expGainMul(build));
     expSounds.pickup(tier);
   };
   const levelColor = new THREE.Color();
@@ -956,40 +1097,56 @@ async function main(): Promise<void> {
   /** Gjør oppgraderingene i `build` gjeldende for formlene og magikeren. */
   function applyBuild(): void {
     SPELLS.forEach((s, i) => {
-      spells.known[i] = !!build.spells[s.id];
+      spells.known[i] = s.enabled && !!build.spells[s.id];
       spells.cooldownMul[i] = cooldownMul(build, s.id) * bonus.cooldownMul;
     });
-    if (!spells.known[spells.selected]) spells.selected = spells.known.findIndex((k) => k);
+    if (!spells.known[spells.selected] || SPELLS[spells.selected]?.passive || SPELLS[spells.selected]?.hotkey) {
+      const next = WHEEL_SPELL_INDICES.find((i) => spells.known[i]);
+      if (next !== undefined) spells.selected = next;
+    }
     wheel.setKnown(spells.known);
     blast.explosion = { ...FORCE_EXPLOSION, damage: FORCE_EXPLOSION.damage * damageMul(build, 'force') * bonus.damageMul, radius: FORCE_EXPLOSION.radius * areaMul(build, 'force') * bonus.areaMul, damageReach: FORCE_EXPLOSION.damageReach * areaMul(build, 'force') * bonus.areaMul };
     fireball.explosion = { ...FIRE_EXPLOSION, damage: FIRE_EXPLOSION.damage * damageMul(build, 'fire') * bonus.damageMul, radius: FIRE_EXPLOSION.radius * areaMul(build, 'fire') * bonus.areaMul, damageReach: FIRE_EXPLOSION.damageReach * areaMul(build, 'fire') * bonus.areaMul };
+    fireCast.chargeMul = chargeMul(build, 'fire');
     meteor.explosion = { ...METEOR_EXPLOSION, damage: METEOR_EXPLOSION.damage * damageMul(build, 'meteor') * bonus.damageMul, radius: METEOR_EXPLOSION.radius * areaMul(build, 'meteor') * bonus.areaMul, damageReach: METEOR_EXPLOSION.damageReach * areaMul(build, 'meteor') * bonus.areaMul };
+    shield.strengthMul = strengthMul(build, 'shield');
     shield.durationMul = durationMul(build, 'shield');
     shield.pulseMul = pulseMul(build, 'shield');
+    shield.areaMul = areaMul(build, 'shield') * bonus.areaMul;
     teleport.rangeMul = rangeMul(build, 'teleport');
+    teleport.areaMul = areaMul(build, 'teleport') * bonus.areaMul;
+    teleport.damageMul = damageMul(build, 'teleport') * bonus.damageMul;
+    blinkPool.setMax(blinkCharges(build));
     const max = maxHp(build, HEALTH.max) + bonus.maxHpBonus;
     if (max > health.max) health.heal(max - health.max);
     health.max = max;
     health.hp = Math.min(health.hp, max);
     health.naturalRegen = !survival.active;
-    player.speedMul = speedMul(build) * bonus.speedMul;
+    stamina.setMax(STAMINA.max * staminaMul(build) * bonus.staminaMaxMul);
+    stamina.regenMul = staminaMul(build) * bonus.staminaRegenMul;
+    baseSpeedMul = speedMul(build) * bonus.speedMul;
+    player.speedMul = baseSpeedMul * (blinkBoostT > 0 ? TELEPORT.speedBoost : 1);
     orbs.pickupRadius = EXP.pickupRadius * magnetMul(build) * bonus.magnetMul;
   }
   function openCards(): void {
     if (eclipse.active || !state.go('choosing')) return;
+    teleportAiming = false;
+    teleportCanceled = true;
+    teleport.showMarker(null);
     area.cancel();
     cutMagic.cancel();
     wheel.show(false);
     showNextCards();
   }
-  /** Skattekister fra sjefene som ikke er åpnet ennå (gir et gratis kort hver). */
+  /** Skattekister fra sjefene som ikke er åpnet ennå (gir et gratis Rare/Epic-kort hver). */
   let chestPending = 0;
   /** Gratis kort fra talentet Forberedt, i starten av runden. */
   let preparedPending = 0;
   const cardsWaiting = () => leveling.pending > 0 || chestPending > 0 || preparedPending > 0;
   function showNextCards(): void {
-    const title = preparedPending > 0 ? 'Prepared' : chestPending > 0 ? 'Treasure chest!' : `Level ${leveling.level - leveling.pending + 1}!`;
-    const hand = rollCards(build, bonus.spells, cardRng, bonus.cardCount, health.hp < health.max - 0.5, HEAL_CHANCE * bonus.healChanceMul);
+    const isChest = preparedPending <= 0 && chestPending > 0;
+    const title = preparedPending > 0 ? 'Prepared' : isChest ? 'Treasure chest!' : `Level ${leveling.level - leveling.pending + 1}!`;
+    const hand = rollCards(build, bonus.spells, cardRng, bonus.cardCount, health.hp < health.max - 0.5, HEAL_CHANCE * bonus.healChanceMul, isChest);
     cards.show(title, hand, rerollsLeft, banishesLeft);
   }
   cards.onReroll = () => {
@@ -1008,17 +1165,20 @@ async function main(): Promise<void> {
   };
   cards.onPick = (card: Card) => {
     ui.play('select');
-    if (card.type === 'heal') health.heal(health.max * (HEAL_AMOUNT + bonus.healBonus));
+    if (card.type === 'heal') health.heal(health.max * healFraction(card.rarity, bonus.healBonus));
     applyCard(build, card);
     // Erkemagiker: en ny formel kommer med en tilfeldig oppgradering
     if (card.type === 'learn' && bonus.freeUpgradeOnLearn) {
       const kinds = openKinds(build, card.spell);
       const kind = kinds[Math.floor(cardRng() * kinds.length)];
-      if (kind) applyCard(build, { type: 'upgrade', spell: card.spell, kind, level: 2 });
+      if (kind) applyCard(build, { type: 'upgrade', spell: card.spell, kind, level: 2, rarity: kind === 'charges' ? 'epic' : kind === 'count' ? 'rare' : 'common' });
     }
     applyBuild();
-    // En ny formel blir valgt med en gang, så du kan prøve den
-    if (card.type === 'learn') spells.select(SPELLS.findIndex((s) => s.id === card.spell));
+    // En ny aktiv hovedformel blir valgt med en gang, så du kan prøve den (ikke passive eller Q/E-hurtigkast)
+    if (card.type === 'learn') {
+      const idx = SPELLS.findIndex((s) => s.id === card.spell);
+      if (idx >= 0 && !SPELLS[idx]?.passive && !SPELLS[idx]?.hotkey) spells.select(idx);
+    }
     if (preparedPending > 0) preparedPending--;
     else if (chestPending > 0) chestPending--;
     else leveling.pending = Math.max(0, leveling.pending - 1);
@@ -1050,6 +1210,9 @@ async function main(): Promise<void> {
       leveling.announce(`${spec.name}!`);
       return;
     }
+    teleportAiming = false;
+    teleportCanceled = true;
+    teleport.showMarker(null);
     area.cancel();
     cutMagic.cancel();
     wheel.show(false);
@@ -1137,8 +1300,18 @@ async function main(): Promise<void> {
   let victoryT = -1;
   bosses.hasTrophy = (id) => meta.items.includes(id);
   bosses.onTrophy = (id) => {
-    // Lagres med en gang sjefen er slått, så det ikke kan gå tapt
+    // Lagres med en gang sjefen er slått, så det ikke kan gå tapt (og låser opp bossens formler!)
     if (!meta.items.includes(id)) meta.items.push(id);
+    const bossIdx = BOSSES.findIndex((b) => b.trophy === id);
+    if (bossIdx >= 0) {
+      for (const s of unlockBossSpells(meta, bossIdx)) {
+        if (!runUnlockedSpells.includes(s)) runUnlockedSpells.push(s);
+      }
+    }
+    if (survival.active) {
+      bonus = metaBonus(meta);
+      applyBuild();
+    }
     saveMeta();
   };
   bosses.onTrophyArrive = (id) => {
@@ -1195,16 +1368,31 @@ async function main(): Promise<void> {
     save('records', records);
     const learned = SPELLS.filter((s) => build.spells[s.id]).map((s) => ({ id: s.id, name: s.name, level: build.spells[s.id]!.level }));
     const gain = awardRun(meta, leveling.state.total, bosses.killed);
+    const unlockedSpells = [...runUnlockedSpells];
+    for (const s of gain.unlockedSpells) if (!unlockedSpells.includes(s)) unlockedSpells.push(s);
     saveMeta();
-    results.show({ ...run, spells: learned }, records, news, { ...gain, level: meta.level, pointsFree: pointsFree(meta) });
+    results.show({ ...run, spells: learned }, records, news, {
+      exp: gain.exp,
+      levels: gain.levels,
+      level: meta.level,
+      pointsFree: pointsFree(meta),
+      unlockedSpells,
+    });
     state.go('over');
   }
   function leaveResults(): void {
     releaseGrab();
     stopEclipse();
+    shield.lower(false, true);
+    teleportAiming = false;
+    teleportCanceled = true;
+    blinkBoostT = 0;
+    teleport.clear();
+    blinkPool.reset();
     results.hide();
     if (faintT >= 0) wakeUp();
     health.reset();
+    stamina.reset();
     player.teleport(spawn);
     rig.yaw = spawnYaw;
     wizard.face(spawnYaw);
@@ -1221,9 +1409,18 @@ async function main(): Promise<void> {
   };
   survival.onStart = () => {
     damageNumbers.clear();
+    silkTrail.clear();
+    slimePulseFx.clear();
+    shield.lower(false, true);
+    spells.setCooldown(shieldIndex, 0);
+    teleportAiming = false;
+    teleportCanceled = true;
+    blinkBoostT = 0;
+    teleport.clear();
     releaseGrab();
     bosses.reset();
     victoryT = -1;
+    runUnlockedSpells = [];
     orbs.clear();
     leveling.reset();
     leveling.setVisible(state.state !== 'menu');
@@ -1234,25 +1431,39 @@ async function main(): Promise<void> {
     revivesLeft = bonus.revives;
     bosses.chestsPerBoss = bonus.chestsPerBoss;
     health.max = HEALTH.max;
+    stamina.max = STAMINA.max;
     applyBuild();
+    blinkPool.reset();
     health.hp = health.max;
+    stamina.reset();
     spells.select(0);
     cardDelay = 0;
     chestPending = 0;
     preparedPending = bonus.startCards;
   };
   survival.onStop = () => {
+    silkTrail.clear();
+    slimePulseFx.clear();
+    shield.lower(false, true);
+    spells.setCooldown(shieldIndex, 0);
+    teleportAiming = false;
+    teleportCanceled = true;
+    blinkBoostT = 0;
+    teleport.clear();
     bosses.reset();
     bosses.setVisible(false);
     orbs.clear();
     leveling.reset();
     leveling.setVisible(false);
-    build = newBuild(ALL_SPELLS);
+    build = newBuild(FOREST_SPELLS);
     bonus = NO_BONUS;
     rerollsLeft = banishesLeft = revivesLeft = 0;
     preparedPending = 0;
     health.max = HEALTH.max;
+    stamina.max = STAMINA.max;
     applyBuild();
+    blinkPool.reset();
+    stamina.reset();
   };
 
   const worldCutter = new WorldCutter(physics, props, destruction, chunks, forest.trees, forest.rocks, player.collider);
@@ -1695,16 +1906,24 @@ async function main(): Promise<void> {
         if (!flung) knock.multiplyScalar(Math.exp(-dt * 7));
       } else knock.set(0, 0, 0);
       const wasGrounded = player.grounded;
+      blinkPool.update(dt, teleportCooldownSec());
+      if (blinkBoostT > 0) blinkBoostT = Math.max(0, blinkBoostT - dt);
+      player.speedMul = baseSpeedMul * (blinkBoostT > 0 ? TELEPORT.speedBoost : 1);
+      const moving = wish.lengthSq() > 1e-4;
+      const sprinting = stamina.step(steer && !grabbedBy && !webbed && input.held('sprint'), moving, dt);
       player.step(
         {
           wishX: wish.x,
           wishZ: wish.z,
-          sprint: input.held('sprint'),
+          sprint: sprinting,
           jumpPressed: steer && !grabbedBy && !webbed && input.pressed('jump'),
           jumpHeld: steer && !grabbedBy && !webbed && input.held('jump'),
         },
         dt,
       );
+      if (sprinting && bonus.silkTrail && player.grounded) {
+        silkTrail.drop(player.feet.x, player.feet.y, player.feet.z);
+      }
       // Inni Slimkongen: du sitter fast der han holder deg (eller er fri hvis han er borte)
       if (grabbedBy) {
         if (grabbedBy.dead || !monsters.list.includes(grabbedBy)) releaseGrab({ x: grabAt.x, y: grabAt.y + 0.5, z: grabAt.z });
@@ -1723,15 +1942,37 @@ async function main(): Promise<void> {
         rig.land(player.lastLandingSpeed);
         wizard.land(player.lastLandingSpeed);
         steps.land(surfaceUnderPlayer(), player.lastLandingSpeed);
-        hurt(fallDamage(player.lastLandingSpeed));
+        hurt(fallDamage(player.lastLandingSpeed) * bonus.selfDamageMul);
       }
       if (player.justJumped) steps.jump(surfaceUnderPlayer());
       if (awake && !wheel.open && input.pressed('attack')) castSpell();
+      if (awake && !wheel.open && input.pressed('castShield')) castQuickShield();
+      // Hold E for å vise teleport-indikatoren, slipp E for å blinke (høyreklikk avbryter)
+      const canBlinkAim = awake && !wheel.open && !grabbedBy && !eclipse.active && knows(build, 'teleport') && blinkPool.ready;
+      if (input.pressed('castTeleport')) {
+        teleportCanceled = false;
+        if (canBlinkAim) teleportAiming = true;
+      }
+      if (teleportAiming && (!awake || wheel.open || grabbedBy || eclipse.active || input.held('spellMenu'))) {
+        teleportAiming = false;
+        teleportCanceled = true;
+        teleport.showMarker(null);
+      }
+      if (teleportAiming && !input.held('castTeleport')) {
+        teleportAiming = false;
+        teleport.showMarker(null);
+        if (!teleportCanceled) castQuickTeleport();
+      }
       if (awake && !wheel.open && !grabbedBy && input.pressed('altCast')) altCast();
       if (awake && !wheel.open && input.pressed('interact')) buildings.interact();
       SPELL_ACTIONS.forEach((a, i) => {
-        if (awake && input.pressed(a)) selectSpell(i);
+        const idx = WHEEL_SPELL_INDICES[i];
+        if (awake && idx !== undefined && input.pressed(a)) selectSpell(idx);
       });
+      // Passiv Slim-trykkbølge: utløses også automatisk hvis svermen omringer deg
+      if (awake && slimePulseIndex >= 0 && knows(build, 'slimePulse') && spells.ready(slimePulseIndex)) {
+        if (swarm.countNear(player.feet.x, player.feet.z, SLIME_PULSE.surroundRadius) >= SLIME_PULSE.surroundCount) triggerSlimePulse();
+      }
       input.endFrame();
 
       fireball.wind.set(weather.wind.x * WIND.fireball, 0, weather.wind.z * WIND.fireball);
@@ -1775,7 +2016,7 @@ async function main(): Promise<void> {
         return;
       }
       time += frameDt;
-      hud.update(frameDt, health);
+      hud.update(frameDt, health, stamina);
       const heldByTroll = grabbedBy?.mashToEscape ? grabbedBy : null;
       hud.struggle(monsters.webs.stuck ? monsters.webs.struggleProgress : heldByTroll ? heldByTroll.struggleProgress : null, monsters.webs.stuck ? 'Stuck in a web!' : 'Grabbed!', () => ['forward', 'left', 'back', 'right'].map((a) => keyLabel(bindings[a as 'forward'][0] || bindings[a as 'forward'][1] || '')).join(' '));
       const fa = faintAmount();
@@ -1798,7 +2039,10 @@ async function main(): Promise<void> {
         wheel.updateWheel(picker.x, picker.y, h, spells.selected);
         if (!wantWheel) {
           wheel.show(false);
-          if (h !== null) selectSpell(h);
+          if (h !== null) {
+            const idx = WHEEL_SPELL_INDICES[h];
+            if (idx !== undefined) selectSpell(idx);
+          }
         }
       } else if (playing) {
         rig.look(m.dx, m.dy);
@@ -1817,7 +2061,7 @@ async function main(): Promise<void> {
         tmpCentre.y -= BODY.eyeHeight - 1.1;
         camFeet.lerp(tmpCentre, Math.min(1, frameDt * 8));
       } else camFeet.copy(feet);
-      rig.update(camFeet, ragdoll ? 0 : player.speed, player.grounded, input.held('sprint'), frameDt, player.collider);
+      rig.update(camFeet, ragdoll ? 0 : player.speed, player.grounded, stamina.sprinting, frameDt, player.collider);
 
       // I menyen viser kameraet magikeren forfra. Glir over til vanlig kamera.
       const inMenu = state.state === 'menu';
@@ -1904,19 +2148,39 @@ async function main(): Promise<void> {
       blackHole.update(frameDt);
       wildfire.update(frameDt, playing);
       shield.update(frameDt, alpha, gfx.camera);
-      // Markør der du havner hvis du teleporterer nå
-      if (playing && faintT < 0 && !wheel.open && spells.current.id === 'teleport') {
+      // Markør der du havner mens du holder E inne (Phase Blink) eller bruker sandkasse-område
+      if (playing && faintT < 0 && !wheel.open && area.active) {
         gfx.camera.getWorldPosition(aimFrom);
         gfx.camera.getWorldDirection(aimDir);
-        if (area.active) {
-          teleport.showMarker(null);
-          area.aim(aimFrom, aimDir, player.feet);
-        } else teleport.showMarker(teleport.findTarget(aimFrom, aimDir, player.feet));
+        teleport.showMarker(null);
+        area.aim(aimFrom, aimDir, player.feet);
+      } else if (playing && faintT < 0 && !wheel.open && teleportAiming && blinkPool.ready) {
+        gfx.camera.getWorldPosition(aimFrom);
+        gfx.camera.getWorldDirection(aimDir);
+        teleport.showMarker(teleport.findTarget(aimFrom, aimDir, player.feet));
       } else teleport.showMarker(null);
       area.update(frameDt, playing && faintT < 0 && !wheel.open);
       buildings.update(frameDt, player.feet, playing && faintT < 0 && !wheel.open && !area.active && !cutMagic.active);
       teleport.update(frameDt);
-      wheel.updateBadge(spells, shield.active ? shield.level : undefined);
+      silkTrail.update(frameDt);
+      slimePulseFx.update(frameDt);
+      wheel.updateBadge(spells);
+      hud.updateQuickSlots(
+        {
+          known: knows(build, 'shield'),
+          key: keyLabel(bindings.castShield[0] || bindings.castShield[1] || 'KeyQ'),
+          cooldown: spells.cooldownFraction(shieldIndex),
+          active: shield.active ? shield.level : undefined,
+        },
+        {
+          known: knows(build, 'teleport'),
+          key: keyLabel(bindings.castTeleport[0] || bindings.castTeleport[1] || 'KeyE'),
+          cooldown: blinkPool.cooldownFraction,
+          aiming: teleportAiming,
+          charges: blinkPool.charges,
+          maxCharges: blinkPool.maxCharges,
+        },
+      );
       const h = gfx.renderer.domElement.height;
       sparks.setViewportHeight(h, gfx.camera.fov);
       fireFlames.setViewportHeight(h, gfx.camera.fov);
@@ -2043,7 +2307,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, eclipse, eclipseFx, wheel, picker, health, hud, hurt, getRagdoll: () => ragdoll, setMood: (seconds: number | null) => (moodPreview = seconds), ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, eclipse, eclipseFx, wheel, picker, health, stamina, silkTrail, slimePulseFx, hud, hurt, getRagdoll: () => ragdoll, setMood: (seconds: number | null) => (moodPreview = seconds), ready: true };
 }
 
 main().catch((err) => {

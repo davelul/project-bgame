@@ -860,6 +860,128 @@ body.is-loading .menu-main .menu-panel {
   font-size: 17px;
   text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6);
 }
+.stam {
+  margin: 6px 0 0 48px;
+  transition: opacity 0.35s;
+}
+.stam.full {
+  opacity: 0.45;
+}
+.stam-bar {
+  position: relative;
+  width: 240px;
+  height: 9px;
+  border-radius: 6px;
+  background: rgba(20, 16, 44, 0.62);
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), inset 0 1px 3px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.stam-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 100%;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #b8fff0 0%, #48e5c2 55%, #1fb59a 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  transition: background 0.2s;
+}
+.stam.exhausted .stam-fill {
+  background: linear-gradient(180deg, #ffd199 0%, #f59342 55%, #cf5c24 100%);
+}
+.stam.exhausted .stam-bar,
+.stam.warn .stam-bar {
+  border-color: #ffb067;
+  box-shadow: 0 0 10px rgba(255, 145, 65, 0.55);
+}
+.quick-bar {
+  position: fixed;
+  right: 24px;
+  bottom: 22px;
+  display: flex;
+  gap: 12px;
+  pointer-events: none;
+  transition: opacity 0.35s;
+}
+.quick-bar.hidden,
+.quick-slot.hidden,
+.quick-charges.hidden {
+  display: none;
+}
+.quick-slot {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: rgba(20, 16, 44, 0.72);
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+.quick-slot.ready {
+  border-color: rgba(255, 255, 255, 0.85);
+}
+.quick-slot.active {
+  border-color: #8ce4ff;
+  box-shadow: 0 0 16px rgba(100, 210, 255, 0.65), 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+.quick-slot.aiming {
+  border-color: #c9a6ff;
+  box-shadow: 0 0 18px rgba(169, 112, 255, 0.75), 0 4px 14px rgba(0, 0, 0, 0.45);
+  transform: scale(1.06);
+}
+.quick-icon {
+  width: 38px;
+  height: 38px;
+}
+.quick-icon svg {
+  width: 100%;
+  height: 100%;
+}
+.quick-cool {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+}
+.quick-key {
+  position: absolute;
+  left: -6px;
+  top: -6px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: rgba(16, 12, 36, 0.92);
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 19px;
+  text-align: center;
+}
+.quick-charges {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #a36bff;
+  border: 1.5px solid #fff;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 19px;
+  text-align: center;
+}
 .hurt-vignette {
   position: fixed;
   inset: 0;
@@ -1337,6 +1459,39 @@ body.is-loading .menu-main .menu-panel {
   font-weight: 800;
   line-height: 24px;
 }
+.levelup-rarity {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.levelup-rarity.rarity-common {
+  background: rgba(255, 255, 255, 0.15);
+  color: #dfe6ff;
+}
+.levelup-rarity.rarity-rare {
+  background: rgba(96, 165, 250, 0.28);
+  color: #93c5fd;
+  box-shadow: 0 0 8px rgba(96, 165, 250, 0.35);
+}
+.levelup-rarity.rarity-epic {
+  background: rgba(255, 196, 56, 0.28);
+  color: #ffe082;
+  box-shadow: 0 0 10px rgba(255, 196, 56, 0.45);
+}
+.levelup-card.rarity-rare {
+  border-color: #7cc0ff;
+  box-shadow: 0 0 18px rgba(96, 165, 250, 0.35), 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.levelup-card.rarity-epic {
+  border-color: #ffd166;
+  box-shadow: 0 0 24px rgba(255, 196, 56, 0.48), 0 8px 24px rgba(0, 0, 0, 0.45);
+}
 .levelup-icon {
   width: 72px;
   height: 72px;
@@ -1755,13 +1910,13 @@ body.is-loading .menu-main .menu-panel {
   background: rgba(255, 255, 255, 0.05);
   border-top: 4px solid var(--branch);
 }
-.talent-branch.kraft {
+.talent-branch.damage {
   --branch: #ff8a4a;
 }
-.talent-branch.utholdenhet {
+.talent-branch.survival {
   --branch: #3fd29a;
 }
-.talent-branch.kunnskap {
+.talent-branch.utility {
   --branch: #7aa8ff;
 }
 .branch-head {
@@ -1978,6 +2133,101 @@ body.is-loading .menu-main .menu-panel {
 .results-meta .soul {
   background: rgba(180, 140, 255, 0.25);
   color: #e3d2ff;
+}
+.results-unlocks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin: 10px 0 6px;
+}
+.results-unlock {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  border: 2px solid #ffd166;
+  background: linear-gradient(135deg, rgba(120, 74, 24, 0.85), rgba(58, 30, 16, 0.9));
+  box-shadow: 0 0 18px rgba(255, 209, 102, 0.4);
+  text-align: left;
+}
+.results-unlock-icon {
+  width: 36px;
+  height: 36px;
+  flex: none;
+}
+.results-unlock-icon svg {
+  width: 100%;
+  height: 100%;
+}
+.results-unlock b {
+  display: block;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #ffd166;
+}
+.results-unlock span {
+  font-size: 16px;
+  font-weight: 800;
+  color: #fff;
+}
+.gear-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.gear-spells {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+.gear-spell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+}
+.gear-spell.have {
+  border-color: rgba(154, 247, 211, 0.45);
+  background: rgba(154, 247, 211, 0.08);
+}
+.gear-spell.missing {
+  opacity: 0.55;
+  filter: grayscale(0.75);
+}
+.gear-spell-icon {
+  width: 36px;
+  height: 36px;
+  flex: none;
+}
+.gear-spell-icon svg {
+  width: 100%;
+  height: 100%;
+}
+.gear-spell b {
+  display: block;
+  font-size: 14px;
+}
+.gear-spell b em {
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #cfe4ff;
+  font-size: 10px;
+  font-style: normal;
+  text-transform: uppercase;
+}
+.gear-spell span {
+  font-size: 12px;
+  color: #cfc5ff;
 }
 @media (max-width: 860px) {
   .talent-tree {

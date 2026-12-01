@@ -1,23 +1,24 @@
 /**
  * Skjermen når runden er over: «Du besvimte» eller «Du vant!», med tid,
- * antall beseiret, nivå og formlene du hadde, og dine beste resultater.
+ * antall beseiret, nivå og formlene du hadde, dine beste resultater, og nye
+ * opplåste formler (f.eks. Fireball på første død eller boss-formler).
  */
 import { formatTime } from '../enemies/swarmMath';
 import type { RecordNews, Records, RunResult } from '../game/records';
+import { SPELLS, type SpellId } from '../magic/spells';
 import { SPELL_ICONS } from './spellIcons';
-import type { SpellId } from '../magic/spells';
 
 export interface RunSummary extends RunResult {
   spells: { id: SpellId; name: string; level: number }[];
 }
 
-/** Det runden ga til det permanente nivået. */
+/** Det runden ga til det permanente nivået og opplåste formler. */
 export interface MetaSummary {
   exp: number;
   levels: number;
   level: number;
-  souls: number;
   pointsFree: number;
+  unlockedSpells: SpellId[];
 }
 
 export class RunResults {
@@ -44,18 +45,26 @@ export class RunResults {
     const spells = r.spells
       .map((s) => `<div class="results-spell" title="${s.name}"><div class="results-spell-icon">${SPELL_ICONS[s.id]}</div><span>${s.level}</span></div>`)
       .join('');
+    const unlockedBanner = meta?.unlockedSpells.length
+      ? `<div class="results-unlocks">${meta.unlockedSpells
+          .map((id) => {
+            const name = SPELLS.find((s) => s.id === id)?.name ?? id;
+            return `<div class="results-unlock"><div class="results-unlock-icon">${SPELL_ICONS[id]}</div><div><b>New spell unlocked!</b><span>${name}</span></div></div>`;
+          })
+          .join('')}</div>`
+      : '';
     const metaHtml = meta
       ? `<div class="results-meta">
           <span>+${meta.exp} permanent exp</span>
           ${meta.levels ? `<span class="up">New level: ${meta.level}!</span>` : ''}
-          ${meta.souls ? `<span class="soul">+${meta.souls} boss souls</span>` : ''}
-          ${meta.pointsFree ? `<span class="up">${meta.pointsFree} talent points to spend</span>` : ''}
+          ${meta.pointsFree ? `<span class="up">${meta.pointsFree} upgrade points to spend</span>` : ''}
         </div>`
       : '';
     this.root.innerHTML = `
       <div class="results-panel ${r.won ? 'won' : 'lost'}">
         <div class="results-title">${r.won ? 'You won!' : 'You fainted …'}</div>
         <div class="results-sub">${r.won ? 'The Troll is beaten' : 'The run is over'}</div>
+        ${unlockedBanner}
         <div class="results-stats">
           <div><b>${formatTime(r.time)}</b><span>Time</span>${star(news.time || news.win)}</div>
           <div><b>${r.kills}</b><span>Defeated</span>${star(news.kills)}</div>

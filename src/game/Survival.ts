@@ -104,13 +104,14 @@ export class Survival {
         if (at) this.swarm.spawn('spiderling', at.x, w.groundAt(at.x, at.z), at.z, wave.hp, w.rng);
       }
     }
-    // Sjefsmonster
+    // Sjefsmonster (elites skalerer forsiktig med tiden så de holder seg farlige)
     if (this.time >= this.nextTroll) {
       this.nextTroll += SURVIVAL.trollEvery;
+      const eliteHp = 1 + 0.15 * (this.time / 60);
       const at = ringSpot(w.rng, w.player, ok);
-      if (at) this.monsters.spawnElite('troll', w, at);
+      if (at) this.monsters.spawnElite('troll', w, at, eliteHp);
       const at2 = ringSpot(w.rng, w.player, ok);
-      if (at2 && this.time > 240) this.monsters.spawnElite('spider', w, at2);
+      if (at2 && this.time > 240) this.monsters.spawnElite('spider', w, at2, eliteHp);
     }
     this.draw();
   }

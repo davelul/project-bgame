@@ -11,8 +11,8 @@ describe('rebind', () => {
   it('flytter en tast som var i bruk, og sier fra hvor den kom fra', () => {
     const { bindings, takenFrom } = rebind(DEFAULT_BINDINGS, 'jump', 0, 'KeyE');
     expect(bindings.jump[0]).toBe('KeyE');
-    expect(bindings.altCast).toEqual(['', '']);
-    expect(takenFrom).toBe('altCast');
+    expect(bindings.castTeleport).toEqual(['', '']);
+    expect(takenFrom).toBe('castTeleport');
   });
 
   it('flytter mellom plassene på samme handling uten å si fra', () => {
@@ -63,6 +63,6 @@ describe('keyLabel og unboundActions', () => {
   it('finner handlinger uten tast', () => {
     expect(unboundActions(DEFAULT_BINDINGS)).toEqual([]);
     const b = rebind(DEFAULT_BINDINGS, 'jump', 0, 'KeyE').bindings;
-    expect(unboundActions(b)).toEqual(['altCast']);
+    expect(unboundActions(b)).toEqual(['castTeleport']);
   });
 });

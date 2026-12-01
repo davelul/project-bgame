@@ -280,17 +280,23 @@ export class Monsters {
   }
 
   /** Et sjefsmonster et sted på ringen rundt deg (overlevelses-modus). Gir false hvis det er fullt eller ingen plass. */
-  spawnElite(kind: 'troll' | 'spider', w: MonsterWorld, at: { x: number; z: number }): boolean {
+  spawnElite(kind: 'troll' | 'spider', w: MonsterWorld, at: { x: number; z: number }, hpScale = 1): boolean {
     const alive = (c: typeof Troll | typeof Spider) => this.list.filter((m) => m instanceof c && !m.dead).length;
     if (kind === 'troll') {
       if (alive(Troll) >= MONSTERS.maxTrolls) return false;
-      const skin = TROLL_SKINS[Math.floor(w.rng() * TROLL_SKINS.length)];
-      this.spawnTroll(skin, new THREE.Vector3(at.x, w.groundAt(at.x, at.z) + 0.1, at.z), w.rng).mode = 'chase';
+      const skin = TROLL_SKINS[Math.floor(w.rng() * TROLL_SKINS.length)]!;
+      const t = this.spawnTroll(skin, new THREE.Vector3(at.x, w.groundAt(at.x, at.z) + 0.1, at.z), w.rng);
+      t.mode = 'chase';
+      t.maxHp = Math.round(t.maxHp * hpScale);
+      t.hp = t.maxHp;
       return true;
     }
     if (alive(Spider) >= MONSTERS.maxSpiders) return false;
-    const colors = SPIDER_COLORS[Math.floor(w.rng() * SPIDER_COLORS.length)];
-    this.spawnSpider(colors, new THREE.Vector3(at.x, w.groundAt(at.x, at.z) + 0.1, at.z), w.rng).mode = 'chase';
+    const colors = SPIDER_COLORS[Math.floor(w.rng() * SPIDER_COLORS.length)]!;
+    const s = this.spawnSpider(colors, new THREE.Vector3(at.x, w.groundAt(at.x, at.z) + 0.1, at.z), w.rng);
+    s.mode = 'chase';
+    s.maxHp = Math.round(s.maxHp * hpScale);
+    s.hp = s.maxHp;
     return true;
   }
 
@@ -315,12 +321,20 @@ export class Monsters {
   }
 
   /** Et smell: skader monstrene etter avstand (dyttet tar fysikken seg av). */
-  blast(point: THREE.Vector3, e: Explosion): void {
+  blast(point: THREE.Vector3, e: Explosion, mods?: { critChance?: number; critMul?: number; bossDamageMul?: number }): void {
+    const critChance = mods?.critChance ?? 0;
+    const critMul = mods?.critMul ?? 1.75;
+    const bossMul = mods?.bossDamageMul ?? 1;
     for (const m of this.list) {
       if (m.dead) continue;
       const c = m.centre();
       const d = Math.hypot(c.x - point.x, c.y - point.y, c.z - point.z);
-      m.damage(blastDamage(d, e.radius, e.damage, m.radius), e.element);
+      let dmg = blastDamage(d, e.radius, e.damage, m.radius);
+      if (dmg <= 0) continue;
+      if (m.boss || m instanceof Troll || m instanceof Spider) dmg *= bossMul;
+      const isCrit = critChance > 0 && Math.random() < critChance;
+      if (isCrit) dmg *= critMul;
+      m.damage(dmg, isCrit ? 'crit' : e.element);
     }
     this.webs.blast(point, e);
   }

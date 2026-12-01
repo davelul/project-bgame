@@ -1,5 +1,6 @@
 /**
- * Regnestykkene bak kraftskjoldet, uten grafikk og fysikkmotor, så de kan testes.
+ * Regnestykkene bak Arcane Aegis (reworket skjold), uten grafikk og fysikkmotor,
+ * så de kan testes.
  */
 import type { Vec3 } from './blast';
 import { tune } from '../balance/tune';
@@ -9,14 +10,24 @@ export const SHIELD = tune('spells', 'SHIELD', {
   radius: 1.75,
   /** Hvor høyt over føttene midten av boblen er (m). */
   centerY: 0.95,
-  /** Hvor lenge skjoldet varer hvis det ikke blir truffet (s). */
-  duration: 12,
-  /** Hvor lenge du må vente før du kan sette opp et nytt skjold (s), regnet fra det forsvinner. */
-  recharge: 15,
-  /** Hvor mange sekunder skjoldet mister per liv-poeng det tar imot. */
-  hitDrain: 0.09,
-  /** Hvor mange sekunder flammer tærer per liv-poeng (mindre enn smell). */
-  burnDrain: 0.04,
+  /** Skjold-HP (tåler så mye skade før det brister). */
+  maxHp: 60,
+  /** Hvor lenge skjoldet maks varer (s). */
+  duration: 5.0,
+  /** Ventetid etter at skjoldet forsvinner (s). */
+  recharge: 10.0,
+  /** Perfect Parry-vindu rett etter aktivering (s). */
+  parryWindow: 0.5,
+  /** Cooldown-faktor når du treffer en Perfect Parry (0.65 = 35% kortere CD). */
+  parryCooldownScale: 0.65,
+  /** Shatter Nova-radius når skjoldet brister eller går ut (m). */
+  shatterRadius: 4.5,
+  /** Shatter Nova grunnskade (pluss 100% av absorbert skade). */
+  shatterBaseDamage: 35,
+  /** Shatter Nova knockback (m/s). */
+  shatterStrength: 13,
+  /** Hvor mye skade et avvist prosjektil teller mot skjold-HP. */
+  projectileDrain: 8,
   /** Hvor fort ting skyves ut, per meter de stikker inn i boblen (1/s). */
   push: 9,
   /** Raskeste fart ting skyves ut med (m/s). */
@@ -26,17 +37,22 @@ export const SHIELD = tune('spells', 'SHIELD', {
   /** Tyngre ting enn dette dyttes mindre (kg). */
   heavy: 60,
   /** Tid boblen bruker på å vokse frem (s). */
-  growTime: 0.32,
+  growTime: 0.24,
 } as const);
 
-/** Liten trykkbølge når skjoldet settes opp: dytter løse ting unna. */
+/** Liten trykkbølge når skjoldet smeller opp: dytter løse ting og nære fiender unna. */
 export const SHIELD_PULSE = tune('spells', 'SHIELD_PULSE', {
   radius: 3.4,
-  strength: 6,
-  lift: 0.35,
+  strength: 7,
+  lift: 0.4,
   /** Pulsen dytter mest, men gjør litt vondt for monstre. */
   damage: 18,
 } as const);
+
+/** Skade fra Shatter Nova: grunnskade + absorbert skade, skalert med pulseMul. */
+export function shatterDamage(absorbed: number, pulseMul = 1): number {
+  return (SHIELD.shatterBaseDamage + Math.max(0, absorbed)) * pulseMul;
+}
 
 /**
  * Hvor langt en stråle fra `o` i retning `d` (lengde 1) går før den treffer

@@ -61,16 +61,17 @@ export function isFlammable(kind: DestructibleKind): boolean {
   return !STONE_KINDS.has(kind);
 }
 
-/** Skade fra kraftstøtet ved midten av trykkbølgen. */
-export const BLAST_DAMAGE = FORCE_EXPLOSION.damage;
+/** Struktur-skade fra kraftstøtet mot ting (kasser/gjerder knuses fortsatt på ett direkte treff). */
+export const BLAST_DAMAGE = 50;
 /** Hvor langt unna midten skaden når, i tillegg til tingens størrelse (m). Kortere enn dyttet. */
 export const BLAST_DAMAGE_REACH = FORCE_EXPLOSION.damageReach;
+const PROP_FORCE_BLAST: Pick<Explosion, 'damage' | 'damageReach'> = { damage: BLAST_DAMAGE, damageReach: BLAST_DAMAGE_REACH };
 
 /**
  * Skade fra et kraftstøt `dist` meter unna tingens midte. `size` er omtrent
  * tingens radius, så store ting kan treffes litt lenger unna.
  */
-export function blastDamage(dist: number, size: number, e: Pick<Explosion, 'damage' | 'damageReach'> = FORCE_EXPLOSION): number {
+export function blastDamage(dist: number, size: number, e: Pick<Explosion, 'damage' | 'damageReach'> = PROP_FORCE_BLAST): number {
   const reach = e.damageReach + size;
   if (dist >= reach) return 0;
   const f = 1 - dist / reach;

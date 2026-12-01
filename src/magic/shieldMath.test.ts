@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reflect, SHIELD, shieldVelocity, sphereEntry } from './shieldMath';
+import { reflect, shatterDamage, SHIELD, shieldVelocity, sphereEntry } from './shieldMath';
 
 const c = { x: 0, y: 0, z: 0 };
 
@@ -53,5 +53,13 @@ describe('shieldVelocity', () => {
   });
   it('rører ikke farten langs boblen', () => {
     expect(shieldVelocity({ x: 0, y: 0, z: 3 }, n, 0, 1).z).toBe(3);
+  });
+});
+
+describe('shatterDamage', () => {
+  it('legger absorbert skade oppå grunnskaden og skalerer med pulseMul', () => {
+    expect(shatterDamage(0, 1)).toBe(SHIELD.shatterBaseDamage);
+    expect(shatterDamage(40, 1)).toBe(SHIELD.shatterBaseDamage + 40);
+    expect(shatterDamage(40, 1.5)).toBeCloseTo((SHIELD.shatterBaseDamage + 40) * 1.5);
   });
 });

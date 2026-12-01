@@ -1,12 +1,15 @@
 /**
- * Regnestykkene bak teleporteringen, uten grafikk og fysikkmotor, så de kan testes.
+ * Regnestykkene bak Phase Blink (reworket teleportering), uten grafikk og
+ * fysikkmotor, så de kan testes.
  */
 import type { Vec3 } from './blast';
 import { tune } from '../balance/tune';
 
 export const TELEPORT = tune('spells', 'TELEPORT', {
-  /** Hvor langt du kan teleportere (m). */
-  range: 32,
+  /** Hvor langt du kan blinke (m) — balansert mot stamina. */
+  range: 14,
+  /** Ventetid per Blink-ladning (s). */
+  cooldown: 6.5,
   /** Nærmere enn dette er ikke verdt det (m). */
   minDistance: 1.5,
   /** Bakker brattere enn dette kan du ikke stå på (y-delen av normalen). */
@@ -18,11 +21,85 @@ export const TELEPORT = tune('spells', 'TELEPORT', {
   retryStep: 0.6,
   /** Hvor langt ned vi leter etter bakken under et punkt i lufta (m). */
   dropDepth: 40,
-  /** Hvor mye synsfeltet hopper når du teleporterer (grader). */
-  fovKick: 16,
+  /** Hvor mye synsfeltet hopper når du blinker (grader). */
+  fovKick: 14,
+  /** Kort usårbarhet (i-frames) ved landing (s). */
+  iframeDuration: 0.35,
+  /** Fartboost ved landing (1.25 = +25% fart) og varighet (s). */
+  speedBoost: 1.25,
+  speedBoostDuration: 1.5,
+  /** Lett trykkbølge ved landing (radius og styrke). */
+  landingPushRadius: 2.8,
+  landingPushStrength: 8,
+  /** Tid avreise-etterbildet står før det imploderer (s). */
+  afterimageDelay: 0.85,
+  /** Radius og grunnskade på implosjonen der du blinket fra. */
+  afterimageRadius: 3.6,
+  afterimageDamage: 60,
 } as const);
 
-/** Flytting av et merket område gjennom portaler. */
+/** Holder styr på Blink-ladninger (1 fra start, opptil 3 med Epic-kort). */
+export class ChargePool {
+  charges = 1;
+  maxCharges = 1;
+  /** Tid igjen til neste ladning er ferdig (s). */
+  private timer = 0;
+  private total: number = TELEPORT.cooldown;
+
+  setMax(max: number): void {
+    const safe = Math.max(1, Math.floor(max));
+    if (safe > this.maxCharges) this.charges += safe - this.maxCharges;
+    this.maxCharges = safe;
+    this.charges = Math.min(this.charges, this.maxCharges);
+    if (this.charges >= this.maxCharges) this.timer = 0;
+  }
+
+  get ready(): boolean {
+    return this.charges > 0;
+  }
+
+  /** Andel (0–1) igjen av nedkjølingen til neste ladning (0 = full). */
+  get cooldownFraction(): number {
+    if (this.charges >= this.maxCharges || this.total <= 0) return 0;
+    return Math.max(0, Math.min(1, this.timer / this.total));
+  }
+
+  /** Bruker én ladning. `cooldownSeconds` er gjeldende ventetid (med oppgraderinger). */
+  spend(cooldownSeconds: number): boolean {
+    if (this.charges <= 0) return false;
+    const wasFull = this.charges >= this.maxCharges;
+    this.charges--;
+    if (wasFull || this.timer <= 0) {
+      this.total = Math.max(0.2, cooldownSeconds);
+      this.timer = this.total;
+    }
+    return true;
+  }
+
+  update(dt: number, cooldownSeconds: number): void {
+    if (this.charges >= this.maxCharges) {
+      this.timer = 0;
+      return;
+    }
+    this.timer -= dt;
+    while (this.timer <= 0 && this.charges < this.maxCharges) {
+      this.charges++;
+      if (this.charges < this.maxCharges) {
+        this.total = Math.max(0.2, cooldownSeconds);
+        this.timer += this.total;
+      } else {
+        this.timer = 0;
+      }
+    }
+  }
+
+  reset(): void {
+    this.charges = this.maxCharges;
+    this.timer = 0;
+  }
+}
+
+/** Flytting av et merket område gjennom portaler (sandkasse). */
 export const AREA = tune('spells', 'AREA', {
   /** Radius på området: start, minst, størst, og endring per hakk på hjulet (m). */
   radius: 2.5,

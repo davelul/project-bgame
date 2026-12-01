@@ -49,9 +49,9 @@ export const LEVEL_CURVE = tune('exp', 'LEVEL_CURVE', {
   /** Exp fra nivå 1 til 2. */
   base: 5,
   /** Så mye mer for hvert nivå. */
-  perLevel: 7,
+  perLevel: 8,
   /** Pluss dette × (nivå − 1)², så det blir brattere og brattere. */
-  square: 0.35,
+  square: 0.45,
 });
 
 /** Exp som trengs for å gå fra `level` til neste. Litt mer for hvert nivå. */

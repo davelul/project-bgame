@@ -24,6 +24,17 @@ export interface SwarmWorld {
   hurtPlayer(amount: number, from: THREE.Vector3): void;
   /** Skjoldet rundt magikeren, hvis det står. */
   shield: { x: number; y: number; z: number; r: number } | null;
+  /** Ekstra fartsfaktor ved (x, z), f.eks. silkesone fra The Spider's Silk (1 = vanlig). */
+  slowAt?(x: number, z: number): number;
+}
+
+export interface BlastModifiers {
+  /** Sjanse (0–1) for kritisk treff. */
+  critChance?: number;
+  /** Skadefaktor ved kritisk treff. */
+  critMul?: number;
+  /** Ekstra skadefaktor mot elites og bosser. */
+  bossDamageMul?: number;
 }
 
 const PALETTES: Record<SwarmKind, string[]> = {
@@ -69,6 +80,7 @@ export class Swarm {
   private readonly hp = new Float32Array(this.cap);
   private readonly phase = new Float32Array(this.cap);
   private readonly flash = new Float32Array(this.cap);
+  private readonly slowT = new Float32Array(this.cap);
   private readonly atk = new Float32Array(this.cap);
   private readonly yaw = new Float32Array(this.cap);
   private readonly color = new Uint8Array(this.cap);
@@ -192,6 +204,7 @@ export class Swarm {
     this.hp[i] = SWARM[kind].hp * hpScale;
     this.phase[i] = rng() * 100;
     this.flash[i] = 0;
+    this.slowT[i] = 0;
     this.atk[i] = rng() * SWARM[kind].hitEvery;
     this.yaw[i] = rng() * Math.PI * 2;
     this.color[i] = Math.floor(rng() * PALETTES[kind].length);
@@ -327,11 +340,13 @@ export class Swarm {
   // --- Magi ---------------------------------------------------------------
 
   /** Et smell: skade etter avstand, og de kastes ut og opp. */
-  blast(point: THREE.Vector3, e: Explosion): void {
+  blast(point: THREE.Vector3, e: Explosion, mods?: BlastModifiers): void {
     const hit: number[] = [];
     this.hash.query(point.x, point.z, e.radius + 1, (i) => {
       if (this.slot[i]! >= 0) hit.push(i);
     });
+    const critChance = mods?.critChance ?? 0;
+    const critMul = mods?.critMul ?? 1.75;
     for (const i of hit) {
       const s = this.spec(i);
       const cy = this.centreY(i);
@@ -340,7 +355,10 @@ export class Swarm {
       const dz = this.pz[i]! - point.z;
       const d = Math.hypot(dx, dy, dz);
       if (d > e.radius + s.radius) continue;
-      this.damage(i, blastDamage(d, e.radius, e.damage, s.radius), e.element);
+      let dmg = blastDamage(d, e.radius, e.damage, s.radius);
+      const isCrit = dmg > 0 && critChance > 0 && Math.random() < critChance;
+      if (isCrit) dmg *= critMul;
+      this.damage(i, dmg, isCrit ? 'crit' : e.element);
       const k = Math.max(0, 1 - d / e.radius) * e.strength * s.knock;
       const h = Math.hypot(dx, dz) || 1;
       this.vx[i]! += (dx / h) * k;
@@ -349,6 +367,30 @@ export class Swarm {
       this.air[i] = 1;
     }
     for (const i of hit) if (this.hp[i]! <= 0) this.kill(i);
+  }
+
+  /** Bremser alle sverm-monstre innenfor `radius` meter fra (`x`, `z`) i `seconds` sekunder. */
+  slowInRadius(x: number, z: number, radius: number, seconds: number): void {
+    const r2 = radius * radius;
+    this.hash.query(x, z, radius + 1, (i) => {
+      if (this.slot[i]! < 0) return;
+      const dx = this.px[i]! - x;
+      const dz = this.pz[i]! - z;
+      if (dx * dx + dz * dz <= r2) this.slowT[i] = Math.max(this.slowT[i]!, seconds);
+    });
+  }
+
+  /** Hvor mange sverm-monstre som er innenfor `radius` meter fra (`x`, `z`). */
+  countNear(x: number, z: number, radius: number): number {
+    let n = 0;
+    const r2 = radius * radius;
+    this.hash.query(x, z, radius + 1, (i) => {
+      if (this.slot[i]! < 0) return;
+      const dx = this.px[i]! - x;
+      const dz = this.pz[i]! - z;
+      if (dx * dx + dz * dz <= r2) n++;
+    });
+    return n;
   }
 
   /** Kuttet: alle streken går gjennom, dør. Gir hvor de var. */
@@ -486,6 +528,7 @@ export class Swarm {
       const ground = w.groundAt(x, z);
       let vx = this.vx[i]!;
       let vz = this.vz[i]!;
+      if (this.slowT[i]! > 0) this.slowT[i] = Math.max(0, this.slowT[i]! - dt);
       if (this.air[i]) {
         // Kastet opp i lufta: faller, og styrer ikke selv
         this.vy[i]! -= g * dt;
@@ -503,15 +546,17 @@ export class Swarm {
       } else {
         this.py[i] = ground;
         // Mot magikeren, eller rusler rundt hvis han ligger besvimt
+        const slow = (this.slowT[i]! > 0 ? 0.55 : 1) * (w.slowAt?.(x, z) ?? 1);
+        const spd = s.speed * slow;
         let tx: number;
         let tz: number;
         if (w.playerAlive) {
-          tx = (dx / dist) * s.speed;
-          tz = (dz / dist) * s.speed;
+          tx = (dx / dist) * spd;
+          tz = (dz / dist) * spd;
         } else {
           const ph = this.phase[i]! * 0.05;
-          tx = Math.cos(ph) * s.speed * 0.3;
-          tz = Math.sin(ph) * s.speed * 0.3;
+          tx = Math.cos(ph) * spd * 0.3;
+          tz = Math.sin(ph) * spd * 0.3;
         }
         const k = Math.min(1, s.accel * dt);
         vx += (tx - vx) * k;

@@ -37,6 +37,8 @@ export class FireCast {
   phase: FirePhase = 'idle';
   /** Ladingen: 0 = nettopp tent, 1 = under kontroll. */
   level = 0;
+  /** Ladetid-multiplikator (lavere = raskere lading, fra Fireball Charge-kort). */
+  chargeMul = 1;
   private t = 0;
   private time = 0;
   private readonly ball = new THREE.Group();
@@ -183,7 +185,7 @@ export class FireCast {
 
     if (this.phase === 'charge') {
       this.t += dt;
-      this.level = Math.min(1, this.level + dt / FIRE_CHARGE.time);
+      this.level = Math.min(1, this.level + dt / Math.max(0.1, FIRE_CHARGE.time * this.chargeMul));
       const time = this.time;
       const wild = 1 - control * 0.94;
       // Vill: den blusser opp i rykk og slår ut til sidene. Temmet: en tett ball som puster rolig
