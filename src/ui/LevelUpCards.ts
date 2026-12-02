@@ -19,12 +19,12 @@ import { SPELL_ICONS } from './spellIcons';
 
 /** Kort forklaring på kortet som lærer deg en ny formel. */
 const SPELL_TEXT: Record<SpellId, string> = {
-  force: 'A quick arcane blast that pushes and hurts everything it hits',
-  fire: 'A heavy fireball that erupts in a massive fiery explosion',
+  force: 'An arcane blast that hurls monsters back and staggers them, so they take more damage',
+  fire: 'A heavy fireball that erupts in a massive explosion and leaves the ground burning',
   solarBeam: 'Hold click to channel and sweep a piercing beam of solar light through enemies',
   shield: 'Quick-cast [Q]: Arcane shield with 0.5s Perfect Parry and Shatter Nova blast',
   teleport: 'Hold [E] & release: Phase Blink with landing speed boost and imploding rift',
-  slimePulse: 'Passive: erupts a slimy shockwave when hit or surrounded, pushing and slowing monsters',
+  slimePulse: 'Passive: every few seconds a slimy ring bursts out around you, hurting, pushing and slowing monsters',
   cut: 'Draw a line, and everything it crosses is cut in two',
   meteor: 'Call down a meteor from the sky where you aim',
   void: 'A black hole that sucks in everything around it',

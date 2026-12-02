@@ -58,4 +58,10 @@ describe('trylleformler', () => {
     b.update(2);
     expect(b.ready(2)).toBe(true);
   });
+
+  it('Slime Pulse er passiv og går i fast takt: hvert 5. sekund før kort', () => {
+    const pulse = SPELLS.find((s) => s.id === 'slimePulse')!;
+    expect(pulse.passive).toBe(true);
+    expect(pulse.cooldown).toBe(5);
+  });
 });

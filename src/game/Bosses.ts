@@ -48,6 +48,7 @@ export class Bosses {
   private readonly barName: HTMLSpanElement;
   private readonly barFill: HTMLDivElement;
   private shownHp = -1;
+  private shownStagger = false;
   private visible = false;
   private readonly chestGeo: { box: THREE.BufferGeometry; lid: THREE.BufferGeometry; band: THREE.BufferGeometry; lock: THREE.BufferGeometry };
   private readonly chestMats: { wood: THREE.Material; gold: THREE.Material };
@@ -134,6 +135,12 @@ export class Bosses {
       if (Math.abs(f - this.shownHp) > 0.001) {
         this.shownHp = f;
         this.barFill.style.width = `${(f * 100).toFixed(1)}%`;
+      }
+      // Stagger vises på sjefens livsmåler (lilla så lenge sjefen tar ekstra skade)
+      const staggered = this.current.ms.some((m) => !m.dead && m.staggerT > 0);
+      if (staggered !== this.shownStagger) {
+        this.shownStagger = staggered;
+        this.bar.classList.toggle('staggered', staggered);
       }
       // Forsvant den uten å dø (verden ryddet)? Da er den borte.
       if (this.current.ms.every((m) => !this.monsters.list.includes(m))) this.current = null;

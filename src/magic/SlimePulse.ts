@@ -1,8 +1,9 @@
 /**
  * Slim-trykkbølge (`slimePulse`): passivt kort som låses opp av Slimkongen /
- * The Slime King's Crown. Sender ut en grønn, elastisk slim-sjokkbølge rundt
- * magikeren når du tar skade eller blir omringet, som dytter, skader og bremser
- * monstrene rundt deg.
+ * The Slime King's Crown. Med jevne mellomrom (ventetiden til formelen, 5 s
+ * før kort) går en grønn, elastisk slim-ring ut rundt magikeren, som dytter,
+ * skader og bremser monstrene rundt deg. Bestemt med Petter: en fast takt, ikke
+ * noe som utløses av at du tar skade.
  */
 import * as THREE from 'three';
 import type { Particles } from '../fx/Particles';
@@ -20,10 +21,6 @@ export const SLIME_PULSE = tune('spells', 'SLIME_PULSE', {
   lift: 0.75,
   /** Hvor lenge monstrene bremses etter treff (s). */
   slowDuration: 2.5,
-  /** Avstand for automatisk utløsning når svermen omringer deg (m). */
-  surroundRadius: 2.5,
-  /** Minst så mange sverm-monstre helt inntil for å utløse automatisk. */
-  surroundCount: 3,
 } as const);
 
 const GREEN_BRIGHT = new THREE.Color('#a6ff96');
