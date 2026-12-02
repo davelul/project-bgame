@@ -1,7 +1,7 @@
 /**
- * Åpnes med `npm run meshy`: lærlingen som ferdig 3D-modell fra Meshy (den som
- * brukes i spillet) ved siden av den vi bygger i kode. Begge spiller samme
- * animasjon, så kropp, stil og bevegelser kan sammenlignes.
+ * Åpnes med `npm run meshy`: lærlingen slik han er i spillet (modellen fra
+ * Meshy) med alle bevegelsene og formlene sine. Figuren vi bygde i kode, som
+ * styrer bevegelsene, kan vises ved siden av.
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -118,7 +118,7 @@ for (const w of both) {
 const fxs = both.map((w) => new ApprenticeFx(w));
 for (const f of fxs) scene.add(f.group);
 let body: MeshyBody | null = null;
-let compare = true;
+let compare = false;
 function arrange(): void {
   old.group.visible = compare;
   fxs[0]!.group.visible = compare;
@@ -126,6 +126,19 @@ function arrange(): void {
   driver.group.position.x = compare ? GAP / 2 : 0;
 }
 arrange();
+
+/**
+ * Ligger to forhåndsvisninger på samme side (nye og forrige animasjoner ved
+ * siden av hverandre), sier de fra til hverandre om knappetrykk og kamera, så
+ * begge alltid viser det samme.
+ */
+const ME = Math.random().toString(36).slice(2);
+interface Shared {
+  from: string;
+  press?: number;
+  camera?: number[];
+}
+const share = (detail: Omit<Shared, 'from'>) => window.dispatchEvent(new CustomEvent<Shared>('preview-share', { detail: { from: ME, ...detail } }));
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -142,6 +155,22 @@ const CAMS: Record<Cam, { label: string; pos: [number, number, number]; target: 
   hands: { label: 'Hands & staff', pos: [-0.9, 1.25, -1.6], target: [0.2, 1.12, -0.15] },
 };
 let cam: Cam = 'body';
+let mirroring = false;
+controls.addEventListener('change', () => {
+  if (!mirroring) share({ camera: [...camera.position.toArray(), ...controls.target.toArray()] });
+});
+window.addEventListener('preview-share', (e) => {
+  const d = (e as CustomEvent<Shared>).detail;
+  if (d.from === ME) return;
+  if (d.press !== undefined) buttons[d.press]?.press();
+  if (d.camera) {
+    mirroring = true;
+    camera.position.fromArray(d.camera, 0);
+    controls.target.fromArray(d.camera, 3);
+    controls.update();
+    mirroring = false;
+  }
+});
 function setCam(c: Cam): void {
   cam = c;
   // Nærbildene følger den nye figuren
@@ -159,15 +188,20 @@ stats.id = 'stats';
 let slow = false;
 let spin = false;
 let paused = false;
-const buttons: { b: HTMLButtonElement; on: () => boolean }[] = [];
+const buttons: { b: HTMLButtonElement; on: () => boolean; press: () => void }[] = [];
 function button(label: string, on: () => boolean, click: () => void): HTMLButtonElement {
   const b = document.createElement('button');
   b.textContent = label;
-  b.addEventListener('click', () => {
+  const index = buttons.length;
+  const press = () => {
     click();
     refresh();
+  };
+  b.addEventListener('click', () => {
+    press();
+    share({ press: index });
   });
-  buttons.push({ b, on });
+  buttons.push({ b, on, press });
   return b;
 }
 function refresh(): void {
@@ -186,7 +220,16 @@ function section(title: string, ...bs: HTMLButtonElement[]): void {
  * Formlene slik de kastes i spillet: noen holdes inne (ildkule, kutt,
  * solstråle), så her spilles de som små forløp med ladingen som går opp.
  */
-type Spell = 'force' | 'fireball' | 'dimension' | 'eclipse' | 'solar';
+type Spell = 'force' | 'fireball' | 'dimension' | 'eclipse' | 'solar' | 'shield' | 'teleport' | 'meteor' | 'blackhole';
+/** De korte tryllebevegelsene (se CASTS i player/Wizard.ts), kastet stående slik at hele bevegelsen synes. */
+const quick = (label: string, kind: CastKind): { label: string; base: ClipName; length: number; run: (w: Apprentice, t: number, prev: number) => void } => ({
+  label,
+  base: 'idle',
+  length: 1.8,
+  run: (w, t, prev) => {
+    if (prev < 0.4 && t >= 0.4) w.cast(kind);
+  },
+});
 const SPELLS: Record<Spell, { label: string; base: ClipName; length: number; run: (w: Apprentice, t: number, prev: number) => void }> = {
   force: {
     label: 'Force Blast',
@@ -240,6 +283,10 @@ const SPELLS: Record<Spell, { label: string; base: ClipName; length: number; run
       if (prev < 3 && t >= 3) w.stopCast();
     },
   },
+  shield: quick('Shield', 'raise'),
+  teleport: quick('Teleport', 'snap'),
+  meteor: quick('Meteor', 'slam'),
+  blackhole: quick('Black Hole', 'claw'),
 };
 
 const bar = document.getElementById('bar')!;
@@ -256,8 +303,10 @@ const choose = (name: ClipName | Spell) => {
 };
 const KEYS: [string, ClipName | Spell][] = [
   ['I', 'idle'], ['1', 'walk'], ['2', 'run'], ['3', 'sprint'], ['B', 'backpedal'], ['4', 'jump'], ['5', 'hover'],
+  ['Z', 'rise'], ['X', 'fall'], ['C', 'land'],
   ['6', 'raise'], ['7', 'claw'], ['8', 'slam'], ['9', 'snap'], ['0', 'cut'],
   ['Q', 'force'], ['W', 'fireball'], ['E', 'dimension'], ['R', 'eclipse'], ['T', 'solar'],
+  ['Y', 'shield'], ['U', 'teleport'], ['O', 'meteor'], ['P', 'blackhole'],
 ];
 for (const [key, name] of KEYS) {
   const b = button('', () => chosen === name, () => choose(name));
@@ -274,23 +323,23 @@ window.addEventListener('keydown', (e) => {
 });
 
 section(
-  'New model',
+  'Model',
   button('Painted', () => body?.look === 'painted', () => body && (body.look = 'painted')),
   button('As exported', () => body?.look === 'original', () => body && (body.look = 'original')),
   button('Outline', () => !!body?.contour, () => body && (body.contour = !body.contour)),
 );
 section(
   'Staff',
-  button('New (Meshy)', () => body?.staff === 'meshy', () => body && (body.staff = 'meshy')),
-  button('Current', () => body?.staff === 'code', () => body && (body.staff = 'code')),
+  button('Meshy', () => body?.staff === 'meshy', () => body && (body.staff = 'meshy')),
+  button('Code-built', () => body?.staff === 'code', () => body && (body.staff = 'code')),
   button('None', () => body?.staff === 'none', () => body && (body.staff = 'none')),
 );
 section(
   'Walk & run from',
-  button('Meshy file', () => !!body?.mocap, () => body && (body.mocap = true)),
   button('Our code', () => !!body && !body.mocap, () => body && (body.mocap = false)),
+  button('Meshy file', () => !!body?.mocap, () => body && (body.mocap = true)),
 );
-section('Compare', button('Show current wizard', () => compare, () => ((compare = !compare), arrange(), setCam(cam))));
+section('Compare', button('Show code-built wizard', () => compare, () => ((compare = !compare), arrange(), setCam(cam))));
 section('Camera', ...(Object.keys(CAMS) as Cam[]).map((c) => button(CAMS[c].label, () => cam === c, () => setCam(c))));
 section(
   'Playback',
@@ -300,7 +349,7 @@ section(
 );
 panel.append(stats);
 const hint = document.createElement('small');
-hint.textContent = 'Left: the new model from Meshy. Right: the current wizard. Both play the same animation. Drag to look around, scroll to zoom.';
+hint.textContent = 'The wizard as he is in the game. Pick an animation or a spell at the bottom, or use the keys. Drag to look around, scroll to zoom.';
 panel.append(hint);
 const params = new URLSearchParams(location.search);
 if (params.get('ui') === '0') panel.style.display = bar.style.display = 'none';
