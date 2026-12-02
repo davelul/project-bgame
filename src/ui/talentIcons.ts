@@ -38,6 +38,9 @@ export const TALENT_ICONS: Record<TalentId, string> = {
   critMass: svg(
     `<polygon points="24,3 43,22 24,45 5,22" fill="#ff8a4a"/><polygon points="24,3 43,22 24,22" fill="#ffd166"/><polygon points="24,13 27,20 34,22 27,24 24,32 21,24 14,22 21,20" fill="#fff8d6"/>`,
   ),
+  staggeringBlows: svg(
+    `<circle cx="24" cy="26" r="13" fill="#ff8a4a"/><circle cx="24" cy="26" r="13" fill="none" stroke="#c9502a" stroke-width="2"/><path d="M17 21l5 5-5 5M31 21l-5 5 5 5" fill="none" stroke="#fff4cc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><polygon points="24,2 26,8 32,9 27,12 28,18 24,15 20,18 21,12 16,9 22,8" fill="#ffd166"/><polygon points="7,8 8.5,12 12.5,13 9,15 9.5,19 7,17 4.5,19 5,15 1.5,13 5.5,12" fill="#ffe9a8"/><polygon points="41,8 42.5,12 46.5,13 43,15 43.5,19 41,17 38.5,19 39,15 35.5,13 39.5,12" fill="#ffe9a8"/>`,
+  ),
   doubleCast: svg(
     `<path d="M4 44 L15 25" stroke="#ff8a4a" stroke-width="5" stroke-linecap="round" opacity=".6"/><path d="M22 38 L30 22" stroke="#ffd166" stroke-width="4" stroke-linecap="round" opacity=".6"/><circle cx="19" cy="20" r="10" fill="#ff8a4a"/><circle cx="16" cy="17" r="4" fill="#ffe9a8"/><circle cx="35" cy="14" r="8" fill="#ffd166"/><circle cx="33" cy="12" r="3" fill="#fff8d6"/>`,
   ),

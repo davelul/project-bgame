@@ -40,7 +40,9 @@ import { TeleportSounds } from './audio/TeleportSounds';
 import { SHIELD } from './magic/shieldMath';
 import { ShieldSounds } from './audio/ShieldSounds';
 import { HouseSounds } from './audio/HouseSounds';
-import { FIRE_CHARGE, FIRE_EXPLOSION, FIRE_PROPS, FORCE_EXPLOSION, METEOR, METEOR_EXPLOSION, shakeAt, type Explosion } from './magic/blast';
+import { FIRE_CHARGE, FIRE_EXPLOSION, FIRE_PROPS, FORCE_EXPLOSION, METEOR, METEOR_EXPLOSION, shakeAt, STAGGER, type Explosion } from './magic/blast';
+import { FireGround } from './magic/FireGround';
+import { FIRE_GROUND } from './magic/fireGroundMath';
 import { Meteor } from './magic/Meteor';
 import { BlackHole } from './magic/BlackHole';
 import { VoidSounds } from './audio/VoidSounds';
@@ -388,8 +390,6 @@ async function main(): Promise<void> {
   const stamina = new Stamina();
   const hud = new Hud();
   const healthSounds = new HealthSounds(audio);
-  /** Valgfri callback for passiv Slim-trykkbølge ved skade (settes etter svermen er opprettet). */
-  let onHurtPulse: (() => void) | null = null;
   /** Sekunder siden magikeren besvimte, eller -1 hvis våken. */
   let faintT = -1;
   let heartbeatT = 0;
@@ -435,7 +435,6 @@ async function main(): Promise<void> {
       leveling.announce('Close Call!');
       blast.burstAt(closeCallAt.set(player.feet.x, player.feet.y + 0.4, player.feet.z));
     }
-    onHurtPulse?.();
   }
   function faint(from?: THREE.Vector3, e: Explosion = FORCE_EXPLOSION): void {
     faintT = 0;
@@ -879,9 +878,27 @@ async function main(): Promise<void> {
 
   // Mot hus og ting gjør ildkula det samme som før, selv om smellet mot monstre er større
   const FIRE_PROP_BLAST: Explosion = { ...FIRE_EXPLOSION, ...FIRE_PROPS };
+  // Den brennende bakken etter en Fireball: skader alt som går i den (ikke magikeren)
+  const fireGround = new FireGround(sparks, {
+    groundAt: (x, z) => forest.terrain.heightAt(x, z),
+    wetAt: (x, z) => water.depthAt(x, z) > 0.05,
+  });
+  gfx.scene.add(fireGround.group);
+  const blazeAt = { k: 0, x: 0, y: 0, z: 0 };
   fireball.onImpact = (point) => {
     destruction.blast(point, FIRE_PROP_BLAST);
     onSplitCast?.(point, fireball.explosion);
+    // Bakken under smellet tar fyr (ikke hvis kula smalt høyt oppe i lufta, eller i vann)
+    if (point.y - forest.terrain.heightAt(point.x, point.z) <= FIRE_GROUND.maxHeight) {
+      const lit = fireGround.ignite(
+        point.x,
+        point.z,
+        FIRE_GROUND.radius * areaMul(build, 'fire') * bonus.areaMul,
+        FIRE_GROUND.dps * damageMul(build, 'fire') * bonus.damageMul * bonus.fireDamageMul,
+        FIRE_GROUND.duration * bonus.burnDurationMul,
+      );
+      if (!lit) water.steam(point.x, water.pool.level, point.z, 1.2);
+    }
     const c = player.feet;
     const dmg = selfBlastDamage(Math.hypot(point.x - c.x, point.y - (c.y + 0.9), point.z - c.z), FIRE_EXPLOSION) * bonus.selfDamageMul;
     if (dmg > 0 && shield.absorb(point, dmg)) return;
@@ -986,6 +1003,7 @@ async function main(): Promise<void> {
     playerAlive: true,
     groundAt: (x, z) => forest.terrain.heightAt(x, z),
     burningAt: (x, z) => wildfire.isBurningAt(x, z),
+    fireAt: (x, z) => fireGround.burnAt(x, z),
     hurtPlayer: (amount, from) => {
       if (faintT >= 0) return;
       // Inni Slimkongen når ingen andre monstre deg
@@ -1044,6 +1062,12 @@ async function main(): Promise<void> {
     else damageNumbers.add(x, y, z, lost, element);
   };
   gfx.scene.add(swarm.group);
+  // Monstre som brenner slipper glør
+  const emberColors = [new THREE.Color('#ffd43b'), new THREE.Color('#ff7b1a'), new THREE.Color('#d92b1a')];
+  const shedEmber = (x: number, y: number, z: number, spread = 0.25): void => {
+    sparks.spawn({ x: x + (Math.random() - 0.5) * spread, y, z: z + (Math.random() - 0.5) * spread, vx: (Math.random() - 0.5) * 0.9, vy: 1.2 + Math.random() * 1.8, vz: (Math.random() - 0.5) * 0.9, color: emberColors[Math.floor(Math.random() * 3)]!, life: 0.35 + Math.random() * 0.4, size: 0.08 + Math.random() * 0.06, gravity: -2, drag: 1.2 });
+  };
+  swarm.onBurning = (x, y, z) => shedEmber(x, y, z);
   blastListeners.push((point, e) => swarm.blast(point, e, blastMods()));
   // Silkesone (The Spider's Silk) og Slim-trykkbølge (Slime Pulse passivt kort)
   const silkTrail = new SilkTrail();
@@ -1068,7 +1092,6 @@ async function main(): Promise<void> {
     monsters.blast(slimePulseAt, exp, mods);
     swarm.slowInRadius(player.feet.x, player.feet.z, radius, SLIME_PULSE.slowDuration);
   }
-  onHurtPulse = () => triggerSlimePulse();
   onSplitCast = (point, base) => {
     if (bonus.splitCastChance <= 0 || Math.random() >= bonus.splitCastChance) return;
     const a = Math.random() * Math.PI * 2;
@@ -1110,6 +1133,7 @@ async function main(): Promise<void> {
       return hit;
     },
     burningAt: (x, z) => wildfire.isBurningAt(x, z),
+    fireAt: (x, z) => fireGround.burnAt(x, z),
     hurtPlayer: (amount, from) => monsterWorld.hurtPlayer(amount, from),
     shield: null,
     slowAt: (x, z) => silkTrail.slowAt(x, z),
@@ -1251,7 +1275,7 @@ async function main(): Promise<void> {
       if (next !== undefined) spells.selected = next;
     }
     wheel.setKnown(spells.known);
-    blast.explosion = { ...FORCE_EXPLOSION, damage: FORCE_EXPLOSION.damage * damageMul(build, 'force') * bonus.damageMul * bonus.forceDamageMul, radius: FORCE_EXPLOSION.radius * areaMul(build, 'force') * bonus.areaMul * bonus.forceAreaMul, damageReach: FORCE_EXPLOSION.damageReach * areaMul(build, 'force') * bonus.areaMul * bonus.forceAreaMul };
+    blast.explosion = { ...FORCE_EXPLOSION, damage: FORCE_EXPLOSION.damage * damageMul(build, 'force') * bonus.damageMul * bonus.forceDamageMul, radius: FORCE_EXPLOSION.radius * areaMul(build, 'force') * bonus.areaMul * bonus.forceAreaMul, damageReach: FORCE_EXPLOSION.damageReach * areaMul(build, 'force') * bonus.areaMul * bonus.forceAreaMul, stagger: { bonus: STAGGER.bonus + bonus.staggerBonus, seconds: STAGGER.seconds } };
     fireball.explosion = { ...FIRE_EXPLOSION, damage: FIRE_EXPLOSION.damage * damageMul(build, 'fire') * bonus.damageMul * bonus.fireDamageMul, radius: FIRE_EXPLOSION.radius * areaMul(build, 'fire') * bonus.areaMul, damageReach: FIRE_EXPLOSION.damageReach * areaMul(build, 'fire') * bonus.areaMul };
     fireCast.chargeMul = chargeMul(build, 'fire');
     solarBeam.damageMul = damageMul(build, 'solarBeam') * bonus.damageMul;
@@ -1587,6 +1611,7 @@ async function main(): Promise<void> {
     damageNumbers.clear();
     silkTrail.clear();
     slimePulseFx.clear();
+    fireGround.clear();
     stopSolarBeam(true);
     if (solarIndex >= 0) spells.setCooldown(solarIndex, 0);
     shield.lower(false, true);
@@ -1628,6 +1653,7 @@ async function main(): Promise<void> {
   survival.onStop = () => {
     silkTrail.clear();
     slimePulseFx.clear();
+    fireGround.clear();
     stopSolarBeam(true);
     if (solarIndex >= 0) spells.setCooldown(solarIndex, 0);
     shield.lower(false, true);
@@ -2256,9 +2282,11 @@ async function main(): Promise<void> {
         const idx = WHEEL_SPELL_INDICES[i];
         if (awake && idx !== undefined && input.pressed(a)) selectSpell(idx);
       });
-      // Passiv Slim-trykkbølge: utløses også automatisk hvis svermen omringer deg
+      // Passiv Slim-trykkbølge: en ring i fast takt (ventetiden til formelen), så lenge det er noe innenfor rekkevidde
       if (awake && slimePulseIndex >= 0 && knows(build, 'slimePulse') && spells.ready(slimePulseIndex)) {
-        if (swarm.countNear(player.feet.x, player.feet.z, SLIME_PULSE.surroundRadius) >= SLIME_PULSE.surroundCount) triggerSlimePulse();
+        const reach = SLIME_PULSE.radius * areaMul(build, 'slimePulse') * bonus.areaMul;
+        const f = player.feet;
+        if (swarm.countNear(f.x, f.z, reach) > 0 || monsters.list.some((m) => !m.dead && Math.hypot(m.centre().x - f.x, m.centre().z - f.z) < reach + m.radius)) triggerSlimePulse();
       }
       input.endFrame();
 
@@ -2275,6 +2303,7 @@ async function main(): Promise<void> {
       const hole = blackHole.pullInfo();
       if (hole) swarm.pull(hole.centre, hole.scale, dt, VOID.reach * reachMul(build, 'void'));
       fireball.fixedUpdate(dt);
+      fireGround.fixedUpdate(dt);
       water.fixedUpdate(dt);
       monsterWorld.playerAlive = faintT < 0 && !health.dead;
       monsters.fixedUpdate(dt, monsterWorld);
@@ -2421,6 +2450,12 @@ async function main(): Promise<void> {
         }
       }
       fireball.update(frameDt, alpha);
+      fireGround.update(playing ? frameDt : 0);
+      // Gresset der det brenner svis svart og brenner ned
+      paintUniforms.uGrassBurnCount.value = fireGround.scorch(paintUniforms.uGrassBurn.value);
+      // Brannen høres fra flekken som er nærmest
+      fireGround.loudest(player.feet.x, player.feet.z, blazeAt);
+      fireSounds.setBlaze(playing ? blazeAt.k * 0.55 : 0, blazeAt.x, blazeAt.y, blazeAt.z, frameDt);
       if (solarBeam.active) {
         wizard.turnTo(rig.yaw);
         wizard.who.castLevel = solarBeam.animLevel;
@@ -2527,6 +2562,14 @@ async function main(): Promise<void> {
       forest.pond.update(time, frameDt, feet.x, feet.z);
       water.update(frameDt);
       monsters.update(frameDt, gfx.camera);
+      // De store som brenner slipper også glør
+      if (playing) {
+        for (const m of monsters.list) {
+          if (m.dead || m.burnT <= 0 || Math.random() > frameDt * 14) continue;
+          const c = m.centre();
+          shedEmber(c.x, c.y + (Math.random() - 0.3) * m.radius, c.z, m.radius * 1.6);
+        }
+      }
       // Svermen og bølgene står stille i pausen og menyen
       if (playing) {
         swarmWorld.playerAlive = faintT < 0 && !health.dead;
@@ -2628,7 +2671,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, eclipse, eclipseFx, wheel, picker, health, stamina, silkTrail, slimePulseFx, hud, hurt, getRagdoll: () => ragdoll, setMood: (seconds: number | null) => (moodPreview = seconds), ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, eclipse, eclipseFx, wheel, picker, health, stamina, silkTrail, slimePulseFx, fireGround, hud, hurt, getRagdoll: () => ragdoll, setMood: (seconds: number | null) => (moodPreview = seconds), ready: true };
 }
 
 main().catch((err) => {

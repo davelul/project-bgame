@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FORCE_EXPLOSION, blastImpulse, Cooldown } from './blast';
+import { FORCE_EXPLOSION, STAGGER, blastImpulse, Cooldown } from './blast';
 
 const c = { x: 0, y: 0, z: 0 };
 
@@ -45,5 +45,12 @@ describe('Cooldown', () => {
     expect(cd.ready).toBe(false);
     cd.update(0.25);
     expect(cd.trigger()).toBe(true);
+  });
+});
+
+describe('Stagger', () => {
+  it('tallene fra planen: +20 % skade i 3 s', () => {
+    expect(STAGGER.bonus).toBeCloseTo(0.2);
+    expect(STAGGER.seconds).toBe(3);
   });
 });

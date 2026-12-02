@@ -97,6 +97,10 @@ export const paintUniforms = {
   uPaintEye: { value: new THREE.Vector3() },
   /** Løv: andel dotter (grafikkvalg), andel langt unna, og avstandene der uttynningen starter og er ferdig (m). */
   uLeafLod: { value: new THREE.Vector4(1, 0.32, 28, 95) },
+  /** Der bakken brenner eller er svidd (FireGround): x, z, radius og hvor svidd (0–1). Gresset der er svart og kort. */
+  uGrassBurn: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
+  /** Hvor mange av plassene over som er i bruk (0 = gresset slipper å regne på det). */
+  uGrassBurnCount: { value: 0 },
 };
 
 const VERT_PARS = /* glsl */ `
@@ -132,7 +136,10 @@ const VERT_PARS = /* glsl */ `
     varying float vBladeY;
     varying vec2 vPatch;
     varying float vPaintGust;
+    varying float vGrassBurn;
     uniform vec3 uPaintEye;
+    uniform vec4 uGrassBurn[8];
+    uniform int uGrassBurnCount;
   #endif
   varying float vPaintDepth;
   varying float vPaintRand;
@@ -257,6 +264,15 @@ const VERT_BEGIN = /* glsl */ `
       }
       #endif
       vPatch = paintWp.xz;
+      // Brennende bakke: gresset svis svart og brenner ned, med en ujevn kant
+      vGrassBurn = 0.0;
+      for (int bi = 0; bi < 8; bi++) {
+        if (bi >= uGrassBurnCount) break;
+        vec4 fb = uGrassBurn[bi];
+        float fd = distance(paintWp.xz, fb.xy) / max(fb.z, 0.01) + (aBlade.y - 0.5) * 0.12;
+        vGrassBurn = max(vGrassBurn, fb.w * (1.0 - smoothstep(0.84, 0.98, fd)));
+      }
+      transformed.y *= 1.0 - 0.68 * vGrassBurn;
       float g = paintGust(paintWp.xz, aBlade.y) * 0.5 + 0.35;
       vPaintGust = g;
       float bend = aBlade.x * aBlade.x * aBlade.z * uWind.z;
@@ -325,6 +341,7 @@ const FRAG_PARS = /* glsl */ `
     varying float vBladeY;
     varying vec2 vPatch;
     varying float vPaintGust;
+    varying float vGrassBurn;
   #endif
   uniform float uTime;
   uniform vec3 uWind;
@@ -483,6 +500,10 @@ const FRAG_OUT = /* glsl */ `
   vec3 tint = mix(ambTint, sunTint, clamp(tone * 1.2, 0.0, 1.0) * paintLit);
   // Brent: svart og sotete
   col = mix(col, vec3(0.085, 0.075, 0.07) * (0.55 + tone * 0.9), uPaintChar);
+  #ifdef PAINT_GRASS
+    // Svidd av den brennende bakken
+    col = mix(col, vec3(0.085, 0.07, 0.06) * (0.6 + tone * 0.8), min(1.0, vGrassBurn * 1.2));
+  #endif
   vec3 outgoingLight = col * tint + palMid * paintExtra * 0.6 + totalEmissiveRadiance;
   #ifdef PAINT_GLOSS
   {

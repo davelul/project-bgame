@@ -9,6 +9,7 @@ import type { Rng } from '../core/random';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Particles } from '../fx/Particles';
 import type { DamageElement } from '../fx/damageMath';
+import { FIRE_GROUND } from '../magic/fireGroundMath';
 import { decideMode, MONSTERS, type MonsterMode, type Senses, type Vec3 } from './monsterMath';
 
 export type MonsterKind = 'slime' | 'troll' | 'spider' | 'king' | 'spiderBoss' | 'egg' | 'trollBoss' | 'leshy' | 'glutton';
@@ -23,6 +24,8 @@ export interface MonsterWorld {
   groundAt(x: number, z: number): number;
   /** Brenner det i gresset her? */
   burningAt(x: number, z: number): boolean;
+  /** Brennende bakke etter en Fireball: skade per sekund ved (x, z), 0 der det ikke brenner. */
+  fireAt?(x: number, z: number): number;
   /** Gjør skade på magikeren fra `from`. */
   hurtPlayer(amount: number, from: THREE.Vector3): void;
   /** Magikeren går tregere akkurat nå (andel av vanlig fart, f.eks. i slim). */
@@ -88,12 +91,19 @@ export abstract class Monster {
   }
   /** Et sjefsmonster: tåler mye, kan ikke spises av det svarte hullet, og kuttet tar bare en bit. */
   boss = false;
+  /** Stagger: tar `staggerMul` ganger så mye skade fra alt så lenge (s). */
+  staggerT = 0;
+  staggerMul = 1;
+  /** Brenner videre så lenge (s), med så mye skade per sekund. */
+  burnT = 0;
+  burnDps = 0;
   protected attackT = 0;
   protected flashT = 0;
   protected barT = 0;
   protected readonly materials: (THREE.MeshStandardMaterial | THREE.MeshLambertMaterial)[] = [];
   private readonly bar = new THREE.Group();
   private readonly barFill: THREE.Mesh;
+  private barStaggered = false;
 
   constructor(
     readonly body: RAPIER.RigidBody,
@@ -128,6 +138,8 @@ export abstract class Monster {
   /** Tar skade. Gir true hvis det døde av det. */
   damage(amount: number, element: DamageElement = 'physical', dot = false): boolean {
     if (this.dead || amount <= 0) return false;
+    // Stagger: alt gjør mer skade en liten stund etter et Force Blast
+    if (this.staggerT > 0) amount *= this.staggerMul;
     Monster.onDamaged?.(this, Math.min(amount, Math.max(0, this.hp)), element, dot);
     this.hp -= amount;
     this.flashT = 0.18;
@@ -160,7 +172,19 @@ export abstract class Monster {
     const dist = this.distanceToPlayer(w);
     this.mode = decideMode(this.mode, dist, this.senses, w.playerAlive);
     this.attackT -= dt;
-    if (w.burningAt(c.x, c.z) && c.y - w.groundAt(c.x, c.z) < this.radius * 2 + 0.3) this.damage(MONSTERS.burn * dt, 'fire', true);
+    this.staggerT = Math.max(0, this.staggerT - dt);
+    const low = c.y - w.groundAt(c.x, c.z) < this.radius * 2 + 0.3;
+    if (low && w.burningAt(c.x, c.z)) this.damage(MONSTERS.burn * dt, 'fire', true);
+    // Brennende bakke: tar fyr, og brenner litt videre etter at det har kommet seg ut
+    const fire = low && w.fireAt ? w.fireAt(c.x, c.z) : 0;
+    if (fire > 0) {
+      this.burnT = FIRE_GROUND.linger;
+      this.burnDps = fire;
+    }
+    if (this.burnT > 0) {
+      this.burnT = Math.max(0, this.burnT - dt);
+      if (this.damage(this.burnDps * dt, 'fire', true)) return;
+    }
     this.think(dt, w, dist);
   }
 
@@ -180,6 +204,13 @@ export abstract class Monster {
     this.flashT = Math.max(0, this.flashT - dt);
     const f = this.flashT / 0.18;
     for (const m of this.materials) m.emissiveIntensity = (m.userData.glow ?? 0) + f * 0.9;
+    // Stagger vises på livsmåleren: den blir lilla så lenge monsteret tar ekstra skade
+    const staggered = this.staggerT > 0;
+    if (staggered !== this.barStaggered) {
+      this.barStaggered = staggered;
+      (this.barFill.material as THREE.MeshBasicMaterial).color.set(staggered ? '#b9a2ff' : '#ff5f6d');
+    }
+    if (staggered) this.barT = Math.max(this.barT, 0.2);
     // Livsmåleren vender mot kameraet
     this.barT -= dt;
     this.bar.visible = this.barT > 0 && !this.dead;

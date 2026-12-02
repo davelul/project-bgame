@@ -14,6 +14,10 @@ import { CutMagic } from '../magic/CutMagic';
 import { CUT } from '../magic/cutMath';
 import { Fireball } from '../magic/Fireball';
 import { FireCast } from '../magic/FireCast';
+import { FireGround } from '../magic/FireGround';
+import { FIRE_GROUND } from '../magic/fireGroundMath';
+import { FORCE_EXPLOSION, STAGGER } from '../magic/blast';
+import { blastListeners } from '../magic/push';
 import { ForceBlast } from '../magic/ForceBlast';
 import { SolarBeam } from '../magic/SolarBeam';
 import { PostFx } from '../render/PostFx';
@@ -100,6 +104,19 @@ scene.add(blast.group);
 const fireball = new Fireball(physics, quiet as unknown as FireSounds, self);
 const fireCast = new FireCast();
 scene.add(fireball.group, fireCast.group);
+// Den brennende bakken etter en Fireball (bakken her er flat)
+const emberSparks = new Particles(1500, true);
+const fireGround = new FireGround(emberSparks, { groundAt: () => 0 });
+scene.add(fireGround.group, emberSparks.points);
+fireball.onImpact = (point) => {
+  if (point.y <= FIRE_GROUND.maxHeight) fireGround.ignite(point.x, point.z, FIRE_GROUND.radius, FIRE_GROUND.dps, FIRE_GROUND.duration);
+};
+// Force Blast gir Stagger, og smellene skader monstrene i flokk-scenene
+blast.explosion = { ...FORCE_EXPLOSION, stagger: { bonus: STAGGER.bonus, seconds: STAGGER.seconds } };
+blastListeners.push((point, e) => {
+  swarm.blast(point, e);
+  monsters.blast(point, e);
+});
 const solarSparks = new Particles(1200, true);
 const solarBeam = new SolarBeam(physics, quiet as unknown as SolarBeamSounds, solarSparks, self);
 scene.add(solarBeam.group, solarSparks.points);
@@ -122,8 +139,8 @@ solarBeam.onTick = (from, to, radius, dmg, push) => {
 };
 const HOME = new THREE.Vector3();
 const nothing = () => {};
-const monsterWorld: MonsterWorld = { physics, rng: Math.random, player: HOME, playerAlive: false, groundAt: () => 0, burningAt: () => false, hurtPlayer: nothing, slowPlayer: nothing, knockPlayer: nothing, playerMaxHp: 100, grabPlayer: () => false, hurtHeld: nothing, holdAt: nothing, releasePlayer: nothing, goo, dust: goo, shake: nothing };
-const swarmWorld: SwarmWorld = { player: HOME, playerAlive: false, groundAt: () => 0, blockedAt: () => false, burningAt: () => false, hurtPlayer: nothing, shield: null };
+const monsterWorld: MonsterWorld = { physics, rng: Math.random, player: HOME, playerAlive: false, groundAt: () => 0, burningAt: () => false, fireAt: (x, z) => fireGround.burnAt(x, z), hurtPlayer: nothing, slowPlayer: nothing, knockPlayer: nothing, playerMaxHp: 100, grabPlayer: () => false, hurtHeld: nothing, holdAt: nothing, releasePlayer: nothing, goo, dust: goo, shake: nothing };
+const swarmWorld: SwarmWorld = { player: HOME, playerAlive: false, groundAt: () => 0, blockedAt: () => false, burningAt: () => false, fireAt: (x, z) => fireGround.burnAt(x, z), hurtPlayer: nothing, shield: null };
 function populate(): void {
   monsters.clear();
   swarm.clear();
@@ -292,7 +309,7 @@ function populateWide(): void {
 }
 
 // --- Regissøren ---------------------------------------------------------------------
-type Spell = 'force' | 'fire' | 'fizzle' | 'cutSide' | 'cutDiagonal' | 'cutDown' | 'eclipse' | 'eclipseBreak' | 'solar';
+type Spell = 'force' | 'forcePack' | 'fire' | 'firePack' | 'fizzle' | 'cutSide' | 'cutDiagonal' | 'cutDown' | 'eclipse' | 'eclipseBreak' | 'solar';
 let spell: Spell = 'force';
 let running = false;
 let again = 0.6;
@@ -301,7 +318,21 @@ let release = -1;
 let held = -1;
 /** Sikter han i bakken foran steinen (for å vise svimerket)? */
 let atGround = false;
-const aimPoint = () => (atGround ? aim.set(0, 0, -6.5) : aim.copy(TARGET).setY(1.25));
+/** Flokk-scenene (brennende bakke, Stagger) sikter alltid i bakken, midt i flokken. */
+const PACK_AT = new THREE.Vector3(0, 0, -7.5);
+const packScene = () => spell === 'firePack' || spell === 'forcePack';
+const isFire = () => spell === 'fire' || spell === 'firePack';
+const aimPoint = () => (packScene() ? aim.copy(PACK_AT) : atGround ? aim.set(0, 0, -6.5) : aim.copy(TARGET).setY(1.25));
+/** En flokk seige sverm-monstre rundt siktepunktet, så brannen og Stagger kan ses på dem. */
+function spawnPack(): void {
+  swarm.clear();
+  const kinds = ['slimeling', 'spiderling', 'beetle'] as const;
+  for (let i = 0; i < 46; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const d = Math.sqrt(Math.random()) * 8.5;
+    swarm.spawn(kinds[i % 3]!, PACK_AT.x + Math.cos(a) * d, 0, PACK_AT.z + Math.sin(a) * d, spell === 'firePack' ? 14 : 9);
+  }
+}
 const chest = new THREE.Vector3();
 const tip = new THREE.Vector3();
 const palm = new THREE.Vector3();
@@ -314,9 +345,10 @@ function castForce(): void {
 }
 function direct(dt: number, real: number): void {
   again -= dt;
-  if (spell === 'force' && again <= 0) {
+  if ((spell === 'force' || spell === 'forcePack') && again <= 0) {
+    if (spell === 'forcePack' && swarm.countNear(PACK_AT.x, PACK_AT.z, 12) < 16) spawnPack();
     castForce();
-    again = 1.4;
+    again = spell === 'forcePack' ? 4.2 : 1.4;
   }
   if (release >= 0) {
     release -= dt;
@@ -327,16 +359,17 @@ function direct(dt: number, real: number): void {
     }
   }
   // Ildkula: knappen holdes til flammen er under kontroll (og litt til), eller slippes for tidlig
-  if ((spell === 'fire' || spell === 'fizzle') && again <= 0 && !fireCast.busy) {
+  if ((isFire() || spell === 'fizzle') && again <= 0 && !fireCast.busy) {
+    if (spell === 'firePack' && swarm.countNear(PACK_AT.x, PACK_AT.z, 12) < 16) spawnPack();
     fireCast.begin();
     who.cast('charge');
     held = 0;
-    again = spell === 'fire' ? 3.4 : 2.2;
+    again = spell === 'firePack' ? 8.5 : spell === 'fire' ? 3.4 : 2.2;
   }
   if (held >= 0) {
     held += dt;
     who.castLevel = fireCast.level;
-    if (held >= (spell === 'fire' ? 1.35 : 0.42) || (spell !== 'fire' && spell !== 'fizzle')) {
+    if (held >= (isFire() ? 1.35 : 0.42) || (!isFire() && spell !== 'fizzle')) {
       held = -1;
       if (fireCast.ready) {
         fireCast.release();
@@ -531,12 +564,19 @@ const choose = (name: Spell) => {
     monsters.clear();
     swarm.clear();
   }
+  fireGround.clear();
+  if (name === 'firePack' || name === 'forcePack') {
+    spawnPack();
+    if (cam !== 'side' && cam !== 'behind') setCam('side');
+  }
   refresh();
 };
 const KEYS: [string, Spell, string][] = [
   ['1', 'force', 'Force Blast'],
   ['2', 'fire', 'Fireball'],
   ['3', 'fizzle', 'Fireball: let go too early'],
+  ['0', 'firePack', 'Fireball: burning ground'],
+  ['p', 'forcePack', 'Force Blast: Stagger'],
   ['4', 'cutSide', 'Cut: sideways'],
   ['5', 'cutDiagonal', 'Cut: diagonal'],
   ['6', 'cutDown', 'Cut: overhead'],
@@ -606,6 +646,10 @@ function step(real: number): void {
   solarSparks.setViewportHeight(view.clientHeight, camera.fov);
   blast.update(dt, fixed * 60);
   fireball.update(dt, fixed * 60);
+  fireGround.fixedUpdate(dt);
+  fireGround.update(dt);
+  emberSparks.update(dt);
+  emberSparks.setViewportHeight(view.clientHeight, camera.fov);
 }
 
 const post = new PostFx(renderer);

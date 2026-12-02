@@ -7,6 +7,7 @@ import type { DamageElement } from '../fx/damageMath';
 import { strokeDistance } from '../magic/cutMath';
 import { segmentPointDistanceSq } from '../magic/solarBeamMath';
 import { pullAccel, VOID } from '../magic/voidMath';
+import { FIRE_GROUND } from '../magic/fireGroundMath';
 import { blastDamage, inStroke, MONSTERS, type Vec3 } from './monsterMath';
 import { curve, tube } from '../player/apprentice/build';
 import { solidPaint } from '../world/painted/paint';
@@ -22,6 +23,8 @@ export interface SwarmWorld {
   /** Står det noe her (tre, stein, vegg, dypt vann)? */
   blockedAt(x: number, z: number): boolean;
   burningAt(x: number, z: number): boolean;
+  /** Brennende bakke etter en Fireball: skade per sekund ved (x, z), 0 der det ikke brenner. */
+  fireAt?(x: number, z: number): number;
   hurtPlayer(amount: number, from: THREE.Vector3): void;
   /** Skjoldet rundt magikeren, hvis det står. */
   shield: { x: number; y: number; z: number; r: number } | null;
@@ -84,6 +87,15 @@ export class Swarm {
   private readonly phase = new Float32Array(this.cap);
   private readonly flash = new Float32Array(this.cap);
   private readonly slowT = new Float32Array(this.cap);
+  /** Brenner videre så lenge (s), med så mye skade per sekund. */
+  private readonly burnT = new Float32Array(this.cap);
+  private readonly burnDps = new Float32Array(this.cap);
+  /** Stagger: tar mer skade fra alt så lenge (s). */
+  private readonly staggerT = new Float32Array(this.cap);
+  /** Skadefaktoren mens et monster er i Stagger (settes av smellet som ga den). */
+  private staggerMul = 1;
+  /** Et monster som brenner slipper en glo (kalles av og til, for effekten). */
+  onBurning?: (x: number, y: number, z: number) => void;
   private readonly atk = new Float32Array(this.cap);
   private readonly yaw = new Float32Array(this.cap);
   private readonly color = new Uint8Array(this.cap);
@@ -209,6 +221,9 @@ export class Swarm {
     this.phase[i] = rng() * 100;
     this.flash[i] = 0;
     this.slowT[i] = 0;
+    this.burnT[i] = 0;
+    this.burnDps[i] = 0;
+    this.staggerT[i] = 0;
     this.atk[i] = rng() * SWARM[kind].hitEvery;
     this.yaw[i] = rng() * Math.PI * 2;
     this.color[i] = Math.floor(rng() * PALETTES[kind].length);
@@ -316,9 +331,12 @@ export class Swarm {
 
   private damage(i: number, amount: number, element: DamageElement = 'physical', dot = false): void {
     if (amount <= 0) return;
+    // Stagger: alt gjør mer skade en liten stund etter et Force Blast
+    if (this.staggerT[i]! > 0) amount *= this.staggerMul;
     this.onDamaged?.(this.px[i]!, this.centreY(i) + this.spec(i).radius, this.pz[i]!, Math.min(amount, Math.max(0, this.hp[i]!)), element, dot ? i : -1);
     this.hp[i]! -= amount;
-    this.flash[i] = 1;
+    // Brann og annen skade over tid blinker ikke hvitt (monsteret gløder i stedet)
+    if (!dot) this.flash[i] = 1;
   }
 
   /** Står det noe her? Husker svaret en stund, så vi slipper å spørre fysikken hele tiden. */
@@ -369,7 +387,10 @@ export class Swarm {
       this.vz[i]! += (dz / h) * k;
       this.vy[i] = Math.max(this.vy[i]!, k * (0.35 + e.lift * 0.3));
       this.air[i] = 1;
+      // Satt etter skaden, så smellet selv ikke får bonusen
+      if (e.stagger) this.staggerT[i] = Math.max(this.staggerT[i]!, e.stagger.seconds);
     }
+    if (e.stagger) this.staggerMul = 1 + e.stagger.bonus;
     for (const i of hit) if (this.hp[i]! <= 0) this.kill(i);
   }
 
@@ -547,6 +568,7 @@ export class Swarm {
     const dead: number[] = [];
     const gone: number[] = [];
     let near = 0;
+    const fire = !!w.fireAt;
     let nearSpiders = 0;
     for (let a = 0; a < this.count; a++) {
       const i = this.active[a]!;
@@ -569,6 +591,7 @@ export class Swarm {
       let vx = this.vx[i]!;
       let vz = this.vz[i]!;
       if (this.slowT[i]! > 0) this.slowT[i] = Math.max(0, this.slowT[i]! - dt);
+      if (this.staggerT[i]! > 0) this.staggerT[i] = Math.max(0, this.staggerT[i]! - dt);
       if (this.air[i]) {
         // Kastet opp i lufta: faller, og styrer ikke selv
         this.vy[i]! -= g * dt;
@@ -701,6 +724,19 @@ export class Swarm {
 
       // Står i flammene
       if (!this.air[i] && w.burningAt(x, z)) this.damage(i, MONSTERS.burn * dt, 'fire', true);
+      // Brennende bakke: tar fyr, og brenner litt videre etter at den har kommet seg ut
+      if (fire && !this.air[i]) {
+        const dps = w.fireAt!(x, z);
+        if (dps > 0) {
+          this.burnT[i] = FIRE_GROUND.linger;
+          this.burnDps[i] = dps;
+        }
+      }
+      if (this.burnT[i]! > 0) {
+        this.burnT[i] = Math.max(0, this.burnT[i]! - dt);
+        this.damage(i, this.burnDps[i]! * dt, 'fire', true);
+        if (this.onBurning && Math.random() < dt * 5) this.onBurning(x, this.centreY(i), z);
+      }
       if (this.hp[i]! <= 0) dead.push(i);
     }
     for (const i of gone) this.release(i);
@@ -794,7 +830,8 @@ export class Swarm {
       cols[k]![co + 1] = col.g;
       cols[k]![co + 2] = col.b;
       anims[k]![c * 3] = ph;
-      anims[k]![c * 3 + 1] = this.flash[i]!;
+      // Blinket (0–1), pluss 2 hvis den brenner og 4 hvis den er i Stagger (pakkes ut i tegningen)
+      anims[k]![c * 3 + 1] = Math.min(0.999, this.flash[i]!) + (this.burnT[i]! > 0 ? 2 : 0) + (this.staggerT[i]! > 0 ? 4 : 0);
       anims[k]![c * 3 + 2] = 0;
     }
     // De døde: slimet klaskes ut til en dam, de andre velter over på ryggen og krøller beina
@@ -1164,9 +1201,10 @@ const SWARM_VERT_PARS = /* glsl */ `
   attribute float aTint;
   attribute float aPart;
   attribute vec3 aHip;
-  attribute vec3 aAnim; // takt, blink ved treff, død (0–1)
+  attribute vec3 aAnim; // takt, blink ved treff (+2 brenner, +4 Stagger), død (0–1)
   uniform vec2 uGait;
   varying float vFlash;
+  varying vec2 vStatus; // brenner (med flakking), Stagger
 `;
 
 /** Beina går (annethvert i takt, svinger frem i lufta og skyver bak langs bakken), og krøller seg når den dør. */
@@ -1189,7 +1227,9 @@ const SWARM_VERT_ANIM = /* glsl */ `
     // Slim: hele klatten skvulper litt
     transformed.xz *= 1.0 + sin(aAnim.x * 2.3 + position.y * 9.0) * 0.035;
   }
-  vFlash = aAnim.y;
+  float state = floor(aAnim.y * 0.5);
+  vFlash = aAnim.y - state * 2.0;
+  vStatus = vec2(mod(state, 2.0) * (0.72 + 0.28 * sin(aAnim.x * 7.0 + position.y * 11.0)), step(2.0, state));
 `;
 
 /** Malt materiale med farge per monster, bein som går og hvitt blink når de blir truffet. */
@@ -1216,8 +1256,14 @@ function swarmMaterial(kind: SwarmKind): THREE.MeshLambertMaterial {
         #endif`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vFlash;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.93, 0.85) * vFlash * 0.9;');
+      .replace('#include <common>', '#include <common>\nvarying float vFlash;\nvarying vec2 vStatus;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        totalEmissiveRadiance += vec3(1.0, 0.93, 0.85) * vFlash * 0.9;
+        // Brenner: gløder oransje og flakker. Stagger: et kaldt, lilla skjær
+        totalEmissiveRadiance += vec3(1.0, 0.42, 0.08) * vStatus.x * 0.6 + vec3(0.5, 0.42, 1.0) * vStatus.y * 0.42;`,
+      );
   };
   mat.customProgramCacheKey = () => `swarm-${kind}-${paintKey}`;
   return mat;

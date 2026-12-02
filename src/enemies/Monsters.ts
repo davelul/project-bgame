@@ -380,6 +380,11 @@ export class Monsters {
       const isCrit = critChance > 0 && Math.random() < critChance;
       if (isCrit) dmg *= critMul;
       m.damage(dmg, isCrit ? 'crit' : e.element);
+      // Satt etter skaden, så smellet selv ikke får bonusen
+      if (e.stagger) {
+        m.staggerT = Math.max(m.staggerT, e.stagger.seconds);
+        m.staggerMul = 1 + e.stagger.bonus;
+      }
     }
     this.webs.blast(point, e);
   }

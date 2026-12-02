@@ -139,6 +139,17 @@ describe('oppgraderingstreet (Damage | Survival | Utility)', () => {
     expect(b.maxHpBonus).toBe(5 * TALENT_FX.vitality + 5 * TALENT_FX.vitality2);
   });
 
+  it('Stagger og brennende bakke blir sterkere med talentene', () => {
+    const m = newMeta();
+    expect(metaBonus(m).staggerBonus).toBe(0);
+    expect(metaBonus(m).burnDurationMul).toBe(1);
+    m.talents = { staggeringBlows: 3, fireMastery: 5 };
+    const b = metaBonus(m);
+    expect(b.staggerBonus).toBeCloseTo(3 * TALENT_FX.staggeringBlows);
+    expect(b.burnDurationMul).toBeCloseTo(1 + 5 * TALENT_FX.fireBurnTime);
+    expect(TALENTS.find((t) => t.id === 'staggeringBlows')!.max).toBe(3);
+  });
+
   it('nullstilles gratis', () => {
     const m = newMeta();
     m.level = 5;

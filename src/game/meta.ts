@@ -35,6 +35,7 @@ export type TalentId =
   | 'passiveMastery'
   | 'giantBreaker'
   | 'critMass'
+  | 'staggeringBlows'
   | 'doubleCast'
   | 'soulBurst'
   | 'archmage'
@@ -100,8 +101,11 @@ export const TALENT_FX = tune('talents', 'TALENT_FX', {
   /** Force Mastery: mer skade (andel) og større smell (andel) på Force Blast, per nivå. */
   forceDamage: 0.06,
   forceArea: 0.03,
-  /** Fire Mastery: mer skade på Fireball per nivå (andel). */
+  /** Fire Mastery: mer skade på Fireball (andel), og den brennende bakken varer lenger (andel), per nivå. */
   fireDamage: 0.06,
+  fireBurnTime: 0.1,
+  /** Staggering Blows: monstre i Stagger tar enda mer skade, per nivå (prosentpoeng som andel). */
+  staggeringBlows: 0.05,
   /** Passive Mastery: mer skade fra passive formler (som Slime Pulse) per nivå (andel). */
   passiveDamage: 0.06,
   /** Giant Breaker: ekstra skade mot elites og bosser per nivå (andel). */
@@ -196,10 +200,11 @@ export const TALENTS: readonly TalentDef[] = tune('talents', 'TALENTS', [
   { id: 'haste', branch: 'damage', tier: 1, name: 'Quick Cast', text: `${pct(TALENT_FX.haste)}% shorter cooldown on all spells`, max: 5 },
   { id: 'crit', branch: 'damage', tier: 1, name: 'Critical Spark', text: `+${pct(TALENT_FX.critChance)}% crit chance (${TALENT_FX.critMul}× damage)`, max: 5 },
   { id: 'forceMastery', branch: 'damage', tier: 2, name: 'Force Mastery', text: `Force Blast: +${pct(TALENT_FX.forceDamage)}% damage & +${pct(TALENT_FX.forceArea)}% radius`, max: 5 },
-  { id: 'fireMastery', branch: 'damage', tier: 2, name: 'Fire Mastery', text: `Fireball: +${pct(TALENT_FX.fireDamage)}% damage`, max: 5 },
+  { id: 'fireMastery', branch: 'damage', tier: 2, name: 'Fire Mastery', text: `Fireball: +${pct(TALENT_FX.fireDamage)}% damage, and the burning ground lasts ${pct(TALENT_FX.fireBurnTime)}% longer`, max: 5 },
   { id: 'passiveMastery', branch: 'damage', tier: 3, name: 'Passive Mastery', text: `+${pct(TALENT_FX.passiveDamage)}% damage from passive spells`, max: 5 },
   { id: 'giantBreaker', branch: 'damage', tier: 3, name: 'Giant Breaker', text: `+${pct(TALENT_FX.giantBreaker)}% damage to elites & bosses`, max: 5 },
   { id: 'critMass', branch: 'damage', tier: 4, name: 'Critical Mass', text: `Critical hits deal +${pct(TALENT_FX.critMass)}% more damage`, max: 3 },
+  { id: 'staggeringBlows', branch: 'damage', tier: 4, name: 'Staggering Blows', text: `Staggered monsters take +${pct(TALENT_FX.staggeringBlows)}% more damage`, max: 3 },
   { id: 'doubleCast', branch: 'damage', tier: 5, name: 'Double Cast', text: 'Force Blast and Fireball fire one extra from the start', max: 1 },
   { id: 'soulBurst', branch: 'damage', tier: 5, name: 'Soul Burst', text: `Monsters burst when they die, hitting those nearby for ${pct(TALENT_FX.soulBurst)}% of their max life`, max: 3 },
   { id: 'archmage', branch: 'damage', tier: 5, name: 'Archmage', text: 'New spells you learn get a free upgrade', max: 1 },
@@ -523,8 +528,11 @@ export interface MetaBonus {
   /** Ekstra skade og radius på Force Blast (Force Mastery). */
   forceDamageMul: number;
   forceAreaMul: number;
-  /** Ekstra skade på Fireball (Fire Mastery). */
+  /** Ekstra skade på Fireball, og lengre brennende bakke (Fire Mastery). */
   fireDamageMul: number;
+  burnDurationMul: number;
+  /** Staggering Blows: legges til skaden monstre i Stagger tar (andel). */
+  staggerBonus: number;
   /** Ekstra skade fra passive formler (Passive Mastery). */
   passiveDamageMul: number;
   /** Soul Burst: andel av et dødt monsters maks-liv som skader de rundt (0 = av), og hvor langt det når (m). */
@@ -601,6 +609,8 @@ export function metaBonus(m: MetaState): MetaBonus {
     forceDamageMul: 1 + TALENT_FX.forceDamage * r('forceMastery'),
     forceAreaMul: 1 + TALENT_FX.forceArea * r('forceMastery'),
     fireDamageMul: 1 + TALENT_FX.fireDamage * r('fireMastery'),
+    burnDurationMul: 1 + TALENT_FX.fireBurnTime * r('fireMastery'),
+    staggerBonus: TALENT_FX.staggeringBlows * r('staggeringBlows'),
     passiveDamageMul: 1 + TALENT_FX.passiveDamage * r('passiveMastery'),
     soulBurst: TALENT_FX.soulBurst * r('soulBurst'),
     soulBurstRadius: TALENT_FX.soulBurstRadius,

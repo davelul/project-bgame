@@ -60,6 +60,8 @@ const TITLES: Record<string, string> = {
   FALL: 'Fallskade',
   MOVE: 'Bevegelse',
   SLIME_PULSE: 'Slim-trykkbølge (passivt kort)',
+  FIRE_GROUND: 'Brennende bakke etter Fireball',
+  STAGGER: 'Stagger fra Force Blast',
   EXP: 'Exp-kulene',
   MONSTER_EXP: 'Exp fra de store monstrene',
   HEART: 'Livskula',

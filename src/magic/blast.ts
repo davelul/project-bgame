@@ -32,7 +32,20 @@ export interface Explosion {
   selfReach: number;
   /** Elementet (fargen på skadetallene). Uten = ren kraft. */
   element?: DamageElement;
+  /**
+   * Stagger: monstre som treffes tar `bonus` (andel) mer skade fra alt i
+   * `seconds` sekunder etterpå. Smellet som setter den får ikke bonusen selv.
+   */
+  stagger?: { bonus: number; seconds: number };
 }
+
+/** Stagger fra Force Blast: de som treffes vakler, og tar mer skade fra alt en liten stund. */
+export const STAGGER = tune('spells', 'STAGGER', {
+  /** Så mye mer skade tar de (andel). */
+  bonus: 0.2,
+  /** Hvor lenge det varer (s). */
+  seconds: 3,
+});
 
 export const FORCE_EXPLOSION: Explosion = tune('spells', 'FORCE_EXPLOSION', {
   radius: 5.5,
