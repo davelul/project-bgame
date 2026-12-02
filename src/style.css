@@ -1882,7 +1882,7 @@ body.is-loading .menu-main .menu-panel {
   display: none;
 }
 .talents-panel {
-  width: min(1080px, 100%);
+  width: min(1160px, 100%);
   max-height: 100%;
   display: flex;
   flex-direction: column;
@@ -1946,6 +1946,10 @@ body.is-loading .menu-main .menu-panel {
 .talents-currency .pts {
   color: #9af7d3;
 }
+.talents-currency .pts.have {
+  background: rgba(63, 210, 154, 0.22);
+  box-shadow: 0 0 0 1px rgba(154, 247, 211, 0.5);
+}
 .talents-currency .souls {
   color: #d9c2ff;
 }
@@ -1982,8 +1986,8 @@ body.is-loading .menu-main .menu-panel {
 .talent-branch {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
+  gap: 7px;
+  padding: 12px 10px;
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.05);
   border-top: 4px solid var(--branch);
@@ -1998,6 +2002,7 @@ body.is-loading .menu-main .menu-panel {
   --branch: #7aa8ff;
 }
 .branch-head {
+  min-height: 60px;
   display: grid;
   grid-template-columns: 40px 1fr auto;
   gap: 10px;
@@ -2026,102 +2031,264 @@ body.is-loading .menu-main .menu-panel {
   text-align: center;
 }
 .talent-tier {
-  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding-top: 6px;
-  border-top: 1px dashed rgba(255, 255, 255, 0.14);
 }
-.talent-tier:first-of-type {
-  border-top: 0;
+.talent-tier.closed .talent-nodes {
+  opacity: 0.62;
 }
-.talent-lock {
-  font-size: 11px;
-  font-weight: 700;
+/* Skillet mellom trinnene: en tynn strek med hva som trengs for å komme videre */
+.talent-gate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 1px;
+  letter-spacing: 1.2px;
+  color: color-mix(in srgb, var(--branch) 75%, #fff);
+}
+.talent-gate i {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--branch) 55%, transparent));
+}
+.talent-gate i:last-child {
+  transform: scaleX(-1);
+}
+.talent-tier.closed .talent-gate {
   color: #ffb3c0;
 }
+.talent-tier.closed .talent-gate i {
+  background: linear-gradient(90deg, transparent, rgba(255, 179, 192, 0.45));
+}
+.talent-nodes {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  transition: opacity 0.2s;
+}
 .talent {
-  display: grid;
-  grid-template-columns: 38px 1fr auto;
-  gap: 10px;
+  position: relative;
+  flex: 0 1 108px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  padding: 8px 10px;
+  gap: 4px;
+  padding: 8px 4px 6px;
   border: 2px solid rgba(255, 255, 255, 0.12);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.05);
   color: #fff;
   font: inherit;
-  text-align: left;
+  text-align: center;
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s, transform 0.1s;
+  transition: border-color 0.15s, background 0.15s, transform 0.1s, box-shadow 0.15s;
+}
+.talent:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
 }
 .talent.locked {
-  opacity: 0.45;
-  filter: grayscale(0.7);
   cursor: default;
+}
+.talent.locked .talent-icon {
+  filter: grayscale(0.85) brightness(0.7);
+}
+.talent.locked .talent-name {
+  color: #a9a2c8;
+}
+.talent.can {
+  border-color: rgba(255, 255, 255, 0.4);
+  background: rgba(255, 255, 255, 0.09);
 }
 .talent.can:hover {
   border-color: var(--branch);
-  background: rgba(255, 255, 255, 0.12);
-  transform: translateY(-1px);
-}
-.talent.can {
-  border-color: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.14);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--branch) 30%, transparent);
 }
 .talent.some {
-  border-color: color-mix(in srgb, var(--branch) 60%, transparent);
+  border-color: color-mix(in srgb, var(--branch) 70%, transparent);
 }
 .talent.maxed {
   border-color: var(--branch);
-  background: color-mix(in srgb, var(--branch) 18%, transparent);
+  background: color-mix(in srgb, var(--branch) 20%, transparent);
+  box-shadow: inset 0 0 14px color-mix(in srgb, var(--branch) 25%, transparent);
+}
+.talent-icon {
+  width: 40px;
+  height: 40px;
 }
 .talent-icon svg {
-  width: 38px;
-  height: 38px;
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 .talent-name {
-  font-weight: 800;
-  font-size: 14px;
-}
-.talent-name em {
-  margin-left: 4px;
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: rgba(255, 212, 90, 0.2);
-  color: #ffe28a;
-  font-size: 10px;
-  font-style: normal;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-.talent-text {
-  font-size: 12px;
-  color: #cfc5ff;
+  font-weight: 700;
+  font-size: 11.5px;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 .talent-rank {
-  font-weight: 900;
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  padding: 1px 5px;
+  border-radius: 7px;
+  background: rgba(8, 10, 20, 0.7);
+  font-size: 10.5px;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
   color: #d6ccff;
 }
+.talent.some .talent-rank {
+  color: color-mix(in srgb, var(--branch) 70%, #fff);
+}
 .talent.maxed .talent-rank {
+  background: var(--branch);
+  color: #1c1238;
+}
+/* Forklaringen som følger ruta du peker på */
+.talent-tip {
+  position: fixed;
+  z-index: 2;
+  width: 250px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--branch) 70%, transparent);
+  background: rgba(12, 15, 28, 0.97);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+.talent-tip.damage {
+  --branch: #ff8a4a;
+}
+.talent-tip.survival {
+  --branch: #3fd29a;
+}
+.talent-tip.utility {
+  --branch: #7aa8ff;
+}
+.tip-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+.tip-head b {
+  font-size: 15px;
+  color: color-mix(in srgb, var(--branch) 65%, #fff);
+}
+.tip-head span {
+  font-size: 12px;
+  font-weight: 700;
+  color: #c9c4f0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tip-text {
+  margin-top: 5px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #f1edff;
+}
+.tip-text em {
+  font-style: normal;
+  color: #a9a2d6;
+}
+.tip-status {
+  margin-top: 7px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+}
+.tip-status.can {
+  color: #9af7d3;
+}
+.tip-status.maxed {
   color: #ffe28a;
 }
-.talent-pips {
+.tip-status.locked {
+  color: #ffb3c0;
+}
+/* Målene: ekstra talentpoeng første gang du når dem */
+.goals-wrap {
   display: flex;
-  gap: 3px;
-  margin-top: 4px;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  min-height: 0;
 }
-.talent-pips i {
-  width: 14px;
-  height: 5px;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.16);
+.goals-hint {
+  margin: 0;
+  font-size: 14px;
+  color: #cfc5ff;
 }
-.talent-pips i.on {
-  background: var(--branch, #b48cff);
+.goals-hint b {
+  color: #9af7d3;
+}
+.goals {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 8px;
+}
+.goal {
+  display: grid;
+  grid-template-columns: 26px 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+}
+.goal-mark svg {
+  display: block;
+  width: 26px;
+  height: 26px;
+}
+.goal b {
+  font-size: 14px;
+}
+.goal span {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 12px;
+  font-weight: 800;
+  color: #d6ccff;
+  white-space: nowrap;
+}
+.goal.done {
+  border-color: rgba(63, 210, 154, 0.55);
+  background: rgba(63, 210, 154, 0.1);
+}
+.goal.done span {
+  background: rgba(63, 210, 154, 0.25);
+  color: #9af7d3;
+}
+.talents-tabs button em {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  font-size: 11px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+.talents-note {
+  margin-right: auto;
+  align-self: center;
+  font-size: 12px;
+  color: #a9a2d6;
 }
 .soul-altar {
   display: grid;

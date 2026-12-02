@@ -2,17 +2,27 @@ import { describe, expect, it } from 'vitest';
 import {
   awardRun,
   BOSS_SET,
+  BRANCHES,
   canLearn,
+  claimGoals,
+  goalPoints,
+  GOALS,
   learnTalent,
   metaBonus,
   metaExpFor,
   newMeta,
   pointsFree,
+  pointsTotal,
   resetTalents,
   sanitizeMeta,
+  savedMetaDefaults,
+  TALENT_FX,
   TALENTS,
+  talentUnlocked,
   TIER_COST,
+  TREE_VERSION,
   TROPHY_FX,
+  type TalentDef,
 } from './meta';
 
 describe('permanente nivåer og opplåsinger', () => {
@@ -71,6 +81,64 @@ describe('oppgraderingstreet (Damage | Survival | Utility)', () => {
     expect(canLearn(m, 'fleetLung')).toBe(false);
   });
 
+  it('har seks trinn, og hvert trinn kan nås med talentene over det', () => {
+    expect(TIER_COST.length).toBe(6);
+    expect(TALENTS.length).toBeGreaterThanOrEqual(35);
+    expect(new Set(TALENTS.map((t) => t.id)).size).toBe(TALENTS.length);
+    for (const br of BRANCHES) {
+      for (let tier = 0; tier < TIER_COST.length; tier++) {
+        const here = TALENTS.filter((t) => t.branch === br.id && t.tier === tier);
+        expect(here.length, `${br.id} trinn ${tier}`).toBeGreaterThan(0);
+        const above = TALENTS.filter((t) => t.branch === br.id && t.tier < tier).reduce((n, t) => n + t.max, 0);
+        expect(above, `${br.id} trinn ${tier}`).toBeGreaterThanOrEqual(TIER_COST[tier]!);
+      }
+    }
+    // Rundt 140 poeng å bruke i Skogen
+    const all = TALENTS.reduce((n, t) => n + t.max, 0);
+    expect(all).toBeGreaterThanOrEqual(130);
+    expect(all).toBeLessThanOrEqual(150);
+  });
+
+  it('hele treet kan læres, trinn for trinn', () => {
+    const m = newMeta();
+    m.level = 500;
+    for (const t of [...TALENTS].sort((a, b) => a.tier - b.tier)) {
+      for (let i = 0; i < t.max; i++) expect(learnTalent(m, t.id), t.id).toBe(true);
+      expect(canLearn(m, t.id)).toBe(false);
+    }
+  });
+
+  it('en ny ring åpner seg først når et kart er slått', () => {
+    const m = newMeta();
+    const next: TalentDef = { id: 'arcanePower', branch: 'damage', tier: 0, name: 'x', text: 'x', max: 1, ring: 1 };
+    expect(talentUnlocked(m, next)).toBe(false);
+    m.mapsCleared.push('forest');
+    expect(talentUnlocked(m, next)).toBe(true);
+  });
+
+  it('nye talenter gir det teksten lover', () => {
+    const m = newMeta();
+    expect(metaBonus(m).closeCallCooldown).toBe(0);
+    expect(metaBonus(m).soulBurst).toBe(0);
+    m.talents = { forceMastery: 5, fireMastery: 2, critMass: 3, closeCall: 2, soulBurst: 3, eliteFeast: 5, aegisMastery: 5, blinkMastery: 5, fortune: 5, treasureSense: 5, eliteBounty: 3, vitality: 5, vitality2: 5, passiveMastery: 5 };
+    const b = metaBonus(m);
+    expect(b.forceDamageMul).toBeCloseTo(1 + 5 * TALENT_FX.forceDamage);
+    expect(b.forceAreaMul).toBeCloseTo(1 + 5 * TALENT_FX.forceArea);
+    expect(b.fireDamageMul).toBeCloseTo(1 + 2 * TALENT_FX.fireDamage);
+    expect(b.passiveDamageMul).toBeCloseTo(1 + 5 * TALENT_FX.passiveDamage);
+    expect(b.critMul).toBeCloseTo(TALENT_FX.critMul + 3 * TALENT_FX.critMass);
+    expect(b.closeCallCooldown).toBe(TALENT_FX.closeCallCooldown[1]);
+    expect(b.soulBurst).toBeCloseTo(3 * TALENT_FX.soulBurst);
+    expect(b.eliteHeal).toBe(5 * TALENT_FX.eliteFeast);
+    expect(b.shieldHpMul).toBeCloseTo(1 + 5 * TALENT_FX.aegisHp);
+    expect(b.blinkCooldownMul).toBeCloseTo(Math.pow(1 - TALENT_FX.blinkCooldown, 5));
+    expect(b.blinkDamageMul).toBeCloseTo(1 + 5 * TALENT_FX.blinkDamage);
+    expect(b.rareLuck).toBeCloseTo(5 * TALENT_FX.fortune);
+    expect(b.chestEpicLuck).toBeCloseTo(5 * TALENT_FX.treasureSense);
+    expect(b.eliteExpMul).toBeCloseTo(1 + 3 * TALENT_FX.eliteBounty);
+    expect(b.maxHpBonus).toBe(5 * TALENT_FX.vitality + 5 * TALENT_FX.vitality2);
+  });
+
   it('nullstilles gratis', () => {
     const m = newMeta();
     m.level = 5;
@@ -79,6 +147,36 @@ describe('oppgraderingstreet (Damage | Survival | Utility)', () => {
     expect(pointsFree(m)).toBe(2);
     resetTalents(m);
     expect(pointsFree(m)).toBe(4);
+  });
+});
+
+describe('mål som gir talentpoeng', () => {
+  it('hvert mål gir poengene sine én gang', () => {
+    const m = newMeta();
+    expect(pointsTotal(m)).toBe(0);
+    const first = claimGoals(m, { time: 200, level: 4, elites: 0, bosses: [] });
+    expect(first.map((g) => g.id)).toEqual(['survive3']);
+    expect(pointsFree(m)).toBe(1);
+    expect(claimGoals(m, { time: 200, level: 4, elites: 0, bosses: [] })).toEqual([]);
+    const more = claimGoals(m, { time: 430, level: 12, elites: 2, bosses: [0] });
+    expect(more.map((g) => g.id)).toEqual(['level10', 'elite', 'survive5', 'survive7', 'boss0']);
+    expect(goalPoints(m)).toBe(1 + 4 + 3);
+  });
+
+  it('runden gjøres opp med målene den nådde, og sjefene teller', () => {
+    const m = newMeta();
+    const g = awardRun(m, 0, [0], { time: 190, level: 3, elites: 1 });
+    expect(g.goals.map((x) => x.id).sort()).toEqual(['boss0', 'elite', 'survive3']);
+    expect(pointsFree(m)).toBe(5);
+    // Poengene kan brukes i treet med en gang
+    expect(learnTalent(m, 'vitality')).toBe(true);
+    expect(pointsFree(m)).toBe(4);
+  });
+
+  it('alle målene til sammen gir en god håndfull poeng', () => {
+    const total = GOALS.reduce((n, g) => n + g.points, 0);
+    expect(total).toBeGreaterThanOrEqual(10);
+    expect(total).toBeLessThanOrEqual(25);
   });
 });
 
@@ -115,12 +213,50 @@ describe('permanente boss-troféer', () => {
 describe('lagring og migrering', () => {
   it('tåler rare og gamle lagringsdata', () => {
     expect(sanitizeMeta(null).level).toBe(1);
-    const m = sanitizeMeta({ level: 6, talents: { arcanePower: 9, oldFire: 1 }, items: ['slimeCrown', 'tull'], bossSet: BOSS_SET, bossesBeaten: [0] });
+    const m = sanitizeMeta({ level: 6, talents: { arcanePower: 9, oldFire: 1 }, items: ['slimeCrown', 'tull'], bossSet: BOSS_SET, bossesBeaten: [0], treeVersion: TREE_VERSION });
     expect(m.talents.arcanePower).toBe(5);
     expect(m.items).toEqual(['slimeCrown']);
     expect(m.unlockedSpells).toContain('fire');
     expect(m.unlockedSpells).toContain('shield');
     expect(m.unlockedSpells).toContain('slimePulse');
-    expect(sanitizeMeta({ level: 1, talents: { arcanePower: 1 } }).talents).toEqual({});
+    expect(sanitizeMeta({ level: 1, talents: { arcanePower: 1 }, treeVersion: TREE_VERSION }).talents).toEqual({});
+    // Sjefen som alt er slått gir målet sitt
+    expect(m.goals).toContain('boss0');
+  });
+
+  it('gamle lagringer regnes om til den nye kurven, og poengene gis tilbake', () => {
+    // Nivå 6 på den gamle kurven: 150 + 290 + 470 + 690 + 950 = 2550 exp, pluss 100 på vei mot neste
+    const old = { ...savedMetaDefaults(), level: 6, exp: 100, runs: 9, talents: { arcanePower: 3, vitality: 2 } };
+    expect(old.treeVersion).not.toBe(TREE_VERSION);
+    const m = sanitizeMeta(old);
+    expect(m.treeVersion).toBe(TREE_VERSION);
+    expect(m.talents).toEqual({});
+    expect(m.level).toBeGreaterThan(6);
+    let total = m.exp;
+    for (let l = 1; l < m.level; l++) total += metaExpFor(l);
+    expect(total).toBe(2650);
+    expect(m.exp).toBeLessThan(metaExpFor(m.level));
+    expect(pointsFree(m)).toBe(m.level - 1);
+    // Lagret på nytt (med ny versjon) leses den uendret
+    learnTalent(m, 'arcanePower');
+    const again = sanitizeMeta(JSON.parse(JSON.stringify(m)));
+    expect(again.level).toBe(m.level);
+    expect(again.exp).toBe(m.exp);
+    expect(again.talents).toEqual({ arcanePower: 1 });
+  });
+
+  it('en helt ny spiller starter på nivå 1 uten poeng', () => {
+    const m = sanitizeMeta(savedMetaDefaults());
+    expect(m.level).toBe(1);
+    expect(m.exp).toBe(0);
+    expect(pointsFree(m)).toBe(0);
+    expect(m.treeVersion).toBe(TREE_VERSION);
+  });
+
+  it('nivåene kommer raskere enn før', () => {
+    // Den første runden skal gi flere poeng: 2500 exp ga nivå 5 før, og skal gi klart mer nå
+    const m = newMeta();
+    awardRun(m, 2500, []);
+    expect(m.level).toBeGreaterThanOrEqual(9);
   });
 });

@@ -11,6 +11,9 @@ import { SPELL_ICONS } from './spellIcons';
 /** En svingete vei mot en stjerne: «veien videre er åpnet». */
 const ROAD_ICON = `<svg viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M10 42c0-10 22-9 22-19 0-7-12-6-12-13" stroke="#ffd166" stroke-width="4" stroke-dasharray="1 7"/><path d="M34 3l2.6 6.4L43 12l-6.4 2.6L34 21l-2.6-6.4L25 12l6.4-2.6z" fill="#ffe9a8" stroke="#ffd166" stroke-width="1.5"/></svg>`;
 
+/** Et flagg på en topp: et mål er nådd. */
+const GOAL_ICON = `<svg viewBox="0 0 48 48"><polygon points="4,42 18,20 26,30 32,22 44,42" fill="#4f7fe0"/><polygon points="18,20 26,30 22,32 14,28" fill="#7aa8ff"/><rect x="23" y="6" width="2.6" height="20" fill="#f3ead2"/><polygon points="25.6,6 40,11 25.6,16" fill="#ffd166"/></svg>`;
+
 export interface RunSummary extends RunResult {
   spells: { id: SpellId; name: string; level: number }[];
 }
@@ -22,6 +25,8 @@ export interface MetaSummary {
   level: number;
   pointsFree: number;
   unlockedSpells: SpellId[];
+  /** Mål som ble nådd i denne runden, og talentpoengene de ga. */
+  goals?: { name: string; points: number }[];
   /** Navnet på kartet som ble slått for første gang i denne runden (veien videre er åpnet). */
   clearedMap?: string;
 }
@@ -54,6 +59,13 @@ export class RunResults {
       const name = SPELLS.find((s) => s.id === id)?.name ?? id;
       return `<div class="results-unlock"><div class="results-unlock-icon">${SPELL_ICONS[id]}</div><div><b>New spell unlocked!</b><span>${name}</span></div></div>`;
     });
+    // Mål nådd i runden: ett banner, uansett hvor mange (hele lista står på Goals-siden)
+    const goals = meta?.goals ?? [];
+    if (goals.length) {
+      const pts = goals.reduce((n, g) => n + g.points, 0);
+      const what = goals.length === 1 ? goals[0]!.name : `${goals.length} goals`;
+      unlocks.push(`<div class="results-unlock"><div class="results-unlock-icon">${GOAL_ICON}</div><div><b>Goal${goals.length === 1 ? '' : 's'} reached!</b><span>${what} · +${pts} upgrade point${pts === 1 ? '' : 's'}</span></div></div>`);
+    }
     // Første seier på kartet: veien videre på kartskjermen er åpnet
     if (meta?.clearedMap) {
       unlocks.unshift(`<div class="results-unlock"><div class="results-unlock-icon">${ROAD_ICON}</div><div><b>${meta.clearedMap} cleared!</b><span>The road ahead is open</span></div></div>`);

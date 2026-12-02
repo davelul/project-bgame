@@ -62,7 +62,8 @@ const BLOCK_FORGET = 3;
 export class Swarm {
   readonly group = new THREE.Group();
   /** Kalles når et monster dør (ikke når det bare forsvinner langt unna). */
-  onDeath?: (kind: SwarmKind, x: number, y: number, z: number) => void;
+  /** Kalles når et monster dør. `maxHp` er livet det hadde da det kom. */
+  onDeath?: (kind: SwarmKind, x: number, y: number, z: number, maxHp: number) => void;
   /** Et monster tok skade (for skadetallene). `dot` er monsterets nummer ved jevn skade (brann), ellers -1. */
   onDamaged?: (x: number, y: number, z: number, lost: number, element: DamageElement, dot: number) => void;
   /** Så mange som er beseiret siden sist `clear()`. */
@@ -79,6 +80,7 @@ export class Swarm {
   private readonly vy = new Float32Array(this.cap);
   private readonly vz = new Float32Array(this.cap);
   private readonly hp = new Float32Array(this.cap);
+  private readonly hpMax = new Float32Array(this.cap);
   private readonly phase = new Float32Array(this.cap);
   private readonly flash = new Float32Array(this.cap);
   private readonly slowT = new Float32Array(this.cap);
@@ -203,6 +205,7 @@ export class Swarm {
     this.vy[i] = 0;
     this.vz[i] = 0;
     this.hp[i] = SWARM[kind].hp * hpScale;
+    this.hpMax[i] = this.hp[i]!;
     this.phase[i] = rng() * 100;
     this.flash[i] = 0;
     this.slowT[i] = 0;
@@ -261,7 +264,7 @@ export class Swarm {
     if (!sliced) this.corpses.push({ kind: this.kind[i]!, x, y: this.py[i]!, z, yaw: this.yaw[i]!, color: this.color[i]!, size: this.size[i]!, phase: this.phase[i]!, t: 0 });
     this.sounds.die(kind, x, y, z);
     this.release(i);
-    this.onDeath?.(kind, x, y, z);
+    this.onDeath?.(kind, x, y, z, this.hpMax[i]!);
   }
 
   /** Kløyver monster `i` i to halvdeler som faller fra hverandre. Planet går en tilfeldig vei. */
