@@ -48,5 +48,7 @@ describe('forklaringene i editoren', () => {
     expect(fieldDoc(docs, 'FIRE_EXPLOSION', 'selfDamage')?.doc).toMatch(/magikeren/);
     expect(fieldDoc(docs, 'BOSSES', '0.at')?.doc).toMatch(/Sekunder/);
     expect(fieldDoc(docs, 'SWARM', 'beetle.hitEvery')?.doc).toMatch(/bitt/);
+    expect(fieldDoc(docs, 'WAVES', '3.rate')?.doc).toMatch(/per sekund/);
+    expect(fieldDoc(docs, 'WAVES', '0.beetle')?.doc).toMatch(/biller/);
   });
 });

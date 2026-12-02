@@ -27,8 +27,8 @@ export interface SpellInfo {
 }
 
 export const SPELLS: SpellInfo[] = tune('spells', 'SPELLS', [
-  { id: 'force', name: 'Force Blast', ready: true, enabled: true, cooldown: 0.45 },
-  { id: 'fire', name: 'Fireball', ready: true, enabled: true, cooldown: 0.9 },
+  { id: 'force', name: 'Force Blast', ready: true, enabled: true, cooldown: 1.4 },
+  { id: 'fire', name: 'Fireball', ready: true, enabled: true, cooldown: 2 },
   { id: 'solarBeam', name: 'Solar Beam', ready: true, enabled: true, cooldown: 7.5 },
   { id: 'shield', name: 'Shield', ready: true, enabled: true, hotkey: 'castShield', cooldown: 10 },
   { id: 'teleport', name: 'Teleport', ready: true, enabled: true, hotkey: 'castTeleport', cooldown: 6.5 },

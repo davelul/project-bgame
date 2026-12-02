@@ -77,7 +77,10 @@ export function fallDamage(speed: number): number {
   return Math.max(0, (speed - FALL.safeSpeed) * FALL.perMs);
 }
 
-/** Ditt eget kraftstøt gjør litt vondt hvis det smeller rett ved deg. */
+/**
+ * Skade fra ditt eget smell hvis det går av rett ved deg. Force Blast skader
+ * deg ikke lenger (selvskaden er 0), men ildkula gjør det fortsatt.
+ */
 export const SELF_BLAST = { max: FORCE_EXPLOSION.selfDamage, reach: FORCE_EXPLOSION.selfReach } as const;
 export function selfBlastDamage(dist: number, e: Pick<Explosion, 'selfDamage' | 'selfReach'> = FORCE_EXPLOSION): number {
   if (dist >= e.selfReach) return 0;

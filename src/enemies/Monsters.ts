@@ -330,6 +330,7 @@ export class Monsters {
       const skin = TROLL_SKINS[Math.floor(w.rng() * TROLL_SKINS.length)]!;
       const t = this.spawnTroll(skin, new THREE.Vector3(at.x, w.groundAt(at.x, at.z) + 0.1, at.z), w.rng);
       t.mode = 'chase';
+      t.elite = true;
       t.maxHp = Math.round(t.maxHp * hpScale);
       t.hp = t.maxHp;
       return true;
@@ -338,6 +339,7 @@ export class Monsters {
     const colors = SPIDER_COLORS[Math.floor(w.rng() * SPIDER_COLORS.length)]!;
     const s = this.spawnSpider(colors, new THREE.Vector3(at.x, w.groundAt(at.x, at.z) + 0.1, at.z), w.rng);
     s.mode = 'chase';
+    s.elite = true;
     s.maxHp = Math.round(s.maxHp * hpScale);
     s.hp = s.maxHp;
     return true;

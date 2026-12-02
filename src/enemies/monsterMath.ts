@@ -92,9 +92,9 @@ export interface SlimeSpec {
 }
 
 export const SLIME: Record<SlimeSize, SlimeSpec> = tune('monsters', 'SLIME', {
-  2: { radius: 0.85, hp: 60, bite: 12, hop: 7, hopEvery: 1.1 },
-  1: { radius: 0.55, hp: 28, bite: 7, hop: 6.4, hopEvery: 0.8 },
-  0: { radius: 0.34, hp: 12, bite: 4, hop: 5.8, hopEvery: 0.55 },
+  2: { radius: 0.85, hp: 170, bite: 12, hop: 7, hopEvery: 1.1 },
+  1: { radius: 0.55, hp: 80, bite: 7, hop: 6.4, hopEvery: 0.8 },
+  0: { radius: 0.34, hp: 34, bite: 4, hop: 5.8, hopEvery: 0.55 },
 });
 
 export const SLIME_SENSES: Senses = tune('monsters', 'SLIME_SENSES', { notice: 15, giveUp: 26, reach: 0.35 });
@@ -153,7 +153,7 @@ export const TROLL = tune('monsters', 'TROLL', {
   /** Kroppen er en kapsel: radius og halv høyde på midtstykket (m). Hele trollet er 3 m høyt. */
   radius: 0.75,
   halfHeight: 0.75,
-  hp: 260,
+  hp: 700,
   /** Skade når klubba treffer deg. */
   smash: 28,
   /** Hvor hardt du dyttes bort av slaget (m/s). */
@@ -191,7 +191,7 @@ export const LESHY = tune('monsters', 'LESHY', {
   radius: 0.6,
   halfHeight: 0.9,
   /** Foreløpig liv (til angrepene og rollen hans er bestemt). */
-  hp: 400,
+  hp: 1100,
   /** Fart når han går, og når han stormer (m/s). Skrittene følger farten, så føttene sklir ikke. */
   walk: 0.85,
   run: 2.5,
@@ -218,7 +218,7 @@ export const GLUTTON = tune('monsters', 'GLUTTON', {
   radius: 0.75,
   halfHeight: 0.75,
   /** Foreløpig liv (til angrepene og rollen er bestemt). */
-  hp: 500,
+  hp: 1350,
   /** Fart når den vagger, og når den lunter (m/s). Skrittene følger farten, så føttene sklir ikke. */
   walk: 0.55,
   run: 1.45,
@@ -297,7 +297,7 @@ export function pickSpawn(rng: Rng, player: Vec3, ok: (x: number, z: number) => 
 export const SPIDER = tune('monsters', 'SPIDER', {
   /** Kroppen er en kule (m). Med beina er den nesten to meter bred. */
   radius: 0.42,
-  hp: 34,
+  hp: 100,
   bite: 8,
   /** Fart når den løper etter deg (raskere enn du går, tregere enn du løper) og når den vandrer (m/s). */
   run: 6.2,

@@ -28,17 +28,17 @@ export const EXP = tune('exp', 'EXP', {
 /** Exp fra de store monstrene. Svermen har sin egen verdi i `SWARM`. */
 export const MONSTER_EXP = tune('exp', 'MONSTER_EXP', {
   /** Slim etter størrelse: [ubrukt, lite, middels, stort]. */
-  slime: [0, 2, 4, 8] as readonly number[],
+  slime: [0, 6, 12, 24] as readonly number[],
   /** Troll og edderkopp. */
-  troll: 40,
-  spider: 18,
+  troll: 120,
+  spider: 54,
   /** En eggsekk fra The Spider du skyter i stykker. */
-  egg: 4,
+  egg: 12,
   /** Sjefene: Slimkongen (og hver av de små han deler seg i), The Spider og The Troll. */
-  king: 150,
-  smallKing: 60,
-  spiderBoss: 300,
-  trollBoss: 600,
+  king: 450,
+  smallKing: 180,
+  spiderBoss: 900,
+  trollBoss: 1800,
 } as const);
 
 /**
@@ -102,10 +102,10 @@ export interface OrbTier {
 
 export const ORB_TIERS: readonly OrbTier[] = [
   { min: 0, color: 0x5fe8b0, size: 0.18 },
-  { min: 3, color: 0x58b8ff, size: 0.22 },
-  { min: 10, color: 0xb67bff, size: 0.27 },
-  { min: 30, color: 0xff6fae, size: 0.32 },
-  { min: 100, color: 0xffd166, size: 0.38 },
+  { min: 9, color: 0x58b8ff, size: 0.22 },
+  { min: 30, color: 0xb67bff, size: 0.27 },
+  { min: 90, color: 0xff6fae, size: 0.32 },
+  { min: 300, color: 0xffd166, size: 0.38 },
 ];
 
 /** Livskula: sjelden, rød, og gir litt liv (i stedet for exp). */
@@ -113,9 +113,9 @@ export const HEART = tune('exp', 'HEART', {
   color: 0xff3b5c,
   size: 0.3,
   /** Liv den gir. */
-  heal: 15,
-  /** Sjansen for at et monster slipper en. */
-  chance: { swarm: 0.004, beetle: 0.012, slime: 0.04, spider: 0.15, troll: 0.3, king: 0.6, spiderBoss: 0.6, egg: 0.04, trollBoss: 1, leshy: 0.3, glutton: 0.3 },
+  heal: 20,
+  /** Sjansen for at et monster slipper en. Elitene i overlevelse slipper alltid en. */
+  chance: { swarm: 0.012, beetle: 0.04, slime: 0.04, spider: 0.15, troll: 0.3, king: 0.6, spiderBoss: 0.6, egg: 0.04, trollBoss: 1, leshy: 0.3, glutton: 0.3 },
 } as const);
 
 export function tierOf(value: number): number {

@@ -11,7 +11,7 @@ export const SHIELD = tune('spells', 'SHIELD', {
   /** Hvor høyt over føttene midten av boblen er (m). */
   centerY: 0.95,
   /** Skjold-HP (tåler så mye skade før det brister). */
-  maxHp: 60,
+  maxHp: 90,
   /** Hvor lenge skjoldet maks varer (s). */
   duration: 5.0,
   /** Ventetid etter at skjoldet forsvinner (s). */
@@ -21,9 +21,9 @@ export const SHIELD = tune('spells', 'SHIELD', {
   /** Cooldown-faktor når du treffer en Perfect Parry (0.65 = 35% kortere CD). */
   parryCooldownScale: 0.65,
   /** Shatter Nova-radius når skjoldet brister eller går ut (m). */
-  shatterRadius: 4.5,
+  shatterRadius: 6,
   /** Shatter Nova grunnskade (pluss 100% av absorbert skade). */
-  shatterBaseDamage: 35,
+  shatterBaseDamage: 100,
   /** Shatter Nova knockback (m/s). */
   shatterStrength: 13,
   /** Hvor mye skade et avvist prosjektil teller mot skjold-HP. */
@@ -46,7 +46,7 @@ export const SHIELD_PULSE = tune('spells', 'SHIELD_PULSE', {
   strength: 7,
   lift: 0.4,
   /** Pulsen dytter mest, men gjør litt vondt for monstre. */
-  damage: 18,
+  damage: 50,
 } as const);
 
 /** Skade fra Shatter Nova: grunnskade + absorbert skade, skalert med pulseMul. */
