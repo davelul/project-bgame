@@ -32,7 +32,7 @@ export const SPELLS: SpellInfo[] = tune('spells', 'SPELLS', [
   { id: 'solarBeam', name: 'Solar Beam', ready: true, enabled: true, cooldown: 7.5 },
   { id: 'shield', name: 'Shield', ready: true, enabled: true, hotkey: 'castShield', cooldown: 10 },
   { id: 'teleport', name: 'Teleport', ready: true, enabled: true, hotkey: 'castTeleport', cooldown: 6.5 },
-  { id: 'slimePulse', name: 'Slime Pulse', ready: true, enabled: true, passive: true, cooldown: 8 },
+  { id: 'slimePulse', name: 'Slime Pulse', ready: true, enabled: true, passive: true, cooldown: 5 },
   // Satt på pause for fremtidige kart / senere rework
   { id: 'cut', name: 'Dimension Cut', ready: true, enabled: false, cooldown: 30 },
   { id: 'meteor', name: 'Meteor', ready: true, enabled: false, cooldown: 6 },
