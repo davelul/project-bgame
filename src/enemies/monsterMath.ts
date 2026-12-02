@@ -207,6 +207,33 @@ export const LESHY = tune('monsters', 'LESHY', {
 /** Han ser deg på lang avstand, og stopper et par meter unna. */
 export const LESHY_SENSES: Senses = tune('monsters', 'LESHY_SENSES', { notice: 26, giveUp: 45, reach: 2.2 });
 
+/**
+ * Storeteren («Glutton», arbeidsnavn): tre meter råttent flesk med gevir og en
+ * munn tvers over magen. Vagger sakte og bredbeint, og lunter etter deg når
+ * du er langt unna. Den har ingen angrep ennå, så foreløpig finnes den bare i
+ * sandkassen (testpanelet, F9): den følger etter deg og blir stående og sikle.
+ */
+export const GLUTTON = tune('monsters', 'GLUTTON', {
+  /** Kroppen er en kapsel: radius og halv høyde på midtstykket (m). Den er 3 m høy og nesten like bred. */
+  radius: 0.75,
+  halfHeight: 0.75,
+  /** Foreløpig liv (til angrepene og rollen er bestemt). */
+  hp: 500,
+  /** Fart når den vagger, og når den lunter (m/s). Skrittene følger farten, så føttene sklir ikke. */
+  walk: 0.55,
+  run: 1.45,
+  /** Er du lenger unna enn dette (m), lunter den. Den vagger igjen når den er nærmere enn `calmAt`. */
+  chargeFrom: 10,
+  calmAt: 5,
+  /** Hvor fort den snur seg (rad/s). Tregt: den er tung. */
+  turn: 1.4,
+  /** Hvor mye av dyttet fra smell den tar imot. */
+  pushResist: 0.25,
+} as const);
+
+/** Den ser deg på lang avstand, og stopper et par meter unna. */
+export const GLUTTON_SENSES: Senses = tune('monsters', 'GLUTTON_SENSES', { notice: 26, giveUp: 45, reach: 2.2 });
+
 /** Treffer slaget? `dist` = avstand fra trollets kant til deg, `facing` = cos til vinkelen mellom blikket og deg. */
 export function slamHits(dist: number, facing: number): boolean {
   return dist <= TROLL.slamReach && facing > 0.25;
