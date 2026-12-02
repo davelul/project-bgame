@@ -8,6 +8,8 @@
  */
 import { FOREST_SPELLS, type SpellId } from '../magic/spells';
 import { tune } from '../balance/tune';
+import { BOSSES } from './bossMath';
+import { MAPS, type MapId } from './maps';
 
 export type Branch = 'damage' | 'survival' | 'utility';
 export const BRANCHES: readonly { id: Branch; name: string; text: string }[] = [
@@ -207,6 +209,8 @@ export interface MetaState {
   items: ItemId[];
   /** Hvilket sett med sjefer `bossesBeaten` gjelder. */
   bossSet: number;
+  /** Kart der den siste sjefen er slått. Hvert av dem åpner veien til det neste kartet. */
+  mapsCleared: MapId[];
 }
 
 export function newMeta(): MetaState {
@@ -219,6 +223,7 @@ export function newMeta(): MetaState {
     talents: {},
     items: [],
     bossSet: BOSS_SET,
+    mapsCleared: [],
   };
 }
 
@@ -272,6 +277,13 @@ export function learnTalent(m: MetaState, id: TalentId): boolean {
 /** Gratis nullstilling: alle poengene tilbake. */
 export function resetTalents(m: MetaState): void {
   m.talents = {};
+}
+
+/** Kartet er slått (den siste sjefen falt). Returnerer true første gang, når veien videre åpnes. */
+export function clearMap(m: MetaState, id: MapId): boolean {
+  if (m.mapsCleared.includes(id)) return false;
+  m.mapsCleared.push(id);
+  return true;
 }
 
 /** Låser opp en formel hvis den ikke allerede er opplåst. Returnerer true hvis den var ny. */
@@ -418,6 +430,9 @@ export function sanitizeMeta(raw: unknown): MetaState {
   m.runs = num(r.runs, 0);
   if (Array.isArray(r.bossesBeaten) && r.bossSet === BOSS_SET) m.bossesBeaten = r.bossesBeaten.filter((b): b is number => typeof b === 'number');
   if (Array.isArray(r.items)) m.items = ITEMS.filter((it) => (r.items as unknown[]).includes(it.id)).map((it) => it.id);
+  if (Array.isArray(r.mapsCleared)) m.mapsCleared = MAPS.filter((map) => (r.mapsCleared as unknown[]).includes(map.id)).map((map) => map.id);
+  // Lagringer fra før kartene fantes: har du slått den siste skogsbossen, er Skogen slått
+  if (m.bossesBeaten.includes(BOSSES.findIndex((b) => b.final))) clearMap(m, 'forest');
 
   // Opplåste formler: les lagret liste + sikre at boss-kills/troféer/tidligere runder stemmer
   if (Array.isArray(r.unlockedSpells)) {

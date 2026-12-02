@@ -8,6 +8,9 @@ import type { RecordNews, Records, RunResult } from '../game/records';
 import { SPELLS, type SpellId } from '../magic/spells';
 import { SPELL_ICONS } from './spellIcons';
 
+/** En svingete vei mot en stjerne: «veien videre er åpnet». */
+const ROAD_ICON = `<svg viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M10 42c0-10 22-9 22-19 0-7-12-6-12-13" stroke="#ffd166" stroke-width="4" stroke-dasharray="1 7"/><path d="M34 3l2.6 6.4L43 12l-6.4 2.6L34 21l-2.6-6.4L25 12l6.4-2.6z" fill="#ffe9a8" stroke="#ffd166" stroke-width="1.5"/></svg>`;
+
 export interface RunSummary extends RunResult {
   spells: { id: SpellId; name: string; level: number }[];
 }
@@ -19,6 +22,8 @@ export interface MetaSummary {
   level: number;
   pointsFree: number;
   unlockedSpells: SpellId[];
+  /** Navnet på kartet som ble slått for første gang i denne runden (veien videre er åpnet). */
+  clearedMap?: string;
 }
 
 export class RunResults {
@@ -45,14 +50,15 @@ export class RunResults {
     const spells = r.spells
       .map((s) => `<div class="results-spell" title="${s.name}"><div class="results-spell-icon">${SPELL_ICONS[s.id]}</div><span>${s.level}</span></div>`)
       .join('');
-    const unlockedBanner = meta?.unlockedSpells.length
-      ? `<div class="results-unlocks">${meta.unlockedSpells
-          .map((id) => {
-            const name = SPELLS.find((s) => s.id === id)?.name ?? id;
-            return `<div class="results-unlock"><div class="results-unlock-icon">${SPELL_ICONS[id]}</div><div><b>New spell unlocked!</b><span>${name}</span></div></div>`;
-          })
-          .join('')}</div>`
-      : '';
+    const unlocks = (meta?.unlockedSpells ?? []).map((id) => {
+      const name = SPELLS.find((s) => s.id === id)?.name ?? id;
+      return `<div class="results-unlock"><div class="results-unlock-icon">${SPELL_ICONS[id]}</div><div><b>New spell unlocked!</b><span>${name}</span></div></div>`;
+    });
+    // Første seier på kartet: veien videre på kartskjermen er åpnet
+    if (meta?.clearedMap) {
+      unlocks.unshift(`<div class="results-unlock"><div class="results-unlock-icon">${ROAD_ICON}</div><div><b>${meta.clearedMap} cleared!</b><span>The road ahead is open</span></div></div>`);
+    }
+    const unlockedBanner = unlocks.length ? `<div class="results-unlocks">${unlocks.join('')}</div>` : '';
     const metaHtml = meta
       ? `<div class="results-meta">
           <span>+${meta.exp} permanent exp</span>
