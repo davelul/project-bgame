@@ -82,6 +82,7 @@ const TITLES: Record<string, string> = {
   TROPHY_FX: 'Boss-troféene',
   SILK_TRAIL: 'Silkesone (Spider Silk)',
   TIER_COST: 'Poeng for hvert trinn i oppgraderingstreet',
+  GOALS: 'Mål som gir talentpoeng',
 };
 
 /** Rekkefølgen innenfor hver fane (resten kommer til slutt). */

@@ -253,12 +253,27 @@ export const HEAL_BY_RARITY: Record<Rarity, number> = tune('cards', 'HEAL_BY_RAR
 /** Standard helbredelse (for eldre referanser). */
 export const HEAL_AMOUNT = HEAL_BY_RARITY.common;
 
-export function rollRarity(rng: () => number, chest = false): Rarity {
+/** Flaks fra talentene: ekstra sjanse (0–1) for Rare/Epic på vanlige kort, og for Epic i skattekister. */
+export interface RarityLuck {
+  rare?: number;
+  chestEpic?: number;
+}
+
+/**
+ * Trekker sjeldenheten til et kort. `chest = true` gir minst Rare. `luck.rare`
+ * legges til sjansen for Rare og Epic (delt i samme forhold som de har fra før),
+ * og tas fra Common.
+ */
+export function rollRarity(rng: () => number, chest = false, luck?: RarityLuck): Rarity {
   const r = rng();
-  if (chest) return r < RARITY_CHANCE.chestEpic ? 'epic' : 'rare';
-  if (r < RARITY_CHANCE.epic) return 'epic';
-  if (r < RARITY_CHANCE.epic + RARITY_CHANCE.rare) return 'rare';
-  if (r < RARITY_CHANCE.epic + RARITY_CHANCE.rare + RARITY_CHANCE.uncommon) return 'uncommon';
+  if (chest) return r < Math.min(1, RARITY_CHANCE.chestEpic + (luck?.chestEpic ?? 0)) ? 'epic' : 'rare';
+  const good = RARITY_CHANCE.epic + RARITY_CHANCE.rare;
+  const lift = good > 0 ? Math.min(1, good + (luck?.rare ?? 0)) / good : 1;
+  const epic = RARITY_CHANCE.epic * lift;
+  const rare = RARITY_CHANCE.rare * lift;
+  if (r < epic) return 'epic';
+  if (r < epic + rare) return 'rare';
+  if (r < epic + rare + RARITY_CHANCE.uncommon) return 'uncommon';
   return 'common';
 }
 
@@ -278,6 +293,7 @@ export function rollCards(
   healChance = HEAL_CHANCE,
   chest = false,
   ensureUpgrade = false,
+  luck?: RarityLuck,
 ): Card[] {
   const canLearnMore = spellCount(b) < MAX_RUN_SPELLS;
   const pool: { w: number; upgrade?: boolean; make: () => Card }[] = [];
@@ -293,7 +309,7 @@ export function rollCards(
           upgrade: true,
           make: () => {
             const kind = kinds[Math.floor(rng() * kinds.length)]!;
-            let rarity = rollRarity(rng, chest);
+            let rarity = rollRarity(rng, chest, luck);
             // +1 Projectile er alltid minst Rare, og +1 Blink Charge er alltid Epic!
             if (kind === 'count' && (rarity === 'common' || rarity === 'uncommon')) rarity = 'rare';
             if (kind === 'charges') rarity = 'epic';
@@ -307,7 +323,7 @@ export function rollCards(
     if (b.stats[s] < STAT_CAP[s] && !b.banned.includes(`stat:${s}`)) {
       pool.push({
         w: 0.65,
-        make: () => ({ type: 'stat', stat: s, level: b.stats[s] + 1, rarity: rollRarity(rng, chest) }),
+        make: () => ({ type: 'stat', stat: s, level: b.stats[s] + 1, rarity: rollRarity(rng, chest, luck) }),
       });
     }
   }
@@ -332,9 +348,9 @@ export function rollCards(
   }
   // Livet fylles bare opp av et heldig kort (i stedet for en oppgradering, men aldri det sikrede kortet)
   if (out.length > kept && hurt && rng() < healChance) {
-    out[kept + Math.floor(rng() * (out.length - kept))] = { type: 'heal', rarity: rollRarity(rng, chest) };
+    out[kept + Math.floor(rng() * (out.length - kept))] = { type: 'heal', rarity: rollRarity(rng, chest, luck) };
   }
-  if (!out.length) out.push({ type: 'heal', rarity: rollRarity(rng, chest) });
+  if (!out.length) out.push({ type: 'heal', rarity: rollRarity(rng, chest, luck) });
   return out;
 }
 

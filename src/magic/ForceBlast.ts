@@ -240,6 +240,11 @@ export class ForceBlast {
     this.glints.spawn({ x: at.x, y: at.y, z: at.z, vx: v.x, vy: v.y, vz: v.z, drag: 2.5, life, size, color: GLINT_COLORS[Math.floor(Math.random() * GLINT_COLORS.length)]!, spin: rnd(-3, 3) });
   }
 
+  /** Et smell rett på stedet, uten at noe skytes (f.eks. talentet Close Call rundt magikeren). */
+  burstAt(point: THREE.Vector3): void {
+    this.explode(point, UP);
+  }
+
   private explode(point: THREE.Vector3, normal: THREE.Vector3): void {
     pushBodies(this.physics, point, this.explosion);
     this.sounds.impact(point.x, point.y, point.z);

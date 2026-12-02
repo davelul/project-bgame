@@ -125,6 +125,26 @@ describe('valgkortene (Modell 1 + Common/Rare/Epic)', () => {
     for (let n = 0; n < 500; n++) expect(['rare', 'epic']).toContain(rollRarity(rng, true));
   });
 
+  it('flaks fra talentene gir flere Rare og Epic, og flere Epic i kistene', () => {
+    const N = 20000;
+    const good = (luck?: { rare?: number; chestEpic?: number }, chest = false): number => {
+      const rng = createRng(33);
+      let n = 0;
+      for (let i = 0; i < N; i++) {
+        const r = rollRarity(rng, chest, luck);
+        if (chest ? r === 'epic' : r === 'rare' || r === 'epic') n++;
+      }
+      return n / N;
+    };
+    const base = RARITY_CHANCE.rare + RARITY_CHANCE.epic;
+    expect(good()).toBeCloseTo(base, 1);
+    expect(good({ rare: 0.1 })).toBeCloseTo(base + 0.1, 1);
+    expect(good({ rare: 0.1 })).toBeGreaterThan(good() + 0.07);
+    expect(good({ chestEpic: 0.25 }, true)).toBeCloseTo(RARITY_CHANCE.chestEpic + 0.25, 1);
+    // Aldri over 100 %
+    expect(good({ rare: 5 })).toBeLessThanOrEqual(1);
+  });
+
   it('ventetiden kan aldri bli kortere enn gulvet, selv med bare Epic-kort', () => {
     const b = newBuild(['force']);
     for (let n = 0; n < 6; n++) applyCard(b, { type: 'upgrade', spell: 'force', kind: 'cooldown', level: n + 2, rarity: 'epic' });

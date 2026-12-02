@@ -1,16 +1,22 @@
 /**
  * Oppgraderingsskjermen fra hovedmenyen: det permanente nivået, oppgraderingstreet
- * med tre greiner (Damage | Survival | Utility), og utstyr-siden med troféene
- * og opplåste formler fra sjefene.
+ * med tre greiner (Damage | Survival | Utility) i seks trinn, målene som gir
+ * ekstra poeng, og utstyr-siden med troféene og opplåste formler fra sjefene.
+ *
+ * Treet vises som ruter med et ikon per talent. Hold musa over en rute (eller
+ * gå til den med Tab) for å lese hva den gjør.
  */
 import {
   BRANCHES,
+  goalPoints,
+  GOALS,
   ITEMS,
   learnTalent,
   metaBonus,
   metaExpFor,
   pointsFree,
   pointsSpent,
+  pointsTotal,
   resetTalents,
   talentRank,
   talentUnlocked,
@@ -22,6 +28,7 @@ import {
 } from '../game/meta';
 import { SPELLS } from '../magic/spells';
 import { SPELL_ICONS } from './spellIcons';
+import { TALENT_ICONS } from './talentIcons';
 
 const BRANCH_ICONS: Record<Branch, string> = {
   damage: `<svg viewBox="0 0 48 48"><polygon points="24,3 29,18 45,18 32,28 37,44 24,34 11,44 16,28 3,18 19,18" fill="#ff8a4a"/><polygon points="24,12 27,21 36,21 29,27 32,36 24,30 16,36 19,27 12,21 21,21" fill="#ffd166"/></svg>`,
@@ -34,7 +41,11 @@ const SILK_ICON = `<svg viewBox="0 0 64 64"><ellipse cx="32" cy="54" rx="22" ry=
 const TOOTH_ICON = `<svg viewBox="0 0 64 64"><ellipse cx="32" cy="56" rx="20" ry="4" fill="#ffd76a" opacity=".3"/><path d="M14 14 Q32 30 50 14" stroke="#7a5232" stroke-width="3.5" fill="none"/><path d="M22 20 L42 20 L36 52 Q32 58 28 52 Z" fill="#f1e6cc"/><path d="M32 20 L42 20 L36 52 Q33 56 32 54 Z" fill="#d9caa6"/><circle cx="32" cy="20" r="3.5" fill="#7a5232"/></svg>`;
 const ITEM_ICONS: Record<string, string> = { slimeCrown: CROWN_ICON, spiderSilk: SILK_ICON, trollTooth: TOOTH_ICON };
 
-type Tab = 'tree' | 'gear';
+const CHECK_ICON = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#3fd29a"/><path d="M6.5 12.5l3.6 3.6 7.4-8" fill="none" stroke="#0e2a20" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const OPEN_ICON = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="none" stroke="rgba(255,255,255,0.4)" stroke-width="2" stroke-dasharray="3.5 3"/></svg>`;
+const TIER_NAMES = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
+
+type Tab = 'tree' | 'goals' | 'gear';
 
 export class TalentScreen {
   onClose?: () => void;
@@ -44,12 +55,31 @@ export class TalentScreen {
   open = false;
   private tab: Tab = 'tree';
   private readonly root: HTMLDivElement;
+  private readonly panel: HTMLDivElement;
+  /** Den lille forklaringen som følger ruta du peker på. */
+  private readonly tip: HTMLDivElement;
+  private tipId: string | null = null;
 
   constructor(private readonly getMeta: () => MetaState) {
     this.root = document.createElement('div');
     this.root.className = 'talents hidden';
+    this.panel = document.createElement('div');
+    this.panel.className = 'talents-panel';
+    this.tip = document.createElement('div');
+    this.tip.className = 'talent-tip';
+    this.tip.hidden = true;
+    this.root.append(this.panel, this.tip);
     document.body.append(this.root);
     this.root.addEventListener('click', (e) => this.click(e));
+    const over = (e: Event): void => {
+      const el = (e.target as Element).closest<HTMLElement>('.talent');
+      this.showTip(el?.dataset.id ?? null);
+    };
+    this.panel.addEventListener('pointerover', over);
+    this.panel.addEventListener('focusin', over);
+    this.panel.addEventListener('pointerleave', () => this.showTip(null));
+    this.panel.addEventListener('focusout', () => this.showTip(null));
+    this.panel.addEventListener('scroll', () => this.showTip(null), true);
     document.addEventListener('keydown', (e) => {
       if (this.open && e.code === 'Escape') this.close();
     });
@@ -63,6 +93,7 @@ export class TalentScreen {
 
   close(): void {
     this.open = false;
+    this.showTip(null);
     this.root.classList.add('hidden');
     this.onClose?.();
   }
@@ -75,6 +106,7 @@ export class TalentScreen {
     if (act === 'close') return this.close();
     if (act === 'tab') {
       this.tab = b.dataset.tab as Tab;
+      this.showTip(null);
       return this.render();
     }
     if (act === 'learn') {
@@ -96,8 +128,11 @@ export class TalentScreen {
     const free = pointsFree(m);
     const need = metaExpFor(m.level);
     const unlockedCount = metaBonus(m).spells.length;
-    this.root.innerHTML = `
-      <div class="talents-panel">
+    const goalsDone = GOALS.filter((g) => m.goals.includes(g.id)).length;
+    const tab = (id: Tab, label: string) => `<button type="button" data-act="tab" data-tab="${id}" class="${this.tab === id ? 'on' : ''}">${label}</button>`;
+    const keepTip = this.tipId;
+    const body = this.tab === 'tree' ? this.treeHtml(m, free) : this.tab === 'goals' ? this.goalsHtml(m) : this.gearHtml(m);
+    this.panel.innerHTML = `
         <div class="talents-head">
           <div class="talents-level">
             <b>Level ${m.level}</b>
@@ -105,61 +140,120 @@ export class TalentScreen {
             <span>${Math.floor(m.exp)} / ${need} exp</span>
           </div>
           <div class="talents-currency">
-            <span class="pts">${free} upgrade points</span>
+            <span class="pts ${free > 0 ? 'have' : ''}">${free} upgrade point${free === 1 ? '' : 's'}</span>
             <span class="souls">${m.items.length}/${ITEMS.length} relics · ${unlockedCount} spells</span>
           </div>
         </div>
         <div class="talents-tabs">
-          <button type="button" data-act="tab" data-tab="tree" class="${this.tab === 'tree' ? 'on' : ''}">Upgrade Tree</button>
-          <button type="button" data-act="tab" data-tab="gear" class="${this.tab === 'gear' ? 'on' : ''}">Relics &amp; Spells</button>
+          ${tab('tree', 'Upgrade Tree')}
+          ${tab('goals', `Goals <em>${goalsDone}/${GOALS.length}</em>`)}
+          ${tab('gear', 'Relics &amp; Spells')}
         </div>
-        ${this.tab === 'tree' ? this.treeHtml(m, free) : this.gearHtml(m)}
+        ${body}
         <div class="talents-foot">
-          ${this.tab === 'tree' ? '<button type="button" class="menu-button" data-act="reset">Reset tree (free)</button>' : ''}
+          ${this.tab === 'tree' ? `<span class="talents-note">${pointsSpent(m)} of ${pointsTotal(m)} points spent · every map you clear grows a new ring of upgrades</span><button type="button" class="menu-button" data-act="reset">Reset tree (free)</button>` : ''}
           <button type="button" class="menu-button primary" data-act="close">Back</button>
-        </div>
-      </div>`;
+        </div>`;
+    // Ruta du pekte på er tegnet på nytt: forklaringen følger med
+    if (keepTip) this.showTip(keepTip);
   }
 
   private treeHtml(m: MetaState, free: number): string {
     const cols = BRANCHES.map((br) => {
       const spent = pointsSpent(m, br.id);
       const tiers = TIER_COST.map((cost, tier) => {
+        const closed = spent < cost;
         const nodes = TALENTS.filter((t) => t.branch === br.id && t.tier === tier)
           .map((t) => {
             const rank = talentRank(m, t.id);
             const open = talentUnlocked(m, t);
             const maxed = rank >= t.max;
             const can = open && !maxed && free > 0;
-            const icon = BRANCH_ICONS[br.id];
-            const pips = t.max > 1 ? `<div class="talent-pips">${Array.from({ length: t.max }, (_, k) => `<i class="${k < rank ? 'on' : ''}"></i>`).join('')}</div>` : '';
             const state = maxed ? 'maxed' : rank > 0 ? 'some' : open ? 'open' : 'locked';
             return `
-              <button type="button" class="talent ${state} ${can ? 'can' : ''}" data-act="learn" data-id="${t.id}">
-                <div class="talent-icon">${icon}</div>
-                <div class="talent-body">
-                  <div class="talent-name">${t.name}</div>
-                  <div class="talent-text">${t.text}</div>
-                  ${pips}
-                </div>
+              <button type="button" class="talent ${state} ${can ? 'can' : ''}" data-act="learn" data-id="${t.id}" aria-label="${t.name}, rank ${rank} of ${t.max}. ${t.text}">
+                <div class="talent-icon">${TALENT_ICONS[t.id]}</div>
                 <div class="talent-rank">${rank}/${t.max}</div>
+                <div class="talent-name">${t.name}</div>
               </button>`;
           })
           .join('');
-        const lock = spent < cost ? `<div class="talent-lock">Needs ${cost} points in ${br.name}</div>` : '';
-        return `<div class="talent-tier ${spent < cost ? 'closed' : ''}">${lock}${nodes}</div>`;
+        const gate = tier === 0 ? '' : `<div class="talent-gate"><i></i><span>${closed ? `${cost - spent} more point${cost - spent === 1 ? '' : 's'} to open` : `Tier ${TIER_NAMES[tier] ?? tier + 1}`}</span><i></i></div>`;
+        return `<div class="talent-tier ${closed ? 'closed' : ''}">${gate}<div class="talent-nodes">${nodes}</div></div>`;
       }).join('');
       return `
         <div class="talent-branch ${br.id}">
           <div class="branch-head">
             <div class="branch-icon">${BRANCH_ICONS[br.id]}</div>
             <div><b>${br.name}</b><span>${br.text}</span></div>
-            <div class="branch-spent">${spent}</div>
+            <div class="branch-spent" title="Points spent in ${br.name}">${spent}</div>
           </div>
           ${tiers}
         </div>`;
     }).join('');
     return `<div class="talent-tree">${cols}</div>`;
+  }
+
+  /** Viser forklaringen ved siden av ruta for talentet `id` (null skjuler den). */
+  private showTip(id: string | null): void {
+    this.tipId = id;
+    const el = id ? this.panel.querySelector<HTMLElement>(`.talent[data-id="${id}"]`) : null;
+    const t = id ? TALENTS.find((x) => x.id === id) : undefined;
+    if (!el || !t) {
+      this.tip.hidden = true;
+      return;
+    }
+    const m = this.getMeta();
+    const rank = talentRank(m, t.id);
+    const spent = pointsSpent(m, t.branch);
+    const cost = TIER_COST[t.tier] ?? 0;
+    const br = BRANCHES.find((b) => b.id === t.branch)!;
+    let status = 'Click to learn';
+    let cls = 'can';
+    if (rank >= t.max) {
+      status = 'Fully learned';
+      cls = 'maxed';
+    } else if (!talentUnlocked(m, t)) {
+      status = spent < cost ? `Needs ${cost - spent} more point${cost - spent === 1 ? '' : 's'} in ${br.name}` : 'Clear the next map to open';
+      cls = 'locked';
+    } else if (pointsFree(m) <= 0) {
+      status = 'No upgrade points left';
+      cls = 'locked';
+    }
+    this.tip.className = `talent-tip ${t.branch}`;
+    this.tip.innerHTML = `
+      <div class="tip-head"><b>${t.name}</b><span>Rank ${rank}/${t.max}</span></div>
+      <div class="tip-text">${t.text}${t.max > 1 && !t.allRanks ? ' <em>per rank</em>' : ''}</div>
+      <div class="tip-status ${cls}">${status}</div>`;
+    this.tip.hidden = false;
+    // Rett under ruta (over hvis det ikke er plass), så den ikke dekker rutene ved siden av
+    const r = el.getBoundingClientRect();
+    const w = this.tip.offsetWidth;
+    const h = this.tip.offsetHeight;
+    const gap = 8;
+    const x = Math.min(window.innerWidth - w - 8, Math.max(8, r.left + r.width / 2 - w / 2));
+    let y = r.bottom + gap;
+    if (y + h > window.innerHeight - 8) y = r.top - gap - h;
+    this.tip.style.left = `${x}px`;
+    this.tip.style.top = `${Math.max(8, y)}px`;
+  }
+
+  private goalsHtml(m: MetaState): string {
+    const rows = GOALS.map((g) => {
+      const done = m.goals.includes(g.id);
+      return `
+        <div class="goal ${done ? 'done' : ''}">
+          <div class="goal-mark">${done ? CHECK_ICON : OPEN_ICON}</div>
+          <b>${g.name}</b>
+          <span>+${g.points} point${g.points === 1 ? '' : 's'}</span>
+        </div>`;
+    }).join('');
+    const total = GOALS.reduce((n, g) => n + g.points, 0);
+    return `
+      <div class="goals-wrap">
+        <p class="goals-hint">Reach each goal once in a run to earn extra upgrade points. You get them the moment the goal is reached. <b>${goalPoints(m)} of ${total} points earned.</b></p>
+        <div class="goals">${rows}</div>
+      </div>`;
   }
 
   private gearHtml(m: MetaState): string {

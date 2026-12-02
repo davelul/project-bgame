@@ -6,7 +6,9 @@
 import { menuArt } from '../ui/MenuArt';
 import { Menus } from '../ui/Menus';
 import { MapScreen } from '../ui/MapScreen';
+import { TalentScreen } from '../ui/TalentScreen';
 import type { MapId } from '../game/maps';
+import { claimGoals, learnTalent, newMeta, type MetaState, type TalentId } from '../game/meta';
 import { DEFAULT_SETTINGS } from '../core/settings';
 import { DEFAULT_BINDINGS } from '../core/keybinds';
 
@@ -18,6 +20,7 @@ style.textContent = `
   .menu-preview-saves button { padding: 4px 10px; border-radius: 999px; border: 0; background: rgba(255, 244, 204, 0.08); color: #f3ead2; font: inherit; cursor: pointer; }
   .menu-preview-saves button.on { background: #f5c96b; color: #3a2410; font-weight: 700; }
   body.is-loading .menu-preview-saves { display: none; }
+  .talents { padding-top: 52px !important; }
 `;
 document.head.append(style);
 
@@ -47,6 +50,46 @@ const map = new MapScreen(() => ({
 map.onSelect = (id) => (selectedMap = id);
 map.onStart = () => setMenu(false);
 
+// --- Oppgraderingstreet: «Upgrades» åpner treet med en liksom-lagring per valg ---
+// (ingenting lagres; bytt lagring øverst til høyre, eller ?talents i adressen)
+function fakeMeta(kind: FakeSave): MetaState {
+  const m = newMeta();
+  const spend = (ids: [TalentId, number][]): void => {
+    for (const [id, n] of ids) for (let i = 0; i < n; i++) learnTalent(m, id);
+  };
+  if (kind === 'new') {
+    m.level = 4;
+    m.exp = 60;
+    claimGoals(m, { time: 200, level: 6, elites: 0, bosses: [] });
+  } else if (kind === 'boss') {
+    m.level = 38;
+    m.exp = 900;
+    m.runs = 14;
+    m.bossesBeaten = [0, 1];
+    m.items = ['slimeCrown', 'spiderSilk'];
+    m.unlockedSpells = ['force', 'fire', 'shield', 'slimePulse', 'teleport'];
+    claimGoals(m, { time: 1034, level: 31, elites: 9, bosses: m.bossesBeaten });
+    spend([['arcanePower', 5], ['blastArea', 5], ['haste', 3], ['crit', 2], ['forceMastery', 2], ['vitality', 5], ['armor', 4], ['heartSpring', 2], ['swift', 3], ['magnet', 5], ['wisdom', 4]]);
+  } else {
+    m.level = 128;
+    m.exp = 5200;
+    m.runs = 41;
+    m.bossesBeaten = [0, 1, 2];
+    m.items = ['slimeCrown', 'spiderSilk', 'trollTooth'];
+    m.unlockedSpells = ['force', 'fire', 'shield', 'slimePulse', 'teleport', 'solarBeam'];
+    m.mapsCleared = ['forest'];
+    claimGoals(m, { time: 1287, level: 48, elites: 30, bosses: m.bossesBeaten });
+    spend([
+      ['arcanePower', 5], ['blastArea', 5], ['haste', 5], ['crit', 5], ['forceMastery', 5], ['fireMastery', 5], ['passiveMastery', 3], ['giantBreaker', 5], ['critMass', 3], ['doubleCast', 1], ['soulBurst', 2], ['archmage', 1],
+      ['vitality', 5], ['armor', 5], ['fleetLung', 3], ['heartSpring', 5], ['closeCall', 3], ['blastWard', 1], ['luck', 3], ['eliteFeast', 5], ['vitality2', 5], ['aegisMastery', 2], ['secondChance', 1],
+      ['swift', 5], ['magnet', 5], ['wisdom', 5], ['reroll', 3], ['banish', 2], ['prepared', 2], ['blinkMastery', 3], ['fortune', 5], ['treasureSense', 2], ['eliteBounty', 3], ['wideChoice', 1],
+    ]);
+  }
+  return m;
+}
+const metas: Record<FakeSave, MetaState> = { new: fakeMeta('new'), boss: fakeMeta('boss'), won: fakeMeta('won') };
+const talents = new TalentScreen(() => metas[fake]);
+
 const switcher = document.createElement('div');
 switcher.className = 'menu-preview-saves';
 switcher.innerHTML = '<span>Preview save</span>' + (Object.keys(SAVES) as FakeSave[]).map((k) => `<button type="button" data-save="${k}">${SAVES[k].label}</button>`).join('');
@@ -59,13 +102,14 @@ switcher.addEventListener('click', (e) => {
   fake = b.dataset.save as FakeSave;
   markSave();
   if (map.open) map.show();
+  if (talents.open) talents.show();
 });
 markSave();
 document.body.append(switcher);
 const menus = new Menus({ mode: 'survival' }, { ...DEFAULT_SETTINGS }, DEFAULT_BINDINGS, {
   onProfileChange: () => {},
   onStart: () => map.show(),
-  onTalents: () => {},
+  onTalents: () => talents.show(),
   onResume: () => {},
   onRespawn: () => {},
   onMainMenu: () => setMenu(true),
@@ -82,6 +126,7 @@ function setMenu(on: boolean): void {
 document.getElementById('app')!.addEventListener('click', () => !inMenu && setMenu(true));
 window.addEventListener('keydown', (e) => e.code === 'Escape' && !inMenu && setMenu(true));
 if (query.has('map') || embed.open === 'map') map.show();
+if (query.has('talents') || embed.open === 'talents') talents.show();
 
 // Later som spillet laster i et par sekunder, så lasteskjermen kan ses
 const wait = Number(query.get('load') ?? embed.load ?? 3.5);

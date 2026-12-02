@@ -157,7 +157,7 @@ import { ringSpot, SWARM, waveAt } from './enemies/swarmMath';
 import { Bosses } from './game/Bosses';
 import { NO_RECORDS, updateRecords } from './game/records';
 import { RunResults } from './ui/RunResults';
-import { awardRun, clearMap, ITEMS, metaBonus, newMeta, pointsFree, sanitizeMeta, unlockBossSpells, type MetaBonus } from './game/meta';
+import { awardRun, claimGoals, clearMap, ITEMS, metaBonus, newMeta, pointsFree, sanitizeMeta, savedMetaDefaults, unlockBossSpells, type GoalDef, type MetaBonus } from './game/meta';
 import { mapById, pickMap, type MapId } from './game/maps';
 import { MapScreen } from './ui/MapScreen';
 import { TalentScreen } from './ui/TalentScreen';
@@ -400,6 +400,7 @@ async function main(): Promise<void> {
   // Først flyr/faller kroppen slapt, så blir skjermen mørk og du våkner ved start
   const FAINT = { fadeOut: 3.2, dark: 4.0, respawn: 4.2, text: [3.5, 4.9], fadeIn: 4.9, done: 5.7 } as const;
   let lastHurtSound = -1;
+  const closeCallAt = new THREE.Vector3();
   function hurt(amount: number, from?: THREE.Vector3, e: Explosion = FORCE_EXPLOSION): void {
     // Den gylne auraen under Eclipse: ingenting biter
     if (testGod || eclipse.immune) return;
@@ -427,6 +428,12 @@ async function main(): Promise<void> {
     if (health.dead) {
       faint(from, e);
       return;
+    }
+    // Close Call: lite liv igjen? Et gratis Force Blast rundt deg kaster dem unna
+    if (bonus.closeCallCooldown > 0 && closeCallT <= 0 && health.hp < health.max * bonus.closeCallBelow) {
+      closeCallT = bonus.closeCallCooldown;
+      leveling.announce('Close Call!');
+      blast.burstAt(closeCallAt.set(player.feet.x, player.feet.y + 0.4, player.feet.z));
     }
     onHurtPulse?.();
   }
@@ -512,7 +519,7 @@ async function main(): Promise<void> {
   /** Hva du har lært og oppgradert i denne runden (i fri lek: alle Skog-formler). */
   let build: Build = newBuild(FOREST_SPELLS);
   // --- Det permanente: nivå, oppgraderingstre, troféer og opplåste formler ---
-  const meta = sanitizeMeta(load('meta', newMeta()));
+  const meta = sanitizeMeta(load('meta', savedMetaDefaults()));
   /** Ingen talenter i fri lek. */
   const NO_BONUS: MetaBonus = metaBonus(newMeta());
   /** Det talentene og troféene gir i runden som pågår. */
@@ -522,6 +529,12 @@ async function main(): Promise<void> {
   let revivesLeft = 0;
   /** Nye formler låst opp i løpet av denne runden (for RunResults-banneret). */
   let runUnlockedSpells: SpellId[] = [];
+  /** Mål nådd i løpet av denne runden (for RunResults-banneret), og elites slått så langt. */
+  let runGoals: GoalDef[] = [];
+  let runElites = 0;
+  let goalCheckT = 0;
+  /** Sekunder til Close Call (talentet) kan gå av igjen. */
+  let closeCallT = 0;
   const saveMeta = () => {
     save('meta', meta);
     menus.setTalentBadge(pointsFree(meta));
@@ -533,6 +546,11 @@ async function main(): Promise<void> {
   // --- Kartene: veien gjennom eventyret -------------------------------------
   // Har du vunnet før kartene fantes, er Skogen allerede slått
   if (load('records', NO_RECORDS).wins > 0 && clearMap(meta, 'forest')) save('meta', meta);
+  // Mål du alt har klart i dine beste runder (fra før målene fantes) krysses av med en gang
+  {
+    const rec = load('records', NO_RECORDS);
+    if (claimGoals(meta, { time: rec.bestTime, level: rec.bestLevel, elites: 0, bosses: meta.bossesBeaten }).length) saveMeta();
+  }
   /** Kartet som er valgt på kartskjermen, og som rundene spilles på. */
   let currentMap: MapId = pickMap(meta.mapsCleared, load('map', { id: '' }).id);
   /** Kartet som ble slått for første gang i denne runden (for RunResults-banneret). */
@@ -609,7 +627,7 @@ async function main(): Promise<void> {
   const teleport = new Teleport(physics, teleportSounds, sparks, player.collider);
   gfx.scene.add(teleport.group);
   const blinkPool = new ChargePool();
-  const teleportCooldownSec = () => TELEPORT.cooldown * cooldownMul(build, 'teleport') * bonus.cooldownMul;
+  const teleportCooldownSec = () => TELEPORT.cooldown * cooldownMul(build, 'teleport') * bonus.cooldownMul * bonus.blinkCooldownMul;
   const area = new AreaTeleport(physics, teleportSounds, sparks, player.collider);
   gfx.scene.add(area.group);
   const teleportIndex = SPELLS.findIndex((s) => s.id === 'teleport');
@@ -643,7 +661,7 @@ async function main(): Promise<void> {
       radius,
       strength: SHIELD.shatterStrength,
       lift: 0.65,
-      damage: dmg * globalDamageMul(build) * bonus.damageMul,
+      damage: dmg * globalDamageMul(build) * bonus.damageMul * bonus.shieldNovaMul,
       damageReach: radius,
       selfDamage: 0,
       selfReach: 0,
@@ -1041,7 +1059,7 @@ async function main(): Promise<void> {
     if (faintT >= 0 || health.dead) return;
     spells.trigger(slimePulseIndex);
     const radius = SLIME_PULSE.radius * areaMul(build, 'slimePulse') * bonus.areaMul;
-    const dmg = SLIME_PULSE.damage * damageMul(build, 'slimePulse') * bonus.damageMul;
+    const dmg = SLIME_PULSE.damage * damageMul(build, 'slimePulse') * bonus.damageMul * bonus.passiveDamageMul;
     slimePulseFx.burst(player.feet, radius);
     slimePulseAt.set(player.feet.x, player.feet.y + 0.5, player.feet.z);
     const exp: Explosion = { radius, strength: SLIME_PULSE.strength, lift: SLIME_PULSE.lift, damage: dmg, damageReach: radius, selfDamage: 0, selfReach: 0, element: 'slime' };
@@ -1154,8 +1172,36 @@ async function main(): Promise<void> {
   const levelPushAt = new THREE.Vector3();
   const LEVEL_PUSH: Explosion = { radius: 4.5, strength: 9, lift: 0.6, damage: 0, damageReach: 0, selfDamage: 0, selfReach: 0 };
   const REVIVE_PUSH: Explosion = { ...LEVEL_PUSH, radius: 7, strength: 16 };
-  swarm.onDeath = (kind, x, y, z) => {
+  // Soul Burst (talentet): døde monstre smeller og skader de som står rundt. Smellene
+  // går i kø og tas noen få om gangen, så en kjedereaksjon aldri gir et hakk.
+  const soulQueue: { x: number; y: number; z: number; damage: number }[] = [];
+  const soulAt = new THREE.Vector3();
+  const soulColor = new THREE.Color('#b9a2ff');
+  const SOUL_PER_FRAME = 6;
+  const SOUL_QUEUE_MAX = 120;
+  function queueSoulBurst(x: number, y: number, z: number, maxHp: number): void {
+    if (bonus.soulBurst <= 0 || soulQueue.length >= SOUL_QUEUE_MAX) return;
+    soulQueue.push({ x, y, z, damage: maxHp * bonus.soulBurst });
+  }
+  function updateSoulBursts(): void {
+    for (let n = 0; n < SOUL_PER_FRAME && soulQueue.length; n++) {
+      const b = soulQueue.shift()!;
+      const radius = bonus.soulBurstRadius;
+      const exp: Explosion = { radius, strength: 2.5, lift: 0.3, damage: b.damage, damageReach: radius, selfDamage: 0, selfReach: 0, element: 'void' };
+      soulAt.set(b.x, b.y, b.z);
+      swarm.blast(soulAt, exp);
+      monsters.blast(soulAt, exp);
+      // En liten krans av lysstriper: sjelen som slipper taket
+      for (let i = 0; i < 7; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const sp = radius * (1.6 + Math.random() * 1.2);
+        sparks.spawn({ x: b.x, y: b.y + 0.1, z: b.z, vx: Math.cos(a) * sp, vy: 0.6 + Math.random() * 1.8, vz: Math.sin(a) * sp, color: soulColor, life: 0.28 + Math.random() * 0.18, size: 0.11, drag: 3.2, gravity: 1 });
+      }
+    }
+  }
+  swarm.onDeath = (kind, x, y, z, maxHp) => {
     if (!survival.active) return;
+    queueSoulBurst(x, y, z, maxHp);
     orbs.drop(x, y, z, SWARM[kind].exp, player.feet, monsterRng);
     if (monsterRng() < (kind === 'beetle' ? HEART.chance.beetle : HEART.chance.swarm) * bonus.heartChanceMul) orbs.dropHeart(x, y, z, monsterRng);
   };
@@ -1179,7 +1225,13 @@ async function main(): Promise<void> {
               : m.kind === 'egg'
                 ? MONSTER_EXP.egg
                 : MONSTER_EXP.spider;
-    orbs.drop(x, y, z, v, player.feet, monsterRng);
+    const big = m.elite || m.boss;
+    orbs.drop(x, y, z, big ? Math.round(v * bonus.eliteExpMul) : v, player.feet, monsterRng);
+    if (m.elite) runElites++;
+    // Elite Feast: litt liv tilbake for hver elite og sjef som faller
+    if (big && bonus.eliteHeal > 0 && !health.dead) health.heal(bonus.eliteHeal);
+    // Sjefene er for store til å smelle (da ville følget deres dø med dem)
+    if (!m.boss) queueSoulBurst(x, y, z, m.maxHp);
     // Elitene slipper alltid en livskule: det er lønna for å ta dem
     if (m.elite || monsterRng() < HEART.chance[m.kind] * bonus.heartChanceMul) orbs.dropHeart(x, y, z, monsterRng);
   };
@@ -1192,27 +1244,27 @@ async function main(): Promise<void> {
   function applyBuild(): void {
     SPELLS.forEach((s, i) => {
       spells.known[i] = s.enabled && !!build.spells[s.id];
-      spells.cooldownMul[i] = cooldownMul(build, s.id) * bonus.cooldownMul;
+      spells.cooldownMul[i] = cooldownMul(build, s.id) * bonus.cooldownMul * (s.id === 'teleport' ? bonus.blinkCooldownMul : 1);
     });
     if (!spells.known[spells.selected] || SPELLS[spells.selected]?.passive || SPELLS[spells.selected]?.hotkey) {
       const next = WHEEL_SPELL_INDICES.find((i) => spells.known[i]);
       if (next !== undefined) spells.selected = next;
     }
     wheel.setKnown(spells.known);
-    blast.explosion = { ...FORCE_EXPLOSION, damage: FORCE_EXPLOSION.damage * damageMul(build, 'force') * bonus.damageMul, radius: FORCE_EXPLOSION.radius * areaMul(build, 'force') * bonus.areaMul, damageReach: FORCE_EXPLOSION.damageReach * areaMul(build, 'force') * bonus.areaMul };
-    fireball.explosion = { ...FIRE_EXPLOSION, damage: FIRE_EXPLOSION.damage * damageMul(build, 'fire') * bonus.damageMul, radius: FIRE_EXPLOSION.radius * areaMul(build, 'fire') * bonus.areaMul, damageReach: FIRE_EXPLOSION.damageReach * areaMul(build, 'fire') * bonus.areaMul };
+    blast.explosion = { ...FORCE_EXPLOSION, damage: FORCE_EXPLOSION.damage * damageMul(build, 'force') * bonus.damageMul * bonus.forceDamageMul, radius: FORCE_EXPLOSION.radius * areaMul(build, 'force') * bonus.areaMul * bonus.forceAreaMul, damageReach: FORCE_EXPLOSION.damageReach * areaMul(build, 'force') * bonus.areaMul * bonus.forceAreaMul };
+    fireball.explosion = { ...FIRE_EXPLOSION, damage: FIRE_EXPLOSION.damage * damageMul(build, 'fire') * bonus.damageMul * bonus.fireDamageMul, radius: FIRE_EXPLOSION.radius * areaMul(build, 'fire') * bonus.areaMul, damageReach: FIRE_EXPLOSION.damageReach * areaMul(build, 'fire') * bonus.areaMul };
     fireCast.chargeMul = chargeMul(build, 'fire');
     solarBeam.damageMul = damageMul(build, 'solarBeam') * bonus.damageMul;
     solarBeam.areaMul = areaMul(build, 'solarBeam') * bonus.areaMul;
     solarBeam.durationMul = durationMul(build, 'solarBeam');
     meteor.explosion = { ...METEOR_EXPLOSION, damage: METEOR_EXPLOSION.damage * damageMul(build, 'meteor') * bonus.damageMul, radius: METEOR_EXPLOSION.radius * areaMul(build, 'meteor') * bonus.areaMul, damageReach: METEOR_EXPLOSION.damageReach * areaMul(build, 'meteor') * bonus.areaMul };
-    shield.strengthMul = strengthMul(build, 'shield');
+    shield.strengthMul = strengthMul(build, 'shield') * bonus.shieldHpMul;
     shield.durationMul = durationMul(build, 'shield');
     shield.pulseMul = pulseMul(build, 'shield');
     shield.areaMul = areaMul(build, 'shield') * bonus.areaMul;
     teleport.rangeMul = rangeMul(build, 'teleport');
     teleport.areaMul = areaMul(build, 'teleport') * bonus.areaMul;
-    teleport.damageMul = damageMul(build, 'teleport') * bonus.damageMul;
+    teleport.damageMul = damageMul(build, 'teleport') * bonus.damageMul * bonus.blinkDamageMul;
     blinkPool.setMax(blinkCharges(build));
     const max = maxHp(build, HEALTH.max) + bonus.maxHpBonus;
     if (max > health.max) health.heal(max - health.max);
@@ -1246,7 +1298,7 @@ async function main(): Promise<void> {
     const title = preparedPending > 0 ? 'Prepared' : isChest ? 'Treasure chest!' : `Level ${leveling.level - leveling.pending + 1}!`;
     const shownLevel = leveling.level - leveling.pending + 1;
     const early = preparedPending <= 0 && !isChest && shownLevel <= SURE_UPGRADE_LEVELS;
-    const hand = rollCards(build, bonus.spells, cardRng, bonus.cardCount, health.hp < health.max - 0.5, HEAL_CHANCE * bonus.healChanceMul, isChest, early);
+    const hand = rollCards(build, bonus.spells, cardRng, bonus.cardCount, health.hp < health.max - 0.5, HEAL_CHANCE * bonus.healChanceMul, isChest, early, { rare: bonus.rareLuck, chestEpic: bonus.chestEpicLuck });
     cards.show(title, hand, rerollsLeft, banishesLeft);
   }
   cards.onReroll = () => {
@@ -1487,7 +1539,8 @@ async function main(): Promise<void> {
     const { records, news } = updateRecords(old, run);
     save('records', records);
     const learned = SPELLS.filter((s) => build.spells[s.id]).map((s) => ({ id: s.id, name: s.name, level: build.spells[s.id]!.level }));
-    const gain = awardRun(meta, leveling.state.total, bosses.killed);
+    const gain = awardRun(meta, leveling.state.total, bosses.killed, { time: survival.time, level: leveling.level, elites: runElites });
+    for (const g of gain.goals) if (!runGoals.includes(g)) runGoals.push(g);
     const unlockedSpells = [...runUnlockedSpells];
     for (const s of gain.unlockedSpells) if (!unlockedSpells.includes(s)) unlockedSpells.push(s);
     saveMeta();
@@ -1497,6 +1550,7 @@ async function main(): Promise<void> {
       level: meta.level,
       pointsFree: pointsFree(meta),
       unlockedSpells,
+      goals: runGoals.map((g) => ({ name: g.name, points: g.points })),
       clearedMap: runClearedMap ? mapById(runClearedMap)?.name : undefined,
     });
     state.go('over');
@@ -1545,6 +1599,11 @@ async function main(): Promise<void> {
     bosses.reset();
     victoryT = -1;
     runUnlockedSpells = [];
+    runGoals = [];
+    runElites = 0;
+    goalCheckT = 0;
+    closeCallT = 0;
+    soulQueue.length = 0;
     runClearedMap = null;
     orbs.clear();
     leveling.reset();
@@ -2485,6 +2544,24 @@ async function main(): Promise<void> {
         if (victoryT > 0) {
           victoryT -= frameDt;
           if (victoryT <= 0) endRun(true);
+        }
+        closeCallT = Math.max(0, closeCallT - frameDt);
+        updateSoulBursts();
+        // Mål som nås midt i runden gir talentpoenget med en gang (og lagres, så det ikke kan gå tapt)
+        goalCheckT -= frameDt;
+        if (survival.active && goalCheckT <= 0 && faintT < 0 && !health.dead) {
+          goalCheckT = 0.5;
+          const fresh = claimGoals(meta, { time: survival.time, level: leveling.level, elites: runElites, bosses: bosses.killed });
+          if (fresh.length) {
+            runGoals.push(...fresh);
+            saveMeta();
+            // Sjefene har sin egen fanfare (troféet); de andre målene får en liten hilsen
+            const shown = fresh.find((g) => g.kind !== 'boss');
+            if (shown) {
+              leveling.announce(`Goal reached: +${shown.points} upgrade point${shown.points === 1 ? '' : 's'}`);
+              expSounds.levelUp();
+            }
+          }
         }
         orbs.update(frameDt, orbWorld);
         damageNumbers.update(frameDt);
