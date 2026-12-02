@@ -143,11 +143,12 @@ attribute vec4 aCol;
 attribute vec4 aEdge;
 attribute vec4 aDir;
 attribute float aRot;
+uniform vec3 uShift;
 varying vec2 vUv;
 varying vec4 vCol;
 varying vec3 vEdge;
 void main() {
-  vec4 mv = viewMatrix * vec4(aPos.xyz, 1.0);
+  vec4 mv = viewMatrix * vec4(aPos.xyz + uShift, 1.0);
   vec2 ax = vec2(cos(aRot), sin(aRot));
   float st = 1.0;
   if (aDir.w > 0.0) {
@@ -193,6 +194,8 @@ export class Strokes {
   private readonly aDir: THREE.InstancedBufferAttribute;
   private readonly aRot: THREE.InstancedBufferAttribute;
   private readonly map = atlas();
+  /** Flytter alt som tegnes (f.eks. når bakken glir under figuren i en forhåndsvisning). */
+  readonly shift = new THREE.Vector3();
 
   constructor(private readonly max = 320) {
     const g = this.geo;
@@ -211,7 +214,7 @@ export class Strokes {
     this.aDir = attr('aDir', 4);
     this.aRot = attr('aRot', 1);
     g.instanceCount = 0;
-    const mat = new THREE.ShaderMaterial({ uniforms: { map: { value: this.map } }, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide });
+    const mat = new THREE.ShaderMaterial({ uniforms: { map: { value: this.map }, uShift: { value: this.shift } }, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide });
     this.mesh = new THREE.Mesh(g, mat);
     this.mesh.frustumCulled = false;
     this.mesh.name = 'strokes';

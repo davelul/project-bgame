@@ -85,6 +85,7 @@ import { brookBed } from './world/terrainHeight';
 import { waterUniforms } from './world/water/paintedWater';
 import { FallingLeaves } from './world/FallingLeaves';
 import { Monsters } from './enemies/Monsters';
+import { loadLeshy } from './enemies/leshy/LeshyModel';
 import { TestPanel } from './ui/TestPanel';
 import { BossIntro } from './ui/BossIntro';
 import type { BossSpec } from './game/bossMath';
@@ -1387,6 +1388,12 @@ async function main(): Promise<void> {
       spawnBoss: (i) => {
         const f = rig.forward(new THREE.Vector3());
         bosses.spawnNow(i, monsterWorld, { x: player.feet.x + f.x * 14, z: player.feet.z + f.z * 14 });
+      },
+      spawnLeshy: () => {
+        // Modellen hentes først når den trengs (han er ikke med i vanlige runder ennå)
+        const f = rig.forward(new THREE.Vector3());
+        const at = { x: player.feet.x + f.x * 16, z: player.feet.z + f.z * 16 };
+        void loadLeshy().then((asset) => monsters.spawnLeshy(asset, monsterWorld, at));
       },
       setBossHealth: (f) => bosses.setHealth(f),
       toggleGod: () => (testGod = !testGod),
