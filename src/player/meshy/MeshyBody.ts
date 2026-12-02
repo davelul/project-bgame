@@ -26,7 +26,7 @@ const SPINE_SHARE = [0.55, 0.85, 1];
  * Mixamo-beina følge etter. Overkroppen kopierer leddenes retning, mens armer
  * og bein løses mot de samme målene (hender og ankler), så staven fortsatt
  * ligger i hendene og føttene står i bakken selv om kroppene har ulike mål.
- * Gange og løp spilles fra animasjonene som fulgte med fila.
+ * Filas gangarter kan velges i modellvisningen for sammenligning.
  */
 export const MESHY_URL = `${import.meta.env.BASE_URL}models/apprentice-meshy.glb`;
 
@@ -123,7 +123,7 @@ export class MeshyBody {
   readonly root: THREE.Object3D;
   readonly mesh: THREE.SkinnedMesh;
   /** Gange og løp fra fila i stedet for kodeanimasjonen. */
-  mocap = true;
+  mocap = false;
   readonly clipNames: string[];
   private readonly outline: THREE.SkinnedMesh;
   private readonly original: THREE.Material;

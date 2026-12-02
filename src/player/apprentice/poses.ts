@@ -146,18 +146,21 @@ export const STAND: Pose = {
 };
 
 function idle(time: number): Pose {
-  // Levende, rolig pust, selvsikker vektoverføring og våkent blikk
-  const breath = Math.sin(time * 1.85) * 0.7 + Math.sin(time * 0.83 + 1) * 0.3;
-  const shift = drift(time, 0.41, 0.4);
-  const look = drift(time, 0.33, 2.1);
+  // Vekten hviler på stavsiden. Eleven følger først noe med blikket,
+  // før skuldrene følger etter og hånden glir oppover skaftet.
+  const breath = Math.sin(time * 1.64);
+  const watch = (1 - Math.cos(time * 0.85)) * 0.5;
+  const shoulders = (1 - Math.cos(time * 0.85 - 0.38)) * 0.5;
   return make(STAND, {
-    pelvis: [0.022 + shift * 0.014, 0.932 + breath * 0.004 - Math.abs(shift) * 0.004, 0.008 + 0.004 * drift(time, 0.5, 5)],
-    pelvisRot: [-0.015, -0.18 + shift * 0.028, 0.03 - shift * 0.028],
-    spine: [0.055 + breath * 0.02, 0.14 + look * 0.04 - shift * 0.025, -0.026 + shift * 0.03],
-    head: [-0.02 - breath * 0.015 + drift(time, 0.57, 3.3) * 0.024, 0.05 + look * 0.1, -0.008 - shift * 0.02],
-    handL: [-0.088 - shift * 0.01, -0.465 + breath * 0.008, -0.145 + drift(time, 0.7, 1.2) * 0.015],
-    handRotL: [0.16 + breath * 0.035, 0.28 + 0.05 * shift, 0],
-    staffDir: norm([0.048 + shift * 0.012, 1, -0.055 + breath * 0.008]),
+    pelvis: [0.048 - shoulders * 0.034, 0.917 + 0.007 * breath, 0.018],
+    pelvisRot: [-0.045, -0.24 + 0.08 * shoulders, 0.052],
+    spine: [0.04 + 0.035 * breath, 0.22 - 0.23 * shoulders, -0.065],
+    head: [-0.045 - 0.035 * breath, 0.12 - 0.4 * watch, 0.025 * watch],
+    handL: [-0.10, -0.39 + 0.075 * shoulders, -0.19 - 0.055 * shoulders],
+    handRotL: [0.12, 0.35 + 0.32 * shoulders, 0],
+    staffPos: [0.34, 0, -0.13],
+    staffDir: norm([-0.04, 1, -0.14 + 0.045 * shoulders]),
+    tR: 1.07 + 0.09 * shoulders,
   });
 }
 
@@ -188,10 +191,10 @@ interface Gait {
 }
 
 export const GAITS: Record<'walk' | 'run' | 'sprint' | 'backpedal', Gait> = {
-  walk: { freq: 0.98, front: 0.29, back: 0.35, stance: 0.6, lift: 0.075, strike: 0.3, toeOff: 0.75, pelvisY: 0.916, bob: 0.024, bobShift: 0.02, sway: 0.032, yaw: 0.15, lean: 0.04, armMid: 0.02, arm: 0.54, elbow: 0.26 },
-  run: { freq: 1.45, front: 0.23, back: 0.51, stance: 0.37, lift: 0.21, strike: 0.08, toeOff: 1.0, pelvisY: 0.884, bob: 0.038, bobShift: 0.185, sway: 0.015, yaw: 0.19, lean: 0.24, armMid: -0.14, arm: 0.62, elbow: 0.98 },
-  sprint: { freq: 1.85, front: 0.24, back: 0.62, stance: 0.29, lift: 0.28, strike: -0.05, toeOff: 1.15, pelvisY: 0.85, bob: 0.042, bobShift: 0.145, sway: 0.01, yaw: 0.24, lean: 0.46, armMid: -0.18, arm: 0.82, elbow: 1.12 },
-  backpedal: { freq: 1.32, front: 0.24, back: 0.34, stance: 0.5, lift: 0.135, strike: 0.14, toeOff: 0.58, pelvisY: 0.885, bob: 0.024, bobShift: 0.12, sway: 0.022, yaw: 0.14, lean: 0.13, armMid: 0.08, arm: 0.42, elbow: 0.58 },
+  walk: { freq: 1.03, front: 0.32, back: 0.34, stance: 0.6, lift: 0.075, strike: 0.3, toeOff: 0.75, pelvisY: 0.916, bob: 0.024, bobShift: 0.09, sway: 0.043, yaw: 0.15, lean: 0.04, armMid: 0.02, arm: 0.54, elbow: 0.26 },
+  run: { freq: 1.52, front: 0.29, back: 0.43, stance: 0.37, lift: 0.21, strike: 0.08, toeOff: 1.0, pelvisY: 0.884, bob: 0.038, bobShift: 0.185, sway: 0.015, yaw: 0.19, lean: 0.24, armMid: -0.14, arm: 0.62, elbow: 0.98 },
+  sprint: { freq: 1.68, front: 0.32, back: 0.52, stance: 0.29, lift: 0.33, strike: -0.05, toeOff: 1.15, pelvisY: 0.85, bob: 0.042, bobShift: 0.145, sway: 0.01, yaw: 0.24, lean: 0.34, armMid: -0.18, arm: 0.82, elbow: 1.12 },
+  backpedal: { freq: 1.48, front: 0.19, back: 0.29, stance: 0.5, lift: 0.135, strike: 0.14, toeOff: 0.58, pelvisY: 0.885, bob: 0.024, bobShift: 0.12, sway: 0.022, yaw: 0.14, lean: 0.13, armMid: 0.08, arm: 0.42, elbow: 0.58 },
 };
 
 /** Farten bakken må gli bakover med for at føttene ikke skal skli. */
@@ -239,7 +242,7 @@ export function backFootPath(g: Gait, u: number): { z: number; y: number; pitch:
   const e = ease(k);
   return {
     z: -g.front + (g.front + g.back) * e,
-    y: 0.09 + g.lift * Math.sin(Math.PI * Math.pow(k, 0.85)),
+    y: 0.09 + 0.08 * Math.sin(g.toeOff * 0.75) * e + g.lift * Math.sin(Math.PI * k),
     pitch: lerp(-g.strike, g.toeOff * 0.75, ease(k)) + 0.14 * Math.sin(Math.PI * k),
   };
 }
@@ -332,8 +335,8 @@ function gaitPose(kind: 'walk' | 'run' | 'sprint' | 'backpedal', t: number): Pos
     pelvisRot: [-g.lean * 0.4 + pump * 0.4 * Math.cos(2 * phi + 0.5), -dirSign * g.yaw * c, -roll * s],
     spine: [-g.lean * 0.6 + pump * Math.cos(2 * phi - 0.9), dirSign * g.yaw * 1.5 * late(0.3), roll * 0.9 * Math.sin(phi - 0.3)],
     head: [g.lean * 0.82 - pump * 0.7 * Math.cos(2 * phi - 1.5), -dirSign * g.yaw * 0.65 * late(0.6), -roll * 0.4 * Math.sin(phi - 0.6)],
-    footL: [-footX, L.y, L.z],
-    footR: [footX, R.y, R.z],
+    footL: [-footX - 0.22 * (L.y - 0.09), L.y, L.z],
+    footR: [footX + 0.22 * (R.y - 0.09), R.y, R.z],
     footRotL: [L.pitch, 0.08, 0],
     footRotR: [R.pitch, -0.08, 0],
     kneeL: [-0.14, 0, -1],
@@ -375,25 +378,19 @@ const CROUCH = make(STAND, {
 });
 
 function airPose(up: number): Pose {
-  // Heroisk anime-hopp: én hånd sveiper krystallstaven skrått ut-ned til høyre, venstre arm bøyd atletisk for balanse!
-  const fall = clamp01(-up);
-  const grip: Vec = [0.36, lerp(1.12, 1.04, fall), lerp(-0.1, -0.02, fall)];
-  const dir: Vec = [0.28, lerp(0.56, 0.74, fall), lerp(-0.78, -0.62, fall)];
+  const open = ease((1 - up) * 0.5);
   return make(STAND, {
-    pelvis: [0.01, 0.95, 0],
-    pelvisRot: [-0.14 + 0.08 * fall, -0.14, 0],
-    spine: [-0.14 + 0.1 * fall, 0.12, 0],
-    head: [0.08 - 0.16 * fall, 0.04, 0],
-    footL: [-0.12, lerp(0.46, 0.28, fall), lerp(-0.28, -0.18, fall)],
-    footR: [0.13, lerp(0.24, 0.14, fall), lerp(0.32, 0.2, fall)],
-    footRotL: [lerp(0.45, 0.35, fall), 0.12, 0],
-    footRotR: [lerp(0.82, 0.45, fall), -0.14, 0],
-    handL: [-0.26, lerp(-0.22, -0.12, fall), lerp(-0.24, -0.16, fall)],
-    handRotL: [0.14, 0.32, 0],
-    elbowL: [-0.76, -0.44, 0.48],
-    elbowR: [0.66, -0.3, 0.72],
-    ...oneHandStaff(grip, dir, 0.92),
-    fingersL: FINGERS.relax,
+    pelvis: [-0.025 + 0.035 * open, 0.91, 0.015],
+    pelvisRot: [-0.21 + 0.29 * open, -0.28 + 0.22 * open, 0.07],
+    spine: [-0.08 + 0.19 * open, 0.29 - 0.35 * open, -0.06],
+    head: [0.13 - 0.30 * open, -0.07, 0.025],
+    footL: [-0.15, lerp(0.49, 0.12, open), lerp(-0.31, -0.13, open)],
+    footR: [0.14, lerp(0.2, 0.16, open), lerp(0.31, 0.08, open)],
+    footRotL: [0.7 - 0.74 * open, 0.14, 0],
+    footRotR: [0.94 - 0.7 * open, -0.16, 0],
+    handL: [-0.19 - 0.19 * open, -0.12 + 0.2 * open, -0.34 + 0.24 * open],
+    ...oneHandStaff([0.34, 1.17 + 0.11 * open, -0.17], [0.18, 0.38 + 0.5 * open, -0.88 + 0.47 * open]),
+    fingersL: FINGERS.open,
   });
 }
 
@@ -401,21 +398,20 @@ const JUMP_T = { crouch: 0.22, air: 0.98, land: 1.14, end: 1.6 };
 
 function jump(t: number, time: number): Pose {
   const T = JUMP_T;
-  // Oppspenning: synker litt forbi huk før satsen
-  if (t < T.crouch) return blend(idle(time), CROUCH, overshoot(t / T.crouch));
+  const contact = make(CROUCH, { pelvis: [0, 0.887, 0.01], spine: [-0.09, 0.12, 0] });
+  if (t < T.crouch) return blend(idle(time), CROUCH, ease(t / T.crouch));
   if (t < T.air) {
-    const s = (t - T.crouch) / (T.air - T.crouch);
-    const p = airPose(1 - 2 * s);
-    p.lift = 4 * 0.72 * s * (1 - s);
-    // Skyter fart ut i satsen, og gjør seg klar til å lande
-    const k = s < 0.2 ? snapOut(s / 0.2) : s > 0.86 ? 1 - ease((s - 0.86) / 0.14) * 0.6 : 1;
-    const from = make(CROUCH, { pelvis: [0, 0.95, 0], pelvisRot: [-0.1, -0.1, 0], footRotL: [0.75, 0.12, 0], footRotR: [0.75, -0.12, 0], lift: p.lift });
-    return blend(from, p, k);
+    const u = (t - T.crouch) / (T.air - T.crouch);
+    const tuck = airPose(1 - 2 * ease(u));
+    const p = u < 0.55
+      ? blend(CROUCH, tuck, easeOut(u / 0.36))
+      : blend(tuck, contact, ease((u - 0.68) / 0.32));
+    p.lift = 2.88 * u * (1 - u);
+    return p;
   }
-  // Landingen: knærne tar imot støtet, så retter han seg opp litt for høyt og faller til ro
-  const deep = make(CROUCH, { pelvis: [0.01, 0.7, 0.04], spine: [-0.34, 0.1, 0], head: [0.3, 0.04, 0] });
-  if (t < T.land) return blend(make(CROUCH, { pelvis: [0, 0.9, 0] }), deep, snapOut((t - T.air) / (T.land - T.air)));
-  return blend(deep, idle(time), overshoot((t - T.land) / (T.end - T.land)));
+  const absorb = make(CROUCH, { pelvis: [-0.025, 0.705, 0.04], spine: [-0.3, 0.21, 0.055] });
+  if (t < T.land) return blend(contact, absorb, easeOut((t - T.air) / (T.land - T.air)));
+  return blend(absorb, idle(time), ease((t - T.land) / (T.end - T.land)));
 }
 
 function hover(_t: number, time: number): Pose {
@@ -432,21 +428,21 @@ function hover(_t: number, time: number): Pose {
     spine: [0.09 + 0.025 * Math.sin(time * 1.7 - 0.5), 0.12 + 0.05 * sway - 0.04 * turn, -0.025 * Math.sin(time * 1.7 - 0.4)],
     head: [-0.07 + 0.025 * Math.sin(time * 1.7 - 0.9), 0.04 + 0.07 * drift(time, 0.5, 2), 0.025 * sway],
     // Asymmetriske sveve-bein: venstre kne løftet mykt frem, høyre henger avslappet bakover
-    footL: [-0.11, 0.28 + 0.018 * Math.sin(time * 1.7 - 1.1), -0.16 - 0.025 * drift(time, 0.9, 1)],
+    footL: [-0.11, 0.38 + 0.05 * Math.sin(time * 1.7 - 1.1), -0.16 - 0.025 * drift(time, 0.9, 1)],
     footR: [0.11, 0.1 + 0.015 * Math.sin(time * 1.7 - 1.6), 0.12 + 0.03 * drift(time, 0.75, 2.6)],
     footRotL: [0.68 + 0.1 * Math.sin(time * 1.7 - 1.4), 0.14, 0],
     footRotR: [0.8 + 0.1 * Math.sin(time * 1.7 - 1.9), -0.16, 0],
     kneeL: [-0.24, 0, -1],
     kneeR: [0.18, 0, -1],
     // Begge armer flyter elegant ut-og-ned til siden med glødende håndflater, helt klar av sekken og flaskene
-    handL: [-0.33 - 0.02 * armL, -0.27 + 0.025 * Math.sin(time * 1.7 - 0.8), -0.16 + 0.025 * drift(time, 0.6, 5)],
+    handL: [-0.38 - 0.04 * armL, -0.09 + 0.025 * Math.sin(time * 1.7 - 0.8), -0.16 + 0.025 * drift(time, 0.6, 5)],
     handR: [0.27 + 0.02 * armR, -0.32 + 0.02 * Math.sin(time * 1.7 - 1.1), -0.14 + 0.02 * drift(time, 0.68, 0.9)],
     handRotL: [-0.16 + 0.08 * Math.sin(time * 1.7 - 1.4), 0.72 + 0.08 * armL, 0],
     handRotR: [-0.15 + 0.1 * Math.sin(time * 1.7 - 1.7), 0.85 + 0.08 * armR, 0],
     elbowL: [-0.76, -0.26, 0.58],
     elbowR: [0.66, -0.25, 0.72],
     gripR: 0,
-    staffPos: [0.54, 0.12 + 0.045 * Math.sin(time * 1.3 + 1), 0.08],
+    staffPos: [0.49 + 0.12 * Math.cos(time * 1.3), 0.15 + 0.045 * Math.sin(time * 1.3 + 1), 0.12 * Math.sin(time * 1.3)],
     staffDir: norm([0.12 + 0.05 * Math.sin(time * 0.7), 0.98, -0.1 + 0.05 * Math.cos(time * 0.9)]),
     fingersL: FINGERS.open,
     fingersR: FINGERS.open,
@@ -508,7 +504,7 @@ function raise(t: number, time: number): Pose {
     pelvisRot: [-0.02, -0.24, 0],
     spine: [0.11, 0.22, -0.03],
     head: [0.16, 0.04, 0],
-    ...oneHandStaff([0.33, 1.63, -0.22], [0.2, 0.95, -0.22], 0.82),
+    ...oneHandStaff([0.22, 1.56, -0.33], [-0.31, 0.90, -0.32], 0.82),
     handL: [-0.24, -0.24, -0.34],
     handRotL: [-0.22, 0.82, 0],
     elbowL: [-0.72, -0.48, 0.5],
@@ -520,7 +516,7 @@ function raise(t: number, time: number): Pose {
     pelvis: [0.01, 0.89, -0.03],
     spine: [0.16, 0.24, -0.04],
     head: [0.22, 0.04, 0],
-    ...oneHandStaff([0.34, 1.69, -0.2], [0.22, 0.96, -0.18], 0.82),
+    ...oneHandStaff([0.20, 1.63, -0.31], [-0.38, 0.89, -0.26], 0.82),
   });
   return seq(t, [[0, idle(time)], [0.22, low, ease], [0.42, over, snapOut], [0.6, up], [1.15, up], [1.42, ready], [1.75, idle(time), overshoot]]);
 }
@@ -543,7 +539,7 @@ function claw(t: number, time: number): Pose {
     pelvisRot: [-0.06, -0.18, 0],
     spine: [-0.08, 0.28, 0],
     head: [0.05, -0.14, 0],
-    handL: [-0.08, -0.1, -0.2],
+    handL: [-0.28, 0.06, -0.17],
     handRotL: [-0.55, -1.35, 0],
     elbowL: [-0.65, -0.75, 0.45],
     fingersL: FINGERS.claw,
@@ -576,8 +572,8 @@ function slam(t: number, time: number): Pose {
     footRotR: [0.32, -0.18, 0],
     footL: [-0.14, 0.13, -0.04],
     footR: [0.14, 0.13, 0.04],
-    staffPos: [0.06, 0.62, -0.36],
-    staffDir: norm([0.04, 0.99, 0.08]),
+    staffPos: [0.21, 0.66, -0.22],
+    staffDir: norm([-0.18, 0.96, 0.21]),
     tR: 1.0,
     tL: 0.72,
     gripL: 1,
@@ -633,7 +629,7 @@ function snap(t: number, time: number): Pose {
     fingersL: FINGERS.snapPre,
     glow: 0.4,
   });
-  const cock = make(upPre, { handL: [-0.17, -0.02, -0.4], handRotL: [-0.12, 0.9, 0], spine: [0.07, 0.18, -0.02] });
+  const cock = make(upPre, { handL: [-0.26, 0.07, -0.28], handRotL: [-0.12, 0.9, 0], spine: [0.07, 0.18, -0.02] });
   const post = make(upPre, { fingersL: FINGERS.snapPost, handL: [-0.13, -0.06, -0.47], handRotL: [0.48, 0.9, 0], head: [0.04, 0.1, 0], spine: [0.03, 0.1, -0.02], glow: 1 });
   const after = make(post, { handL: [-0.15, -0.045, -0.44], handRotL: [0.26, 0.9, 0], head: [-0.01, 0.08, 0], glow: 0.35 });
   return seq(t, [[0, idle(time)], [0.3, upPre, overshoot], [0.46, cock], [0.5, post, snapOut], [0.85, after], [1.25, idle(time), overshoot]]);
@@ -649,7 +645,7 @@ const CUT_T = { wind: 0.34, swing: 0.56, hold: 0.9, end: 1.35 };
 function cutAt(k: number, extra: number, roll = 0): Pose {
   // Bred, feiende tohånds-sving med god avstand mellom hendene (tL = 0.50, tR = 0.90) — ingen knyttede armer!
   const a = lerp(2.05, -1.75, k) - extra;
-  const e = lerp(0.45, -0.18, k);
+  const e = lerp(0.74, -0.28, k) + 0.15 * Math.sin(Math.PI * k);
   const cr = Math.cos(roll);
   const sr = Math.sin(roll);
   const turn = (v: Vec): Vec => [v[0] * cr - v[1] * sr, v[0] * sr + v[1] * cr, v[2]];
@@ -724,8 +720,8 @@ export const CLIPS: Record<ClipName, Clip> = {
   jump: { label: 'Jump', duration: JUMP_T.end, events: [[JUMP_T.air, 'land']], pose: jump },
   hover: { label: 'Hover', duration: 0, events: [], pose: hover },
   // I spillet styrer fysikken hoppet: da brukes bare stillingene i lufta og landingen
-  rise: { label: 'In the air: rising', duration: 0, events: [], pose: () => airPose(0.8) },
-  fall: { label: 'In the air: falling', duration: 0, events: [], pose: () => airPose(-0.9) },
+  rise: { label: 'In the air: rising', duration: 0, events: [], pose: (t) => airPose(1 - 0.85 * ease(t / 0.48)) },
+  fall: { label: 'In the air: falling', duration: 0, events: [], pose: (t) => airPose(-0.12 - 0.88 * ease(t / 0.42)) },
   land: { label: 'Landing', duration: JUMP_T.end - JUMP_T.air, events: [], pose: (t, time) => jump(t + JUMP_T.air, time) },
   raise: { label: 'Cast: raise staff', duration: 1.75, events: [[0.42, 'raise']], pose: raise },
   claw: { label: 'Cast: claw', duration: 1.5, events: [[0.38, 'claw']], pose: claw },
@@ -757,9 +753,9 @@ function lance(grip: Vec, dir: Vec, t = 0.92): Partial<Pose> {
  */
 function thrust(c: number): Pose {
   const aim = make(STAND, {
-    spine: [-0.05, -0.18, 0],
+    spine: [0.07, -0.34, 0.06],
     head: [0.06, 0.14, 0],
-    ...lance([0.25, 1.24, -0.3], [0.07, 0.34, -1]),
+    ...lance([0.36, 1.16, -0.16], [0.07, 0.34, -1]),
     gripL: 0,
     handL: [-0.08, -0.4, -0.12],
     handRotL: [0.2, 0.3, 0],
@@ -824,7 +820,7 @@ function charge(level: number, time: number): Pose {
     spine: [-0.08, 0.12, 0],
     head: [0.14, 0.14, 0],
     ...lance([0.37, 1.16, -0.1], [0.1, 1, -0.2], 1.0),
-    handL: [-0.12 + shake, -0.11 + shake * 0.6, -0.4],
+    handL: [-0.22 + shake, 0.045 + shake * 0.6, -0.34],
     elbowR: [0.9, -0.2, 0.5],
     fingersL: half,
     glow: 0.95,
@@ -862,7 +858,7 @@ function fire(c: number, time: number): Pose {
     spine: [-0.26, 0.24, 0],
     head: [0.16, -0.16, 0],
     ...lance([0.2, 1.3, -0.62], [0.03, 0.18, -1]),
-    handL: [-0.3, -0.26, 0.42],
+    handL: [-0.4, -0.12, 0.22],
     handRotL: [0.3, 0.7, 0],
     elbowL: [-0.9, 0.2, 0.7],
     elbowR: [0.9, -0.5, 0.3],
@@ -888,7 +884,7 @@ export const CLEAVE_T = { swing: 0.14, hold: 0.62, end: 1.05 };
 
 /** Mens kuttet merkes av: staven trukket tilbake, klar til å hugge den veien streken går. */
 function cutAim(roll: number, time: number): Pose {
-  const p = cutAt(-0.04 + Math.sin(time * 37) * 0.006, 0, roll);
+  const p = cutAt(-0.04 + Math.sin(time * 3.6) * 0.022, 0, roll);
   p.glow = 0.75;
   return p;
 }
@@ -905,7 +901,7 @@ function cleave(c: number, roll: number): Pose {
   }
   // Etterhenget: staven går så vidt forbi og blir stående
   const k = clamp01((c - T.swing) / (T.hold - T.swing));
-  const p = cutAt(1, 0.16 * (1 - Math.exp(-9 * k)), roll);
+  const p = cutAt(1, 0.28 * (1 - Math.exp(-5 * k) * Math.cos(7 * k)), roll);
   p.trail = 1 - clamp01(k * 1.6);
   p.glow = 1 - 0.5 * k;
   return p;
@@ -932,7 +928,7 @@ function eclipse(c: number, time: number): Pose {
     head: [0.3 + 0.12 * reach, -0.1, 0],
     ...lance([0.3 + shake * 0.5, 1.62 + 0.28 * ease(c / 1.4), -0.08], [0.06, 1, -0.06], 0.7),
     elbowR: [0.9, -0.1, 0.4],
-    handL: [lerp(-0.26, -0.16, reach) + shake, lerp(-0.34, 0.6, reach) + shake * 0.7, lerp(-0.28, -0.24, reach)],
+    handL: [lerp(-0.30, -0.16, reach) - 0.16 * Math.sin(reach * Math.PI) + shake, lerp(-0.34, 0.6, reach) + shake * 0.7, lerp(-0.28, -0.24, reach)],
     handRotL: [lerp(-0.25, -1.4, reach), lerp(1.5, 0.3, reach), 0],
     elbowL: [-0.8, lerp(-0.8, 0.1, reach), 0.4],
     gripL: 0,
@@ -1004,7 +1000,7 @@ function solar(level: number, time: number): Pose {
   const windup = make(STAND, {
     spine: [0.05 * chargeK, -0.26 * chargeK, 0.04 * chargeK],
     head: [0.06, 0.2 * chargeK, -0.02],
-    ...lance([0.38 + vib * 0.5, 1.4 + vib2 * 0.5, -0.28], [0.14, 0.36, -0.92], 0.78),
+    ...lance([0.34 + vib * 0.5, 1.17 + 0.23 * chargeK + vib2 * 0.5, -0.16 - 0.12 * chargeK], [0.14, 0.36, -0.92], 0.78),
     gripL: 0,
     handL: [-0.26, -0.06, -0.34],
     handRotL: [-0.25, 0.95, 0],
@@ -1040,11 +1036,11 @@ function solar(level: number, time: number): Pose {
 
 const CASTS: Record<CastKind, Cast> = {
   thrust: { keys: UPPER, pose: (_time, c) => thrust(c), weight: (c) => (c < 0.04 ? ease(c / 0.04) : c < 0.3 ? 1 : 1 - ease((c - 0.3) / 0.3)), duration: 0.6 },
-  raise: { keys: UPPER, pose: (time) => raise(0.8, time), weight: quick, duration: 0.66 },
-  slam: { keys: UPPER, pose: (time) => slam(0.46, time), weight: quick, duration: 0.66 },
-  cut: { keys: UPPER, pose: (time) => cut(CUT_T.wind + 0.08, time), weight: quick, duration: 0.66 },
-  claw: { keys: LEFT, pose: (time) => claw(0.5, time), weight: quick, duration: 0.66 },
-  snap: { keys: LEFT, pose: (time) => snap(0.52, time), weight: quick, duration: 0.66 },
+  raise: { keys: UPPER, pose: (time, c) => raise(c * 1.75 / 0.66, time), weight: quick, duration: 0.66 },
+  slam: { keys: UPPER, pose: (time, c) => slam(c * 1.5 / 0.66, time), weight: quick, duration: 0.66 },
+  cut: { keys: UPPER, pose: (time, c) => cut(c * CUT_T.end / 0.66, time), weight: quick, duration: 0.66 },
+  claw: { keys: LEFT, pose: (time, c) => claw(c * 1.5 / 0.66, time), weight: quick, duration: 0.66 },
+  snap: { keys: LEFT, pose: (time, c) => snap(c * 1.25 / 0.66, time), weight: quick, duration: 0.66 },
   charge: { keys: UPPER, pose: (time, _c, level) => charge(level, time), weight: (c) => ease(c / 0.16), duration: Infinity },
   cutAim: { keys: UPPER, pose: (time, _c, level) => cutAim(level, time), weight: (c) => ease(c / 0.14), duration: Infinity },
   cleave: { keys: UPPER, pose: (_time, c, level) => cleave(c, level), weight: (c) => (c < CLEAVE_T.hold ? 1 : 1 - ease((c - CLEAVE_T.hold) / (CLEAVE_T.end - CLEAVE_T.hold))), duration: CLEAVE_T.end },
