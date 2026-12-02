@@ -1470,27 +1470,105 @@ body.is-loading .menu-main .menu-panel {
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-.levelup-rarity.rarity-common {
-  background: rgba(255, 255, 255, 0.15);
-  color: #dfe6ff;
+/*
+ * Sjeldenhet i fire farger: hvit Common, grønn Uncommon, blå Rare og lilla
+ * Epic. Fargen sitter i rammen, gløden, merket og bakgrunnen, så du ser
+ * hva kortet er verdt før du leser teksten.
+ */
+.levelup-card.rarity-common,
+.levelup-card.rarity-uncommon,
+.levelup-card.rarity-rare,
+.levelup-card.rarity-epic {
+  border-color: var(--rarity);
+  background:
+    radial-gradient(120% 70% at 50% 0%, var(--rarity-wash), transparent 70%),
+    linear-gradient(180deg, var(--rarity-top), var(--rarity-bottom));
+  box-shadow:
+    0 0 var(--rarity-glow-size) var(--rarity-glow),
+    0 8px 24px rgba(0, 0, 0, 0.45);
 }
-.levelup-rarity.rarity-rare {
-  background: rgba(96, 165, 250, 0.28);
-  color: #93c5fd;
-  box-shadow: 0 0 8px rgba(96, 165, 250, 0.35);
+.levelup-card.rarity-common {
+  --rarity: rgba(236, 240, 250, 0.8);
+  --rarity-wash: rgba(255, 255, 255, 0.08);
+  --rarity-top: rgba(58, 62, 84, 0.96);
+  --rarity-bottom: rgba(26, 28, 42, 0.96);
+  --rarity-glow: rgba(255, 255, 255, 0);
+  --rarity-glow-size: 0px;
 }
-.levelup-rarity.rarity-epic {
-  background: rgba(255, 196, 56, 0.28);
-  color: #ffe082;
-  box-shadow: 0 0 10px rgba(255, 196, 56, 0.45);
+.levelup-card.rarity-uncommon {
+  --rarity: #63e08d;
+  --rarity-wash: rgba(99, 224, 141, 0.3);
+  --rarity-top: rgba(26, 84, 58, 0.96);
+  --rarity-bottom: rgba(12, 36, 30, 0.96);
+  --rarity-glow: rgba(99, 224, 141, 0.4);
+  --rarity-glow-size: 16px;
 }
 .levelup-card.rarity-rare {
-  border-color: #7cc0ff;
-  box-shadow: 0 0 18px rgba(96, 165, 250, 0.35), 0 8px 24px rgba(0, 0, 0, 0.45);
+  --rarity: #6cb8ff;
+  --rarity-wash: rgba(108, 184, 255, 0.34);
+  --rarity-top: rgba(28, 66, 128, 0.96);
+  --rarity-bottom: rgba(12, 26, 62, 0.96);
+  --rarity-glow: rgba(108, 184, 255, 0.5);
+  --rarity-glow-size: 22px;
 }
 .levelup-card.rarity-epic {
-  border-color: #ffd166;
-  box-shadow: 0 0 24px rgba(255, 196, 56, 0.48), 0 8px 24px rgba(0, 0, 0, 0.45);
+  --rarity: #c58bff;
+  --rarity-wash: rgba(197, 139, 255, 0.42);
+  --rarity-top: rgba(88, 40, 150, 0.96);
+  --rarity-bottom: rgba(34, 14, 70, 0.96);
+  --rarity-glow: rgba(197, 139, 255, 0.65);
+  --rarity-glow-size: 30px;
+  animation:
+    levelup-card 0.35s cubic-bezier(0.2, 1.4, 0.4, 1) forwards,
+    levelup-epic 1.8s ease-in-out 0.4s infinite;
+}
+@keyframes levelup-epic {
+  0%,
+  100% {
+    box-shadow:
+      0 0 22px rgba(197, 139, 255, 0.5),
+      0 8px 24px rgba(0, 0, 0, 0.45);
+  }
+  50% {
+    box-shadow:
+      0 0 40px rgba(214, 170, 255, 0.9),
+      0 8px 24px rgba(0, 0, 0, 0.45);
+  }
+}
+.levelup-card[class*='rarity-']:hover {
+  border-color: #fff;
+  box-shadow:
+    0 0 calc(var(--rarity-glow-size) + 16px) var(--rarity),
+    0 10px 26px rgba(0, 0, 0, 0.5);
+}
+.levelup-card[class*='rarity-'].chosen {
+  border-color: #fff;
+  box-shadow: 0 0 44px var(--rarity);
+  animation: levelup-card 0.35s cubic-bezier(0.2, 1.4, 0.4, 1) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .levelup-card.rarity-epic {
+    animation: levelup-card 0.35s cubic-bezier(0.2, 1.4, 0.4, 1) forwards;
+  }
+}
+.levelup-rarity.rarity-common {
+  background: rgba(255, 255, 255, 0.16);
+  color: #eef1fa;
+}
+.levelup-rarity.rarity-uncommon {
+  background: rgba(99, 224, 141, 0.26);
+  color: #a6f5c0;
+  box-shadow: 0 0 8px rgba(99, 224, 141, 0.35);
+}
+.levelup-rarity.rarity-rare {
+  background: rgba(108, 184, 255, 0.28);
+  color: #a9d6ff;
+  box-shadow: 0 0 8px rgba(108, 184, 255, 0.4);
+}
+.levelup-rarity.rarity-epic {
+  background: rgba(197, 139, 255, 0.32);
+  color: #e6ccff;
+  box-shadow: 0 0 12px rgba(197, 139, 255, 0.55);
 }
 .levelup-icon {
   width: 72px;

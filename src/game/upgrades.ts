@@ -1,10 +1,11 @@
 /**
  * Valgkortene når du går opp et nivå i overlevelses-modus, og hva de gjør.
  *
- * Modell 1 + sjeldenhet (Common / Rare / Epic):
+ * Modell 1 + sjeldenhet i fire farger (Common hvit / Uncommon grønn / Rare blå / Epic lilla):
  * - Du starter med grunnformelen og lærer opplåste formler via «New spell!»-kort
  *   (opptil `MAX_RUN_SPELLS` formler per runde så builden holdes stram).
- * - Oppgraderings- og magikerkort ruller Common (65%), Rare (27%) eller Epic (8%).
+ * - Oppgraderings- og magikerkort ruller Common (55%), Uncommon (27%), Rare (13%)
+ *   eller Epic (5%), og gir ×1, ×1,5, ×2 og ×3 av grunnverdien.
  *   Skattekister fra bosser garanterer minst Rare (70% Rare / 30% Epic).
  *
  * Ingen grafikk her: bare tallene, så det kan testes.
@@ -18,16 +19,33 @@ export const MAX_LEVEL = tune('cards', 'MAX_LEVEL', 15);
 /** Maks antall formler du kan ha samtidig i én runde (holder kort-poolen stram). */
 export const MAX_RUN_SPELLS = tune('cards', 'MAX_RUN_SPELLS', 6);
 
-export type Rarity = 'common' | 'rare' | 'epic';
+export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic';
+/** Sjeldenhetene fra vanligst til sjeldnest. */
+export const RARITY_LIST: readonly Rarity[] = ['common', 'uncommon', 'rare', 'epic'];
 
-/** Sannsynlighet for Common / Rare / Epic på vanlige nivå-kort og boss-kister. */
+/** Sannsynlighet for hver sjeldenhet på vanlige nivå-kort og boss-kister. */
 export const RARITY_CHANCE = tune('cards', 'RARITY_CHANCE', {
-  /** Vanlig level-up: andel Rare og Epic (resten er Common). */
-  rare: 0.27,
-  epic: 0.08,
-  /** Boss-skattekiste: andel Epic (resten er Rare — aldri Common). */
+  /** Vanlig level-up: andel Uncommon, Rare og Epic (resten er Common). */
+  uncommon: 0.27,
+  rare: 0.13,
+  epic: 0.05,
+  /** Boss-skattekiste: andel Epic (resten er Rare — aldri Common eller Uncommon). */
   chestEpic: 0.3,
 } as const);
+
+/**
+ * Hvor mye mer et kort gir etter sjeldenhet (Common = 1). Gjelder alle
+ * oppgraderingskort: «større område» på 12 % blir 18 %, 24 % og 36 %.
+ */
+export const RARITY_MUL: Record<Rarity, number> = tune('cards', 'RARITY_MUL', {
+  common: 1,
+  uncommon: 1.5,
+  rare: 2,
+  epic: 3,
+});
+
+/** Ventetiden på en formel kan aldri bli kortere enn denne andelen av grunnverdien, uansett hvor mange kort du tar. */
+export const COOLDOWN_FLOOR = tune('cards', 'COOLDOWN_FLOOR', 0.3);
 
 export type UpgradeKind =
   | 'damage'
@@ -81,7 +99,7 @@ export const UPGRADE_CAP: Partial<Record<UpgradeKind, number>> = tune('cards', '
   range: 6,
 });
 
-/** Basisverdi per forbedring (Common). Rare/Epic skaleres opp av tabellen under. */
+/** Basisverdi per forbedring (Common). Uncommon/Rare/Epic ganges opp med `RARITY_MUL`. */
 export const STEP = tune('cards', 'STEP', {
   /** Mer skade (andel på Common). */
   damage: 0.2,
@@ -109,32 +127,19 @@ export const STEP = tune('cards', 'STEP', {
   collapse: 0.35,
 } as const);
 
-/** Skaleringsfaktor per sjeldenhet for oppgraderinger. */
-const UPGRADE_RARITY: Record<Rarity, number> = {
-  common: 1,
-  rare: 1.6,
-  epic: 2.25,
-};
-
-/** Kortere ventetid / lading bruker snillere sjeldenhetskurve så det aldri når 0. */
-const CDR_RARITY: Record<Rarity, number> = {
-  common: 1,
-  rare: 1.5,
-  epic: 2,
-};
-
 /** Ekstra skade når «+1 Projectile» ruller Epic. */
 export const EPIC_COUNT_BONUS = 0.15;
 
 export function upgradeAmount(kind: UpgradeKind, rarity: Rarity): number {
   if (kind === 'count' || kind === 'charges') return 1;
   if (kind === 'cooldown' || kind === 'recharge' || kind === 'charge') {
+    // Ett enkelt kort kutter aldri mer enn 40 %, så ventetiden ikke forsvinner på ett valg
     const base = STEP[kind];
-    return Math.min(0.35, Math.round(base * CDR_RARITY[rarity] * 100) / 100);
+    return Math.min(0.4, Math.round(base * RARITY_MUL[rarity] * 100) / 100);
   }
   const base = STEP[kind];
-  if (kind === 'shock') return Math.round(base * UPGRADE_RARITY[rarity]);
-  return Math.round(base * UPGRADE_RARITY[rarity] * 100) / 100;
+  if (kind === 'shock') return Math.round(base * RARITY_MUL[rarity]);
+  return Math.round(base * RARITY_MUL[rarity] * 100) / 100;
 }
 
 export type StatId = 'might' | 'swift' | 'vitality' | 'endurance' | 'focus' | 'wisdom' | 'magnet' | 'crit';
@@ -162,21 +167,21 @@ export const STAT_CAP: Record<StatId, number> = tune('cards', 'STAT_CAP', {
 /** Verdier per sjeldenhet for hvert globale magiker-kort. */
 export const STAT_VALUES: Record<StatId, Record<Rarity, number>> = tune('cards', 'STAT_VALUES', {
   /** All spell damage (andel). */
-  might: { common: 0.1, rare: 0.16, epic: 0.24 },
+  might: { common: 0.1, uncommon: 0.15, rare: 0.2, epic: 0.3 },
   /** Gang- og løpefart (andel). */
-  swift: { common: 0.05, rare: 0.08, epic: 0.12 },
+  swift: { common: 0.05, uncommon: 0.08, rare: 0.1, epic: 0.15 },
   /** Maks liv (liv-poeng, healer også det samme). */
-  vitality: { common: 15, rare: 25, epic: 40 },
+  vitality: { common: 15, uncommon: 22, rare: 30, epic: 45 },
   /** Maks stamina og regen-hastighet (andel). */
-  endurance: { common: 0.15, rare: 0.25, epic: 0.35 },
+  endurance: { common: 0.15, uncommon: 0.22, rare: 0.3, epic: 0.45 },
   /** Kortere ventetid på alle formler (andel reduksjon). */
-  focus: { common: 0.05, rare: 0.08, epic: 0.12 },
+  focus: { common: 0.05, uncommon: 0.08, rare: 0.1, epic: 0.15 },
   /** Mer exp fra alt (andel). */
-  wisdom: { common: 0.1, rare: 0.16, epic: 0.24 },
+  wisdom: { common: 0.1, uncommon: 0.15, rare: 0.2, epic: 0.3 },
   /** Større radius for exp-kuler (andel). */
-  magnet: { common: 0.2, rare: 0.35, epic: 0.5 },
+  magnet: { common: 0.2, uncommon: 0.3, rare: 0.4, epic: 0.6 },
   /** Sjanse for kritisk treff (andel). */
-  crit: { common: 0.05, rare: 0.08, epic: 0.12 },
+  crit: { common: 0.05, uncommon: 0.08, rare: 0.1, epic: 0.15 },
 });
 
 export interface SpellProgress {
@@ -241,7 +246,8 @@ export const SURE_UPGRADE_LEVELS = tune('cards', 'SURE_UPGRADE_LEVELS', 4);
 /** Hvor mye av livet livskortet gir tilbake per sjeldenhet (andel av maks). */
 export const HEAL_BY_RARITY: Record<Rarity, number> = tune('cards', 'HEAL_BY_RARITY', {
   common: 0.35,
-  rare: 0.55,
+  uncommon: 0.45,
+  rare: 0.6,
   epic: 1.0,
 });
 /** Standard helbredelse (for eldre referanser). */
@@ -252,6 +258,7 @@ export function rollRarity(rng: () => number, chest = false): Rarity {
   if (chest) return r < RARITY_CHANCE.chestEpic ? 'epic' : 'rare';
   if (r < RARITY_CHANCE.epic) return 'epic';
   if (r < RARITY_CHANCE.epic + RARITY_CHANCE.rare) return 'rare';
+  if (r < RARITY_CHANCE.epic + RARITY_CHANCE.rare + RARITY_CHANCE.uncommon) return 'uncommon';
   return 'common';
 }
 
@@ -288,7 +295,7 @@ export function rollCards(
             const kind = kinds[Math.floor(rng() * kinds.length)]!;
             let rarity = rollRarity(rng, chest);
             // +1 Projectile er alltid minst Rare, og +1 Blink Charge er alltid Epic!
-            if (kind === 'count' && rarity === 'common') rarity = 'rare';
+            if (kind === 'count' && (rarity === 'common' || rarity === 'uncommon')) rarity = 'rare';
             if (kind === 'charges') rarity = 'epic';
             return { type: 'upgrade', spell: id, kind, level: b.spells[id]!.level + 1, rarity };
           },
@@ -388,12 +395,12 @@ export function projectiles(b: Build, id: SpellId): number {
 
 /** Ventetid ganges med dette (formelens egen forbedring og magikerens fokus). */
 export function cooldownMul(b: Build, id: SpellId): number {
-  return (b.spells[id]?.value.cooldown ?? 1) * b.focusMul;
+  return Math.max(COOLDOWN_FLOOR, (b.spells[id]?.value.cooldown ?? 1) * b.focusMul);
 }
 
 /** Ladetid-multiplikator for Fireball (lavere = raskere lading). */
 export function chargeMul(b: Build, id: SpellId): number {
-  return b.spells[id]?.value.charge ?? 1;
+  return Math.max(COOLDOWN_FLOOR, b.spells[id]?.value.charge ?? 1);
 }
 
 export function durationMul(b: Build, id: SpellId): number {
@@ -411,7 +418,7 @@ export function blinkCharges(b: Build): number {
 }
 
 export function rechargeMul(b: Build, id: SpellId): number {
-  return (b.spells[id]?.value.recharge ?? 1) * b.focusMul;
+  return Math.max(COOLDOWN_FLOOR, (b.spells[id]?.value.recharge ?? 1) * b.focusMul);
 }
 
 export function pulseMul(b: Build, id: SpellId): number {

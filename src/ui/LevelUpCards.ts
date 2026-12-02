@@ -46,6 +46,7 @@ const HEAL_ICON = `<svg viewBox="0 0 48 48"><polygon points="24,42 6,24 5,14 11,
 
 const RARITY_LABEL: Record<Rarity, string> = {
   common: 'Common',
+  uncommon: 'Uncommon',
   rare: 'Rare',
   epic: 'Epic',
 };
