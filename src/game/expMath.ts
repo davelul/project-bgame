@@ -115,7 +115,7 @@ export const HEART = tune('exp', 'HEART', {
   /** Liv den gir. */
   heal: 20,
   /** Sjansen for at et monster slipper en. Elitene i overlevelse slipper alltid en. */
-  chance: { swarm: 0.012, beetle: 0.04, slime: 0.04, spider: 0.15, troll: 0.3, king: 0.6, spiderBoss: 0.6, egg: 0.04, trollBoss: 1, leshy: 0.3, glutton: 0.3 },
+  chance: { swarm: 0.012, beetle: 0.04, slime: 0.04, spider: 0.15, troll: 0.3, king: 0.6, spiderBoss: 0.6, egg: 0.04, trollBoss: 1, leshy: 0.3, glutton: 0.3, wolf: 0.3 },
 } as const);
 
 export function tierOf(value: number): number {

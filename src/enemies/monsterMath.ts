@@ -234,6 +234,35 @@ export const GLUTTON = tune('monsters', 'GLUTTON', {
 /** Den ser deg på lang avstand, og stopper et par meter unna. */
 export const GLUTTON_SENSES: Senses = tune('monsters', 'GLUTTON_SENSES', { notice: 26, giveUp: 45, reach: 2.2 });
 
+/**
+ * Ulven: en stor gråsvart ulv med runehalsbånd og et sverd i kjeften. Langt
+ * unna traver den etter deg. Når den kommer nær, senker den seg i jaktstilling
+ * og lister seg det siste stykket med blikket låst på deg. Den har ingen
+ * angrep ennå, så foreløpig finnes den bare i sandkassen (testpanelet, F9).
+ */
+export const WOLF = tune('monsters', 'WOLF', {
+  /** Hvor stor den er i forhold til modellen (som er 1,1 m over skuldrene). */
+  size: 0.9,
+  /** Kroppen er en kapsel: radius og halv høyde på midtstykket (m). */
+  radius: 0.42,
+  halfHeight: 0.2,
+  /** Foreløpig liv (til angrepene og rollen er bestemt). */
+  hp: 600,
+  /** Fart når den lister seg på jakt, og når den traver (m/s). Skrittene følger farten, så potene sklir ikke. */
+  stalk: 0.33,
+  trot: 3.1,
+  /** Er du lenger unna enn dette (m), traver den. Den lister seg igjen når den er nærmere enn `stalkAt`. */
+  trotFrom: 13,
+  stalkAt: 8,
+  /** Hvor fort den snur seg (rad/s). */
+  turn: 2.6,
+  /** Hvor mye av dyttet fra smell den tar imot. */
+  pushResist: 0.7,
+} as const);
+
+/** Den ser deg på lang avstand, og blir stående et par meter unna og stirre. */
+export const WOLF_SENSES: Senses = tune('monsters', 'WOLF_SENSES', { notice: 30, giveUp: 50, reach: 3 });
+
 /** Treffer slaget? `dist` = avstand fra trollets kant til deg, `facing` = cos til vinkelen mellom blikket og deg. */
 export function slamHits(dist: number, facing: number): boolean {
   return dist <= TROLL.slamReach && facing > 0.25;
