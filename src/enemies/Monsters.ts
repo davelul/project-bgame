@@ -418,6 +418,17 @@ export class Monsters {
     return n;
   }
 
+  /** Ett enkelt treff (et lyn) på monsteret `m`. Svarer false hvis det allerede er slått. */
+  strike(m: Monster, damage: number, element: DamageElement, mods?: { critChance?: number; critMul?: number; bossDamageMul?: number }): boolean {
+    if (m.dead || !this.list.includes(m)) return false;
+    let dmg = damage;
+    if (m.boss || m instanceof Troll || m instanceof Spider) dmg *= mods?.bossDamageMul ?? 1;
+    const isCrit = (mods?.critChance ?? 0) > 0 && Math.random() < mods!.critChance!;
+    if (isCrit) dmg *= mods?.critMul ?? 1.75;
+    m.damage(dmg, isCrit ? 'crit' : element);
+    return true;
+  }
+
   /** Solstråle: skader alle monstre (inkludert elites og sjefer) som strålen skjærer gjennom. */
   beam(from: THREE.Vector3, to: THREE.Vector3, radius: number, damage: number, push: number, mods?: { critChance?: number; critMul?: number; bossDamageMul?: number }): number {
     const critChance = mods?.critChance ?? 0;

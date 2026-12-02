@@ -4,12 +4,12 @@
  *   talltastene / formelhjulet og kastes med venstreklikk.
  * - Hurtigkast-formler (`shield` på Q, `teleport` hold-og-slipp på E) har egne
  *   taster og HUD-ikoner så du aldri trenger å bytte bort fra hovedformelen!
- * - Passive formler (`slimePulse`, `arcaneOrbs`) virker av seg selv.
+ * - Passive formler (`slimePulse`, `arcaneOrbs`, `chainSpark`) virker av seg selv.
  * - Formler merket `enabled: false` er satt på pause for fremtidige kart.
  */
 import { tune } from '../balance/tune';
 
-export type SpellId = 'force' | 'fire' | 'solarBeam' | 'shield' | 'teleport' | 'slimePulse' | 'arcaneOrbs' | 'cut' | 'meteor' | 'void' | 'eclipse';
+export type SpellId = 'force' | 'fire' | 'solarBeam' | 'shield' | 'teleport' | 'slimePulse' | 'arcaneOrbs' | 'chainSpark' | 'cut' | 'meteor' | 'void' | 'eclipse';
 
 export interface SpellInfo {
   id: SpellId;
@@ -35,6 +35,8 @@ export const SPELLS: SpellInfo[] = tune('spells', 'SPELLS', [
   { id: 'slimePulse', name: 'Slime Pulse', ready: true, enabled: true, passive: true, cooldown: 5 },
   // Kulene går i bane hele tiden, så de har ingen ventetid
   { id: 'arcaneOrbs', name: 'Arcane Orbs', ready: true, enabled: true, passive: true, cooldown: 0 },
+  // Ventetiden er hvor ofte lynet slår
+  { id: 'chainSpark', name: 'Chain Spark', ready: true, enabled: true, passive: true, cooldown: 3 },
   // Satt på pause for fremtidige kart / senere rework
   { id: 'cut', name: 'Dimension Cut', ready: true, enabled: false, cooldown: 30 },
   { id: 'meteor', name: 'Meteor', ready: true, enabled: false, cooldown: 6 },

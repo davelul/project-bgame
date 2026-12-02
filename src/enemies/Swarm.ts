@@ -477,6 +477,51 @@ export class Swarm {
     return hit.length;
   }
 
+  /**
+   * Lyn som velger mål: legger alle sverm-monstre innenfor `radius` meter fra
+   * (`x`, `z`) bakerst i `pts` (x, z og størrelse for hvert) og numrene deres i
+   * `ids`.
+   */
+  gather(x: number, z: number, radius: number, pts: number[], ids: number[]): void {
+    const r2 = radius * radius;
+    this.hash.query(x, z, radius + 1, (i) => {
+      if (this.slot[i]! < 0) return;
+      const dx = this.px[i]! - x;
+      const dz = this.pz[i]! - z;
+      if (dx * dx + dz * dz > r2) return;
+      pts.push(this.px[i]!, this.pz[i]!, this.spec(i).radius);
+      ids.push(i);
+    });
+  }
+
+  /**
+   * Ett enkelt treff (et lyn) på monster nummer `i`. Lynet kommer fra
+   * (`fromX`, `fromZ`) og dytter monsteret `knock` m/s bort derfra. Skriver
+   * midten og størrelsen i `at` og svarer true. Er monsteret borte i
+   * mellomtiden (eller lenger unna enn `maxDist` meter), skjer ingenting og
+   * svaret er false.
+   */
+  strike(i: number, fromX: number, fromZ: number, maxDist: number, damage: number, knock: number, element: DamageElement, at: { x: number; y: number; z: number; w: number }, mods?: BlastModifiers): boolean {
+    if (this.slot[i]! < 0) return false;
+    const dx = this.px[i]! - fromX;
+    const dz = this.pz[i]! - fromZ;
+    const d = Math.hypot(dx, dz);
+    if (d > maxDist) return false;
+    const s = this.spec(i);
+    at.x = this.px[i]!;
+    at.y = this.centreY(i);
+    at.z = this.pz[i]!;
+    at.w = s.radius;
+    const isCrit = (mods?.critChance ?? 0) > 0 && Math.random() < mods!.critChance!;
+    this.damage(i, isCrit ? damage * (mods?.critMul ?? 1.75) : damage, isCrit ? 'crit' : element);
+    if (d > 0.001) {
+      this.vx[i]! += (dx / d) * knock * s.knock;
+      this.vz[i]! += (dz / d) * knock * s.knock;
+    }
+    if (this.hp[i]! <= 0) this.kill(i);
+    return true;
+  }
+
   /** Hvor mange sverm-monstre som er innenfor `radius` meter fra (`x`, `z`). */
   countNear(x: number, z: number, radius: number): number {
     let n = 0;

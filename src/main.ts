@@ -156,6 +156,9 @@ import { SilkTrail } from './magic/SilkTrail';
 import { SLIME_PULSE, SlimePulseFx } from './magic/SlimePulse';
 import { ArcaneOrbs } from './magic/ArcaneOrbs';
 import { ARCANE_ORBS, orbCount } from './magic/arcaneOrbsMath';
+import { ChainSpark } from './magic/ChainSpark';
+import { ChainSparkCaster } from './magic/chainSparkCast';
+import { CHAIN_SPARK, sparkJumps } from './magic/chainSparkMath';
 import { EXP, HEART, MONSTER_EXP } from './game/expMath';
 import { ringSpot, SWARM, waveAt } from './enemies/swarmMath';
 import { Bosses } from './game/Bosses';
@@ -1112,6 +1115,20 @@ async function main(): Promise<void> {
     orbHitT = 0.07;
     magicSounds.orbHit(x, y, z);
   };
+  // Chain Spark (passiv): et lyn fra staven som hopper fra monster til monster
+  const chainSpark = new ChainSpark();
+  gfx.scene.add(chainSpark.group);
+  const chainCaster = new ChainSparkCaster(chainSpark, swarm, monsters);
+  const chainSparkIndex = SPELLS.findIndex((s) => s.id === 'chainSpark');
+  const sparkTip = new THREE.Vector3();
+  chainSpark.onHit = (x, y, z, link) => magicSounds.sparkZap(x, y, z, link);
+  function triggerChainSpark(): void {
+    wizard.tipWorld(sparkTip);
+    const dmg = CHAIN_SPARK.damage * damageMul(build, 'chainSpark') * bonus.damageMul * bonus.passiveDamageMul;
+    const jumps = sparkJumps(build.spells.chainSpark?.value.count ?? 0);
+    // Ventetiden starter først når lynet faktisk har noe å slå i
+    if (chainCaster.cast(sparkTip.x, sparkTip.y, sparkTip.z, jumps, dmg, blastMods()) > 0) spells.trigger(chainSparkIndex);
+  }
   onSplitCast = (point, base) => {
     if (bonus.splitCastChance <= 0 || Math.random() >= bonus.splitCastChance) return;
     const a = Math.random() * Math.PI * 2;
@@ -1637,6 +1654,7 @@ async function main(): Promise<void> {
     silkTrail.clear();
     slimePulseFx.clear();
     arcaneOrbs.clear();
+    chainSpark.clear();
     fireGround.clear();
     stopSolarBeam(true);
     if (solarIndex >= 0) spells.setCooldown(solarIndex, 0);
@@ -1680,6 +1698,7 @@ async function main(): Promise<void> {
     silkTrail.clear();
     slimePulseFx.clear();
     arcaneOrbs.clear();
+    chainSpark.clear();
     fireGround.clear();
     stopSolarBeam(true);
     if (solarIndex >= 0) spells.setCooldown(solarIndex, 0);
@@ -2315,6 +2334,8 @@ async function main(): Promise<void> {
         const f = player.feet;
         if (swarm.countNear(f.x, f.z, reach) > 0 || monsters.list.some((m) => !m.dead && Math.hypot(m.centre().x - f.x, m.centre().z - f.z) < reach + m.radius)) triggerSlimePulse();
       }
+      // Passiv Chain Spark: lynet slår i fast takt så lenge noe står innen rekkevidde
+      if (awake && !health.dead && chainSparkIndex >= 0 && knows(build, 'chainSpark') && spells.ready(chainSparkIndex) && chainCaster.inReach(player.feet.x, player.feet.z)) triggerChainSpark();
       input.endFrame();
 
       fireball.wind.set(weather.wind.x * WIND.fireball, 0, weather.wind.z * WIND.fireball);
@@ -2528,6 +2549,7 @@ async function main(): Promise<void> {
       slimePulseFx.update(frameDt);
       orbHitT = Math.max(0, orbHitT - frameDt);
       arcaneOrbs.update(playing ? frameDt : 0, player.feet.x, player.feet.y, player.feet.z, faintT < 0 && !health.dead);
+      chainSpark.update(playing ? frameDt : 0);
       wheel.updateBadge(spells, solarBeam.active && spells.current.id === 'solarBeam' ? solarBeam.remainingFraction : undefined);
       hud.updateQuickSlots(
         {
@@ -2706,7 +2728,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, eclipse, eclipseFx, wheel, picker, health, stamina, silkTrail, slimePulseFx, arcaneOrbs, fireGround, hud, hurt, getRagdoll: () => ragdoll, setMood: (seconds: number | null) => (moodPreview = seconds), ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, eclipse, eclipseFx, wheel, picker, health, stamina, silkTrail, slimePulseFx, arcaneOrbs, chainSpark, chainCaster, fireGround, hud, hurt, getRagdoll: () => ragdoll, setMood: (seconds: number | null) => (moodPreview = seconds), ready: true };
 }
 
 main().catch((err) => {
