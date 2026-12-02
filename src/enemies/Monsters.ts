@@ -4,6 +4,7 @@
  * når hit gjennom `blast`, kuttet gjennom `cut`, og det svarte hullet kan
  * spise dem med `eatNear`.
  */
+import type { DamageElement } from '../fx/damageMath';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { SlimeSounds } from '../audio/SlimeSounds';
@@ -387,6 +388,34 @@ export class Monsters {
       }
     }
     this.webs.blast(point, e);
+  }
+
+  /**
+   * Noe lite som streifer monstrene (en kule i bane): alle innenfor `radius`
+   * tar `damage`, og kan ikke streifes igjen før det har gått `gap` sekunder.
+   * Store monstre dyttes ikke. Returnerer hvor mange som ble truffet.
+   */
+  touch(x: number, y: number, z: number, radius: number, damage: number, gap: number, element: DamageElement, mods?: { critChance?: number; critMul?: number; bossDamageMul?: number }): number {
+    const critChance = mods?.critChance ?? 0;
+    const critMul = mods?.critMul ?? 1.75;
+    const bossMul = mods?.bossDamageMul ?? 1;
+    let n = 0;
+    for (const m of this.list) {
+      if (m.dead || m.orbT > 0) continue;
+      const c = m.centre();
+      const reach = radius + m.radius;
+      const dx = c.x - x;
+      const dz = c.z - z;
+      if (dx * dx + dz * dz > reach * reach || Math.abs(c.y - y) > reach + 0.6) continue;
+      let dmg = damage;
+      if (m.boss || m instanceof Troll || m instanceof Spider) dmg *= bossMul;
+      const isCrit = critChance > 0 && Math.random() < critChance;
+      if (isCrit) dmg *= critMul;
+      m.damage(dmg, isCrit ? 'crit' : element);
+      m.orbT = gap;
+      n++;
+    }
+    return n;
   }
 
   /** Solstråle: skader alle monstre (inkludert elites og sjefer) som strålen skjærer gjennom. */

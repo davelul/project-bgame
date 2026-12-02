@@ -10,7 +10,7 @@
  *
  * Ingen grafikk her: bare tallene, så det kan testes.
  */
-import type { SpellId } from '../magic/spells';
+import { isPassive, type SpellId } from '../magic/spells';
 import { tune } from '../balance/tune';
 
 /** Høyeste nivå for hver formel. */
@@ -18,6 +18,9 @@ export const MAX_LEVEL = tune('cards', 'MAX_LEVEL', 15);
 
 /** Maks antall formler du kan ha samtidig i én runde (holder kort-poolen stram). */
 export const MAX_RUN_SPELLS = tune('cards', 'MAX_RUN_SPELLS', 6);
+
+/** Maks antall passive formler i én runde (de teller også med i `MAX_RUN_SPELLS`). */
+export const MAX_RUN_PASSIVES = tune('cards', 'MAX_RUN_PASSIVES', 4);
 
 export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic';
 /** Sjeldenhetene fra vanligst til sjeldnest. */
@@ -71,6 +74,7 @@ export const SPELL_UPGRADES: Record<SpellId, readonly UpgradeKind[]> = {
   shield: ['strength', 'pulse', 'area', 'cooldown'],
   teleport: ['range', 'damage', 'area', 'cooldown', 'charges'],
   slimePulse: ['damage', 'area', 'cooldown'],
+  arcaneOrbs: ['damage', 'count', 'area'],
   // Pausede formler (beholdes for fremtidige kart)
   cut: ['reach', 'cooldown'],
   meteor: ['damage', 'area', 'cooldown'],
@@ -227,6 +231,13 @@ export function spellCount(b: Build): number {
   return Object.keys(b.spells).length;
 }
 
+/** Hvor mange passive formler du har i runden. */
+export function passiveCount(b: Build): number {
+  let n = 0;
+  for (const id of Object.keys(b.spells) as SpellId[]) if (isPassive(id)) n++;
+  return n;
+}
+
 /** Hvor mange ganger forbedringen er tatt for formelen. */
 export function picks(b: Build, id: SpellId, kind: UpgradeKind): number {
   return b.spells[id]?.picks[kind] ?? 0;
@@ -296,11 +307,12 @@ export function rollCards(
   luck?: RarityLuck,
 ): Card[] {
   const canLearnMore = spellCount(b) < MAX_RUN_SPELLS;
+  const canLearnPassive = passiveCount(b) < MAX_RUN_PASSIVES;
   const pool: { w: number; upgrade?: boolean; make: () => Card }[] = [];
   for (const id of all) {
     if (b.banned.includes(`spell:${id}`)) continue;
     if (!knows(b, id)) {
-      if (canLearnMore) pool.push({ w: 1.35, make: () => ({ type: 'learn', spell: id }) });
+      if (canLearnMore && (canLearnPassive || !isPassive(id))) pool.push({ w: 1.35, make: () => ({ type: 'learn', spell: id }) });
     } else {
       const kinds = openKinds(b, id);
       if (kinds.length) {
@@ -497,7 +509,7 @@ const COUNT_NAME: Partial<Record<SpellId, string>> = {
 export function upgradeText(id: SpellId, kind: UpgradeKind, rarity: Rarity = 'common'): string {
   const v = upgradeAmount(kind, rarity);
   if (kind === 'count') {
-    const label = COUNT_NAME[id] ? `+1 ${COUNT_NAME[id]} per cast` : '+1 per cast';
+    const label = id === 'arcaneOrbs' ? '+1 orb in orbit' : COUNT_NAME[id] ? `+1 ${COUNT_NAME[id]} per cast` : '+1 per cast';
     return rarity === 'epic' ? `${label} and +${pct(EPIC_COUNT_BONUS)}% damage` : label;
   }
   if (kind === 'charges') return '+1 Blink charge';
@@ -510,7 +522,9 @@ export function upgradeText(id: SpellId, kind: UpgradeKind, rarity: Rarity = 'co
         ? `+${pct(v)}% bigger rift radius`
         : id === 'solarBeam'
           ? `+${pct(v)}% wider & longer beam`
-          : `+${pct(v)}% bigger blast & AoE`;
+          : id === 'arcaneOrbs'
+            ? `+${pct(v)}% wider orbit & bigger orbs`
+            : `+${pct(v)}% bigger blast & AoE`;
   if (kind === 'cooldown') return `${pct(v)}% shorter cooldown`;
   if (kind === 'charge') return `${pct(v)}% faster charge time`;
   if (kind === 'duration') return `Lasts ${pct(v)}% longer`;

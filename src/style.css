@@ -2268,6 +2268,13 @@ body.is-loading .menu-main .menu-panel {
 .goal b {
   font-size: 14px;
 }
+.goal b small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #9cc9ff;
+}
 .goal span {
   padding: 3px 10px;
   border-radius: 999px;

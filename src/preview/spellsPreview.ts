@@ -14,6 +14,8 @@ import { CutMagic } from '../magic/CutMagic';
 import { CUT } from '../magic/cutMath';
 import { Fireball } from '../magic/Fireball';
 import { FireCast } from '../magic/FireCast';
+import { ArcaneOrbs } from '../magic/ArcaneOrbs';
+import { ARCANE_ORBS } from '../magic/arcaneOrbsMath';
 import { FireGround } from '../magic/FireGround';
 import { FIRE_GROUND } from '../magic/fireGroundMath';
 import { FORCE_EXPLOSION, STAGGER } from '../magic/blast';
@@ -309,7 +311,7 @@ function populateWide(): void {
 }
 
 // --- Regissøren ---------------------------------------------------------------------
-type Spell = 'force' | 'forcePack' | 'fire' | 'firePack' | 'fizzle' | 'cutSide' | 'cutDiagonal' | 'cutDown' | 'eclipse' | 'eclipseBreak' | 'solar';
+type Spell = 'force' | 'forcePack' | 'fire' | 'firePack' | 'orbs' | 'fizzle' | 'cutSide' | 'cutDiagonal' | 'cutDown' | 'eclipse' | 'eclipseBreak' | 'solar';
 let spell: Spell = 'force';
 let running = false;
 let again = 0.6;
@@ -331,6 +333,22 @@ function spawnPack(): void {
     const a = Math.random() * Math.PI * 2;
     const d = Math.sqrt(Math.random()) * 8.5;
     swarm.spawn(kinds[i % 3]!, PACK_AT.x + Math.cos(a) * d, 0, PACK_AT.z + Math.sin(a) * d, spell === 'firePack' ? 14 : 9);
+  }
+}
+/** Arcane Orbs: kulene går i bane rundt magikeren mens monstrene kommer mot ham. */
+const arcaneOrbs = new ArcaneOrbs();
+scene.add(arcaneOrbs.group);
+let orbCards = 0;
+let orbWide = false;
+arcaneOrbs.onTouch = (x, y, z, dirX, dirZ) =>
+  swarm.touch(x, y, z, arcaneOrbs.size, ARCANE_ORBS.damage, ARCANE_ORBS.hitGap, dirX * ARCANE_ORBS.knock, dirZ * ARCANE_ORBS.knock, 'arcane') +
+  monsters.touch(x, y, z, arcaneOrbs.size, ARCANE_ORBS.damage, ARCANE_ORBS.hitGap, 'arcane');
+function spawnRing(n: number): void {
+  const kinds = ['slimeling', 'spiderling', 'beetle'] as const;
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const d = 7 + Math.random() * 5;
+    swarm.spawn(kinds[i % 3]!, Math.cos(a) * d, 0, Math.sin(a) * d, 1);
   }
 }
 const chest = new THREE.Vector3();
@@ -494,10 +512,11 @@ controls.enableDamping = true;
 controls.minDistance = 0.6;
 controls.maxDistance = 40;
 controls.maxPolarAngle = Math.PI * 0.52;
-type Cam = 'game' | 'behind' | 'side' | 'close' | 'impact' | 'front' | 'valley';
+type Cam = 'game' | 'behind' | 'side' | 'around' | 'close' | 'impact' | 'front' | 'valley';
 const CAMS: Record<Cam, { label: string; pos: [number, number, number]; target: [number, number, number] }> = {
   behind: { label: 'Behind (in game)', pos: [0.9, 2.5, 4.6], target: [0, 1.5, -4] },
   side: { label: 'Side', pos: [-12, 2.6, -4.8], target: [0, 1.2, -4.9] },
+  around: { label: 'Around the wizard', pos: [-4.4, 3.1, 4.8], target: [0, 0.9, 0] },
   close: { label: 'Wizard close', pos: [-2.3, 1.6, -1.5], target: [0, 1.2, -0.3] },
   front: { label: 'Front', pos: [-1.6, 1.5, -3.6], target: [0, 1.15, 0] },
   impact: { label: 'Impact', pos: [-4.2, 2.2, -6.6], target: [0, 1.0, -9.6] },
@@ -565,6 +584,12 @@ const choose = (name: Spell) => {
     swarm.clear();
   }
   fireGround.clear();
+  // Arcane Orbs: monstrene går mot magikeren (uten å skade ham), så kulene har noe å treffe
+  swarmWorld.playerAlive = name === 'orbs';
+  if (name === 'orbs') {
+    spawnRing(14);
+    if (cam !== 'around' && cam !== 'behind') setCam('around');
+  } else if (cam === 'around') setCam('side');
   if (name === 'firePack' || name === 'forcePack') {
     spawnPack();
     if (cam !== 'side' && cam !== 'behind') setCam('side');
@@ -577,6 +602,7 @@ const KEYS: [string, Spell, string][] = [
   ['3', 'fizzle', 'Fireball: let go too early'],
   ['0', 'firePack', 'Fireball: burning ground'],
   ['p', 'forcePack', 'Force Blast: Stagger'],
+  ['o', 'orbs', 'Arcane Orbs'],
   ['4', 'cutSide', 'Cut: sideways'],
   ['5', 'cutDiagonal', 'Cut: diagonal'],
   ['6', 'cutDown', 'Cut: overhead'],
@@ -603,6 +629,13 @@ section(
   button('Pause', () => paused, () => (paused = !paused)),
   button('Cast while running', () => running, () => (running = !running)),
   button('Aim at the ground', () => atGround, () => (atGround = !atGround)),
+);
+section(
+  'Arcane Orbs',
+  button('2 orbs', () => orbCards === 0, () => (orbCards = 0)),
+  button('4 orbs', () => orbCards === 2, () => (orbCards = 2)),
+  button('6 orbs', () => orbCards === 4, () => (orbCards = 4)),
+  button('Wide orbit', () => orbWide, () => (orbWide = !orbWide)),
 );
 panel.append(stats);
 const hint = document.createElement('small');
@@ -648,6 +681,12 @@ function step(real: number): void {
   fireball.update(dt, fixed * 60);
   fireGround.fixedUpdate(dt);
   fireGround.update(dt);
+  const orbArea = orbWide ? 1.6 : 1;
+  arcaneOrbs.count = spell === 'orbs' ? ARCANE_ORBS.count + orbCards : 0;
+  arcaneOrbs.orbit = ARCANE_ORBS.orbit * orbArea;
+  arcaneOrbs.size = ARCANE_ORBS.size * Math.sqrt(orbArea);
+  arcaneOrbs.update(dt, HOME.x, HOME.y, HOME.z);
+  if (spell === 'orbs' && swarm.countNear(0, 0, 16) < 8) spawnRing(8);
   emberSparks.update(dt);
   emberSparks.setViewportHeight(view.clientHeight, camera.fov);
 }
@@ -755,6 +794,11 @@ frame();
 /** For skjermbilder: styr tiden selv. */
 (window as unknown as { __preview: unknown }).__preview = {
   camera, controls, scene, renderer, who, ready: true,
+  orbs: (cards: number, wide = false) => {
+    orbCards = cards;
+    orbWide = wide;
+    refresh();
+  },
   setCam: (c: Cam | [number, number, number, number, number, number]) => {
     if (typeof c === 'string') return setCam(c);
     camera.position.set(c[0], c[1], c[2]);

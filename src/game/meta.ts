@@ -290,10 +290,12 @@ export interface GoalDef {
   need: number;
   /** Talentpoeng målet gir. */
   points: number;
+  /** Passiv formel målet låser opp (kortet kan komme med en gang, også i runden der målet nås). */
+  unlocks?: SpellId;
 }
 
 export const GOALS: readonly GoalDef[] = tune('talents', 'GOALS', [
-  { id: 'survive3', name: 'Hold out for 3 minutes', kind: 'time', need: 180, points: 1 },
+  { id: 'survive3', name: 'Hold out for 3 minutes', kind: 'time', need: 180, points: 1, unlocks: 'arcaneOrbs' },
   { id: 'level10', name: 'Reach level 10 in one run', kind: 'level', need: 10, points: 1 },
   { id: 'elite', name: 'Defeat an elite', kind: 'elites', need: 1, points: 1 },
   { id: 'survive5', name: 'Hold out for 5 minutes', kind: 'time', need: 300, points: 1 },
@@ -303,6 +305,11 @@ export const GOALS: readonly GoalDef[] = tune('talents', 'GOALS', [
   { id: 'boss1', name: `Beat ${BOSSES[1]?.name ?? 'the second boss'}`, kind: 'boss', need: 1, points: 3 },
   { id: 'boss2', name: `Beat ${BOSSES[2]?.name ?? 'the final boss'}`, kind: 'boss', need: 2, points: 3 },
 ]);
+
+/** Målet som låser opp formelen (hvis den låses opp av et mål). */
+export function goalFor(spell: SpellId): GoalDef | undefined {
+  return GOALS.find((g) => g.unlocks === spell);
+}
 
 /** Det som har skjedd i en runde (eller i dine beste runder), som målene sjekkes mot. */
 export interface GoalStats {
@@ -601,6 +608,8 @@ export function metaBonus(m: MetaState): MetaBonus {
   const unlocked = new Set<SpellId>(['force']);
   for (const id of m.unlockedSpells) unlocked.add(id);
   if (crown) unlocked.add('slimePulse');
+  // Passive formler som målene låser opp
+  for (const g of GOALS) if (g.unlocks && m.goals.includes(g.id)) unlocked.add(g.unlocks);
   const spells = FOREST_SPELLS.filter((id) => unlocked.has(id));
 
   return {

@@ -93,6 +93,8 @@ export abstract class Monster {
   boss = false;
   /** Stagger: tar `staggerMul` ganger så mye skade fra alt så lenge (s). */
   staggerT = 0;
+  /** Truffet av en kule i bane (Arcane Orbs): kan ikke treffes igjen av dem før denne er 0 (s). */
+  orbT = 0;
   staggerMul = 1;
   /** Brenner videre så lenge (s), med så mye skade per sekund. */
   burnT = 0;
@@ -173,6 +175,7 @@ export abstract class Monster {
     this.mode = decideMode(this.mode, dist, this.senses, w.playerAlive);
     this.attackT -= dt;
     this.staggerT = Math.max(0, this.staggerT - dt);
+    this.orbT = Math.max(0, this.orbT - dt);
     const low = c.y - w.groundAt(c.x, c.z) < this.radius * 2 + 0.3;
     if (low && w.burningAt(c.x, c.z)) this.damage(MONSTERS.burn * dt, 'fire', true);
     // Brennende bakke: tar fyr, og brenner litt videre etter at det har kommet seg ut

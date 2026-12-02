@@ -25,6 +25,7 @@ const SPELL_TEXT: Record<SpellId, string> = {
   shield: 'Quick-cast [Q]: Arcane shield with 0.5s Perfect Parry and Shatter Nova blast',
   teleport: 'Hold [E] & release: Phase Blink with landing speed boost and imploding rift',
   slimePulse: 'Passive: every few seconds a slimy ring bursts out around you, hurting, pushing and slowing monsters',
+  arcaneOrbs: 'Passive: orbs of arcane energy circle you and strike every monster they touch',
   cut: 'Draw a line, and everything it crosses is cut in two',
   meteor: 'Call down a meteor from the sky where you aim',
   void: 'A black hole that sucks in everything around it',

@@ -47,6 +47,32 @@ export class MagicSounds {
     this.noise(out, t, 'bandpass', 900, 3000, 1.2, 0.02, 0.22, 0.16, 'pink');
   }
 
+  /** Et lyst, glassaktig «tink» når en kule i bane (Arcane Orbs) treffer et monster. */
+  orbHit(x: number, y: number, z: number): void {
+    const ctx = this.audio.ctx;
+    if (!ctx || !this.audio.ready) return;
+    const p = this.audio.panner(x, y, z, 3, 40);
+    p.connect(this.audio.bus('sfx'));
+    const t = ctx.currentTime + 0.005;
+    // Litt ulik tone hver gang, så mange treff på rad ikke høres ut som en maskin
+    const f = 1250 * Math.pow(2, Math.floor(Math.random() * 5) / 12);
+    for (const [mul, vol, len] of [[1, 0.11, 0.16], [2.01, 0.05, 0.1]] as const) {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(f * mul, t);
+      o.frequency.exponentialRampToValueAtTime(f * mul * 1.25, t + len);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(vol, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      o.connect(g).connect(p);
+      o.start(t);
+      o.stop(t + len + 0.02);
+    }
+    // Et lite dunk under, så treffet kjennes
+    this.noise(p, t, 'lowpass', 900, 200, 0.8, 0.002, 0.07, 0.12, 'brown');
+  }
+
   /** Smellet når kraftstøtet treffer. */
   impact(x: number, y: number, z: number): void {
     const ctx = this.audio.ctx;

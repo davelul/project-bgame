@@ -154,6 +154,8 @@ import { STAMINA, Stamina } from './player/stamina';
 import { VOID } from './magic/voidMath';
 import { SilkTrail } from './magic/SilkTrail';
 import { SLIME_PULSE, SlimePulseFx } from './magic/SlimePulse';
+import { ArcaneOrbs } from './magic/ArcaneOrbs';
+import { ARCANE_ORBS, orbCount } from './magic/arcaneOrbsMath';
 import { EXP, HEART, MONSTER_EXP } from './game/expMath';
 import { ringSpot, SWARM, waveAt } from './enemies/swarmMath';
 import { Bosses } from './game/Bosses';
@@ -1092,6 +1094,24 @@ async function main(): Promise<void> {
     monsters.blast(slimePulseAt, exp, mods);
     swarm.slowInRadius(player.feet.x, player.feet.z, radius, SLIME_PULSE.slowDuration);
   }
+  // Arcane Orbs (passiv): kuler i bane rundt magikeren som slår til alt de streifer
+  const arcaneOrbs = new ArcaneOrbs();
+  gfx.scene.add(arcaneOrbs.group);
+  let orbHitT = 0;
+  arcaneOrbs.onTouch = (x, y, z, dirX, dirZ) => {
+    const dmg = ARCANE_ORBS.damage * damageMul(build, 'arcaneOrbs') * bonus.damageMul * bonus.passiveDamageMul;
+    const mods = blastMods();
+    return (
+      swarm.touch(x, y, z, arcaneOrbs.size, dmg, ARCANE_ORBS.hitGap, dirX * ARCANE_ORBS.knock, dirZ * ARCANE_ORBS.knock, 'arcane', mods) +
+      monsters.touch(x, y, z, arcaneOrbs.size, dmg, ARCANE_ORBS.hitGap, 'arcane', mods)
+    );
+  };
+  arcaneOrbs.onHit = (x, y, z) => {
+    // Mange treff på en gang skal ikke bli en vegg av lyd
+    if (orbHitT > 0) return;
+    orbHitT = 0.07;
+    magicSounds.orbHit(x, y, z);
+  };
   onSplitCast = (point, base) => {
     if (bonus.splitCastChance <= 0 || Math.random() >= bonus.splitCastChance) return;
     const a = Math.random() * Math.PI * 2;
@@ -1290,6 +1310,11 @@ async function main(): Promise<void> {
     teleport.areaMul = areaMul(build, 'teleport') * bonus.areaMul;
     teleport.damageMul = damageMul(build, 'teleport') * bonus.damageMul * bonus.blinkDamageMul;
     blinkPool.setMax(blinkCharges(build));
+    // Kort gir flere kuler, og «større område» gir både større bane og større kuler
+    const orbArea = areaMul(build, 'arcaneOrbs') * bonus.areaMul;
+    arcaneOrbs.count = knows(build, 'arcaneOrbs') ? orbCount(build.spells.arcaneOrbs?.value.count ?? 0) : 0;
+    arcaneOrbs.orbit = ARCANE_ORBS.orbit * orbArea;
+    arcaneOrbs.size = ARCANE_ORBS.size * Math.sqrt(orbArea);
     const max = maxHp(build, HEALTH.max) + bonus.maxHpBonus;
     if (max > health.max) health.heal(max - health.max);
     health.max = max;
@@ -1611,6 +1636,7 @@ async function main(): Promise<void> {
     damageNumbers.clear();
     silkTrail.clear();
     slimePulseFx.clear();
+    arcaneOrbs.clear();
     fireGround.clear();
     stopSolarBeam(true);
     if (solarIndex >= 0) spells.setCooldown(solarIndex, 0);
@@ -1653,6 +1679,7 @@ async function main(): Promise<void> {
   survival.onStop = () => {
     silkTrail.clear();
     slimePulseFx.clear();
+    arcaneOrbs.clear();
     fireGround.clear();
     stopSolarBeam(true);
     if (solarIndex >= 0) spells.setCooldown(solarIndex, 0);
@@ -2499,6 +2526,8 @@ async function main(): Promise<void> {
       teleport.update(frameDt);
       silkTrail.update(frameDt);
       slimePulseFx.update(frameDt);
+      orbHitT = Math.max(0, orbHitT - frameDt);
+      arcaneOrbs.update(playing ? frameDt : 0, player.feet.x, player.feet.y, player.feet.z, faintT < 0 && !health.dead);
       wheel.updateBadge(spells, solarBeam.active && spells.current.id === 'solarBeam' ? solarBeam.remainingFraction : undefined);
       hud.updateQuickSlots(
         {
@@ -2601,8 +2630,14 @@ async function main(): Promise<void> {
             // Sjefene har sin egen fanfare (troféet); de andre målene får en liten hilsen
             const shown = fresh.find((g) => g.kind !== 'boss');
             if (shown) {
-              leveling.announce(`Goal reached: +${shown.points} upgrade point${shown.points === 1 ? '' : 's'}`);
+              const spell = shown.unlocks && SPELLS.find((s) => s.id === shown.unlocks)?.name;
+              leveling.announce(spell ? `Goal reached: ${spell} unlocked!` : `Goal reached: +${shown.points} upgrade point${shown.points === 1 ? '' : 's'}`);
               expSounds.levelUp();
+            }
+            // Et mål kan låse opp en passiv formel: kortet kan komme allerede i denne runden
+            if (fresh.some((g) => g.unlocks)) {
+              bonus = metaBonus(meta);
+              applyBuild();
             }
           }
         }
@@ -2671,7 +2706,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, eclipse, eclipseFx, wheel, picker, health, stamina, silkTrail, slimePulseFx, fireGround, hud, hurt, getRagdoll: () => ragdoll, setMood: (seconds: number | null) => (moodPreview = seconds), ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, eclipse, eclipseFx, wheel, picker, health, stamina, silkTrail, slimePulseFx, arcaneOrbs, fireGround, hud, hurt, getRagdoll: () => ragdoll, setMood: (seconds: number | null) => (moodPreview = seconds), ready: true };
 }
 
 main().catch((err) => {
