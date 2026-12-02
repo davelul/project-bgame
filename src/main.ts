@@ -156,7 +156,9 @@ import { ringSpot, SWARM, waveAt } from './enemies/swarmMath';
 import { Bosses } from './game/Bosses';
 import { NO_RECORDS, updateRecords } from './game/records';
 import { RunResults } from './ui/RunResults';
-import { awardRun, ITEMS, metaBonus, newMeta, pointsFree, sanitizeMeta, unlockBossSpells, type MetaBonus } from './game/meta';
+import { awardRun, clearMap, ITEMS, metaBonus, newMeta, pointsFree, sanitizeMeta, unlockBossSpells, type MetaBonus } from './game/meta';
+import { mapById, pickMap, type MapId } from './game/maps';
+import { MapScreen } from './ui/MapScreen';
 import { TalentScreen } from './ui/TalentScreen';
 
 /**
@@ -293,15 +295,9 @@ async function main(): Promise<void> {
       save('profile', p);
     },
     onStart: () => {
-      if (faintT >= 0) wakeUp();
-      if (health.dead || health.hp < health.max) health.reset();
-      // Ny runde i overlevelses-modus, eller tilbake til fri lek
-      if (mode === 'survival') {
-        player.teleport(spawn);
-        survival.start();
-      } else if (survival.active) survival.stop();
-      wizard.turnTo(rig.yaw); // snu seg samme vei som kameraet ser
-      if (state.go('playing')) input.lock();
+      // Eventyret går langs veien på kartet: velg kart først. Fri lek er alltid i Skogen.
+      if (mode === 'survival') mapScreen.show();
+      else beginAdventure();
     },
     onTalents: () => talents.show(),
     onResume: () => {
@@ -332,6 +328,18 @@ async function main(): Promise<void> {
       save('settings', s);
     },
   });
+
+  /** Ut av menyen og inn i verden: ny runde i overlevelses-modus, eller tilbake til fri lek. */
+  function beginAdventure(): void {
+    if (faintT >= 0) wakeUp();
+    if (health.dead || health.hp < health.max) health.reset();
+    if (mode === 'survival') {
+      player.teleport(spawn);
+      survival.start();
+    } else if (survival.active) survival.stop();
+    wizard.turnTo(rig.yaw); // snu seg samme vei som kameraet ser
+    if (state.go('playing')) input.lock();
+  }
 
   state.onChange((to, from) => {
     if (to === 'playing' && from !== 'choosing' && from !== 'intro') ui.play(from === 'menu' ? 'start' : 'resume');
@@ -521,6 +529,34 @@ async function main(): Promise<void> {
   talents.onChange = saveMeta;
   talents.onSound = (kind) => ui.play(kind === 'learn' ? 'select' : kind === 'deny' ? 'pause' : 'click');
   menus.setTalentBadge(pointsFree(meta));
+  // --- Kartene: veien gjennom eventyret -------------------------------------
+  // Har du vunnet før kartene fantes, er Skogen allerede slått
+  if (load('records', NO_RECORDS).wins > 0 && clearMap(meta, 'forest')) save('meta', meta);
+  /** Kartet som er valgt på kartskjermen, og som rundene spilles på. */
+  let currentMap: MapId = pickMap(meta.mapsCleared, load('map', { id: '' }).id);
+  /** Kartet som ble slått for første gang i denne runden (for RunResults-banneret). */
+  let runClearedMap: MapId | null = null;
+  const mapScreen = new MapScreen(() => ({
+    cleared: meta.mapsCleared,
+    selected: currentMap,
+    info: () => {
+      // Skogen er eneste kart så langt, så sjefene og rekordene gjelder den
+      const rec = load('records', NO_RECORDS);
+      return { bossesBeaten: BOSSES.map((_, i) => meta.bossesBeaten.includes(i)), bestTime: rec.bestTime, wins: rec.wins, fastestWin: rec.fastestWin };
+    },
+  }));
+  mapScreen.onSelect = (id) => {
+    currentMap = id;
+    save('map', { id });
+  };
+  mapScreen.onStart = (id) => {
+    currentMap = id;
+    beginAdventure();
+  };
+  mapScreen.onSound = (kind) => ui.play(kind === 'deny' ? 'pause' : kind);
+  state.onChange((to) => {
+    if (to !== 'menu') mapScreen.hide();
+  });
   const picker = new RadialPicker(WHEEL_SPELL_INDICES.length);
   const wheel = new SpellWheel();
   let wheelHover: number | null = null;
@@ -1378,6 +1414,11 @@ async function main(): Promise<void> {
     expSounds.levelUp();
   };
   bosses.onVictory = () => {
+    // Den siste sjefen på kartet er slått: veien til neste kart åpnes (lagres med en gang)
+    if (survival.active && clearMap(meta, currentMap)) {
+      runClearedMap = currentMap;
+      saveMeta();
+    }
     victoryT = 2.5;
     leveling.announce('Victory!');
     expSounds.levelUp();
@@ -1448,6 +1489,7 @@ async function main(): Promise<void> {
       level: meta.level,
       pointsFree: pointsFree(meta),
       unlockedSpells,
+      clearedMap: runClearedMap ? mapById(runClearedMap)?.name : undefined,
     });
     state.go('over');
   }
@@ -1495,6 +1537,7 @@ async function main(): Promise<void> {
     bosses.reset();
     victoryT = -1;
     runUnlockedSpells = [];
+    runClearedMap = null;
     orbs.clear();
     leveling.reset();
     leveling.setVisible(state.state !== 'menu');
