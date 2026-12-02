@@ -86,7 +86,7 @@ export const STEP = tune('cards', 'STEP', {
   /** Mer skade (andel på Common). */
   damage: 0.2,
   /** Større område (andel på Common). */
-  area: 0.1,
+  area: 0.12,
   /** Kortere ventetid (andel reduksjon på Common). */
   cooldown: 0.08,
   /** Raskere Fireball-lading (andel reduksjon på Common). */
@@ -236,6 +236,8 @@ export function openKinds(b: Build, id: SpellId): UpgradeKind[] {
 
 /** Hvor ofte et heldig livskort er blant kortene (når du ikke har fullt liv). */
 export const HEAL_CHANCE = tune('cards', 'HEAL_CHANCE', 0.16);
+/** De første nivåene i en runde (til og med dette) viser alltid minst ett kort til en formel du har. */
+export const SURE_UPGRADE_LEVELS = tune('cards', 'SURE_UPGRADE_LEVELS', 4);
 /** Hvor mye av livet livskortet gir tilbake per sjeldenhet (andel av maks). */
 export const HEAL_BY_RARITY: Record<Rarity, number> = tune('cards', 'HEAL_BY_RARITY', {
   common: 0.35,
@@ -257,6 +259,8 @@ export function rollRarity(rng: () => number, chest = false): Rarity {
  * Trekker `n` ulike kort. Nye formler (opptil `MAX_RUN_SPELLS`), oppgraderinger
  * med Common/Rare/Epic og globale magiker-kort blandes; ingen formel eller
  * styrke kommer to ganger samtidig. `chest = true` garanterer minst Rare.
+ * `ensureUpgrade = true` (de første nivåene i en runde) gir alltid minst ett
+ * kort som forbedrer en formel du allerede har.
  */
 export function rollCards(
   b: Build,
@@ -266,9 +270,10 @@ export function rollCards(
   hurt = false,
   healChance = HEAL_CHANCE,
   chest = false,
+  ensureUpgrade = false,
 ): Card[] {
   const canLearnMore = spellCount(b) < MAX_RUN_SPELLS;
-  const pool: { w: number; make: () => Card }[] = [];
+  const pool: { w: number; upgrade?: boolean; make: () => Card }[] = [];
   for (const id of all) {
     if (b.banned.includes(`spell:${id}`)) continue;
     if (!knows(b, id)) {
@@ -278,6 +283,7 @@ export function rollCards(
       if (kinds.length) {
         pool.push({
           w: 1.15,
+          upgrade: true,
           make: () => {
             const kind = kinds[Math.floor(rng() * kinds.length)]!;
             let rarity = rollRarity(rng, chest);
@@ -299,24 +305,27 @@ export function rollCards(
     }
   }
   const out: Card[] = [];
+  // Det første kortet er sikret en formel du har (hvis noen kan forbedres)
+  let sure = ensureUpgrade && n > 0 && pool.some((p) => p.upgrade);
+  const kept = sure ? 1 : 0;
   while (out.length < n && pool.length) {
     let total = 0;
-    for (const p of pool) total += p.w;
+    for (const p of pool) if (!sure || p.upgrade) total += p.w;
     let x = rng() * total;
-    let pick = pool.length - 1;
+    let pick = -1;
     for (let i = 0; i < pool.length; i++) {
+      if (sure && !pool[i]!.upgrade) continue;
+      pick = i;
       x -= pool[i]!.w;
-      if (x < 0) {
-        pick = i;
-        break;
-      }
+      if (x < 0) break;
     }
+    sure = false;
     out.push(pool[pick]!.make());
     pool.splice(pick, 1);
   }
-  // Livet fylles bare opp av et heldig kort (i stedet for en oppgradering)
-  if (out.length && hurt && rng() < healChance) {
-    out[Math.floor(rng() * out.length)] = { type: 'heal', rarity: rollRarity(rng, chest) };
+  // Livet fylles bare opp av et heldig kort (i stedet for en oppgradering, men aldri det sikrede kortet)
+  if (out.length > kept && hurt && rng() < healChance) {
+    out[kept + Math.floor(rng() * (out.length - kept))] = { type: 'heal', rarity: rollRarity(rng, chest) };
   }
   if (!out.length) out.push({ type: 'heal', rarity: rollRarity(rng, chest) });
   return out;

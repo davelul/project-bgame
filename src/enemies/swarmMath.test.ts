@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../core/random';
-import { formatTime, pickKind, rayHitsSphere, ringSpot, SpatialHash, SURVIVAL, SWARM, waveAt } from './swarmMath';
+import { FORCE_EXPLOSION } from '../magic/blast';
+import { clusterSize, eliteHpScale, formatTime, pickKind, rayHitsSphere, ringSpot, rushSize, SpatialHash, SURVIVAL, SWARM, WAVES, waveAt } from './swarmMath';
 
 describe('SpatialHash', () => {
   it('finner alle innenfor sirkelen (og ingen som er langt unna)', () => {
@@ -44,16 +45,58 @@ describe('bølgene', () => {
     expect(b.rate).toBeGreaterThan(a.rate);
     expect(b.maxAlive).toBeGreaterThan(a.maxAlive);
     expect(c.hp).toBeGreaterThan(b.hp);
-    expect(c.rate).toBeLessThanOrEqual(SURVIVAL.rateMax);
+    expect(c.rate).toBeLessThanOrEqual(WAVES[WAVES.length - 1]!.rate);
+  });
+
+  it('glir jevnt mellom radene i tabellen, og holder siste rad etterpå', () => {
+    const rows = [
+      { min: 0, rate: 1, alive: 10, hp: 1, damage: 1, spiderling: 0, beetle: 0 },
+      { min: 2, rate: 3, alive: 30, hp: 2, damage: 1.5, spiderling: 1, beetle: 0.5 },
+    ];
+    const mid = waveAt(60, 700, rows);
+    expect(mid.rate).toBeCloseTo(2);
+    expect(mid.maxAlive).toBe(20);
+    expect(mid.hp).toBeCloseTo(1.5);
+    expect(mid.mix.spiderling).toBeCloseTo(0.5);
+    expect(waveAt(120, 700, rows).rate).toBeCloseTo(3);
+    expect(waveAt(3600, 700, rows).hp).toBeCloseTo(2);
+    expect(waveAt(-5, 700, rows).rate).toBeCloseTo(1);
+  });
+
+  it('radene står i rekkefølge og blir aldri snillere', () => {
+    for (let i = 1; i < WAVES.length; i++) {
+      const a = WAVES[i - 1]!;
+      const b = WAVES[i]!;
+      expect(b.min).toBeGreaterThan(a.min);
+      expect(b.rate).toBeGreaterThanOrEqual(a.rate);
+      expect(b.alive).toBeGreaterThanOrEqual(a.alive);
+      expect(b.hp).toBeGreaterThanOrEqual(a.hp);
+      expect(b.damage).toBeGreaterThanOrEqual(a.damage);
+    }
   });
 
   it('holder seg under taket fra grafikkinnstillingen', () => {
     expect(waveAt(3600, 240).maxAlive).toBe(240);
   });
 
-  it('starter med bare slim, og billene kommer senere', () => {
-    expect(waveAt(0, 700).mix.beetle).toBe(0);
-    expect(waveAt(300, 700).mix.beetle).toBeGreaterThan(0.3);
+  it('starter med bare slim som dør av ett Force Blast, og billene kommer senere', () => {
+    for (const t of [0, 60, 120]) {
+      const w = waveAt(t, 700);
+      expect(w.mix.spiderling).toBe(0);
+      expect(w.mix.beetle).toBe(0);
+      expect(SWARM.slimeling.hp * w.hp).toBeLessThan(FORCE_EXPLOSION.damage);
+    }
+    expect(waveAt(240, 700).mix.spiderling).toBeGreaterThan(0.3);
+    expect(waveAt(300, 700).mix.beetle).toBe(0);
+    expect(waveAt(420, 700).mix.beetle).toBeGreaterThan(0.3);
+  });
+
+  it('flokkene vokser, og den første eliten har vanlig liv', () => {
+    expect(rushSize(SURVIVAL.rushFirst)).toBeGreaterThan(SURVIVAL.rushCount);
+    expect(rushSize(1200)).toBeGreaterThan(rushSize(SURVIVAL.rushFirst));
+    expect(eliteHpScale(SURVIVAL.trollFirst)).toBe(1);
+    expect(eliteHpScale(1200)).toBeGreaterThan(2);
+    expect(clusterSize()).toBeCloseTo(1 + 2 * SURVIVAL.clusterChance);
   });
 
   it('trekker typer etter vektene', () => {

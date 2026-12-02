@@ -68,7 +68,8 @@ interface Scorch {
 
 const C = FIRE_COLORS;
 const EMBERS = [C.core, C.yellow, C.yellow, C.orange, C.orange, C.red];
-const SCORCH = { life: 28, max: 12, glow: 3.5 } as const;
+/** Svimerket: `perRadius` er smell-radiusen (m) merket er tegnet for; større smell gir større merke. */
+const SCORCH = { life: 28, max: 12, glow: 3.5, perRadius: 5.8 } as const;
 const UP = new THREE.Vector3(0, 1, 0);
 const MAX_SHOTS = 12;
 const MAX_RINGS = 40;
@@ -467,7 +468,7 @@ export class Fireball {
     mesh.quaternion.setFromUnitVectors(UP, normal);
     mesh.rotateY(Math.random() * Math.PI * 2);
     mesh.rotateX(-Math.PI / 2);
-    mesh.scale.setScalar(rnd(1.7, 2.1) * (this.explosion.radius / FIRE_EXPLOSION.radius));
+    mesh.scale.setScalar(rnd(1.7, 2.1) * (this.explosion.radius / SCORCH.perRadius));
     mesh.renderOrder = 1;
     // Sprekkene gløder en liten stund
     const glow = new THREE.Mesh(this.scorchGeo, new THREE.MeshBasicMaterial({ map: tex?.glow ?? null, transparent: true, opacity: tex ? 1 : 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));

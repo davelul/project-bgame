@@ -35,12 +35,13 @@ export interface Explosion {
 }
 
 export const FORCE_EXPLOSION: Explosion = tune('spells', 'FORCE_EXPLOSION', {
-  radius: 3.6,
-  strength: 10,
+  radius: 5.5,
+  strength: 13,
   lift: 0.8,
-  damage: 26,
+  damage: 70,
   damageReach: 1.98,
-  selfDamage: 10,
+  /** Force Blast skader ikke deg selv: med så stor radius ville du truffet deg selv hele tiden. */
+  selfDamage: 0,
   selfReach: 2.52,
 });
 
@@ -113,14 +114,25 @@ export const FIRE_CHARGE = tune('spells', 'FIRE_CHARGE', {
 
 export const FIRE_EXPLOSION: Explosion = tune('spells', 'FIRE_EXPLOSION', {
   element: 'fire',
-  radius: 5.8,
+  radius: 9,
   strength: 13,
   lift: 1.1,
-  damage: 160,
+  damage: 350,
   damageReach: 4.2,
   selfDamage: 22,
   selfReach: 3.8,
 });
+
+/**
+ * Det ildkula gjør med hus, kasser og andre ting. Holdt for seg selv, så
+ * verden ikke knuses mer selv om smellet mot monstre er blitt større.
+ */
+export const FIRE_PROPS = tune('spells', 'FIRE_PROPS', {
+  /** Skade på ting rett ved treffet. */
+  damage: 160,
+  /** Hvor langt skaden på ting når, i tillegg til tingens størrelse (m). */
+  damageReach: 4.2,
+} as const);
 
 /** Meteoren: faller fra himmelen dit du sikter. */
 export const METEOR = tune('spells', 'METEOR', {

@@ -170,7 +170,7 @@ export class ExpOrbs {
 
   private add(x: number, y: number, z: number, value: number, player: { x: number; z: number }, rng: () => number): void {
     const heart = value < 0;
-    const parts = heart ? 1 : value >= 30 ? 5 : value >= 8 ? 3 : 1;
+    const parts = heart ? 1 : value >= 90 ? 5 : value >= 24 ? 3 : 1;
     const each = value / parts;
     for (let p = 0; p < parts; p++) {
       let v = each;

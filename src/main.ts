@@ -40,7 +40,7 @@ import { TeleportSounds } from './audio/TeleportSounds';
 import { SHIELD } from './magic/shieldMath';
 import { ShieldSounds } from './audio/ShieldSounds';
 import { HouseSounds } from './audio/HouseSounds';
-import { FIRE_CHARGE, FIRE_EXPLOSION, FORCE_EXPLOSION, METEOR, METEOR_EXPLOSION, shakeAt, type Explosion } from './magic/blast';
+import { FIRE_CHARGE, FIRE_EXPLOSION, FIRE_PROPS, FORCE_EXPLOSION, METEOR, METEOR_EXPLOSION, shakeAt, type Explosion } from './magic/blast';
 import { Meteor } from './magic/Meteor';
 import { BlackHole } from './magic/BlackHole';
 import { VoidSounds } from './audio/VoidSounds';
@@ -137,6 +137,7 @@ import {
   rangeMul,
   reachMul,
   rollCards,
+  SURE_UPGRADE_LEVELS,
   speedMul,
   staminaMul,
   strengthMul,
@@ -822,8 +823,10 @@ async function main(): Promise<void> {
     if (!shield.absorbBurn(amount)) hurt(amount);
   };
 
+  // Mot hus og ting gjør ildkula det samme som før, selv om smellet mot monstre er større
+  const FIRE_PROP_BLAST: Explosion = { ...FIRE_EXPLOSION, ...FIRE_PROPS };
   fireball.onImpact = (point) => {
-    destruction.blast(point, FIRE_EXPLOSION);
+    destruction.blast(point, FIRE_PROP_BLAST);
     onSplitCast?.(point, fireball.explosion);
     const c = player.feet;
     const dmg = selfBlastDamage(Math.hypot(point.x - c.x, point.y - (c.y + 0.9), point.z - c.z), FIRE_EXPLOSION) * bonus.selfDamageMul;
@@ -1141,7 +1144,8 @@ async function main(): Promise<void> {
                 ? MONSTER_EXP.egg
                 : MONSTER_EXP.spider;
     orbs.drop(x, y, z, v, player.feet, monsterRng);
-    if (monsterRng() < HEART.chance[m.kind] * bonus.heartChanceMul) orbs.dropHeart(x, y, z, monsterRng);
+    // Elitene slipper alltid en livskule: det er lønna for å ta dem
+    if (m.elite || monsterRng() < HEART.chance[m.kind] * bonus.heartChanceMul) orbs.dropHeart(x, y, z, monsterRng);
   };
   // Valgkortene: ny formel, en oppgradering eller en styrke hver gang du går opp et nivå
   const cards = new LevelUpCards();
@@ -1204,7 +1208,9 @@ async function main(): Promise<void> {
   function showNextCards(): void {
     const isChest = preparedPending <= 0 && chestPending > 0;
     const title = preparedPending > 0 ? 'Prepared' : isChest ? 'Treasure chest!' : `Level ${leveling.level - leveling.pending + 1}!`;
-    const hand = rollCards(build, bonus.spells, cardRng, bonus.cardCount, health.hp < health.max - 0.5, HEAL_CHANCE * bonus.healChanceMul, isChest);
+    const shownLevel = leveling.level - leveling.pending + 1;
+    const early = preparedPending <= 0 && !isChest && shownLevel <= SURE_UPGRADE_LEVELS;
+    const hand = rollCards(build, bonus.spells, cardRng, bonus.cardCount, health.hp < health.max - 0.5, HEAL_CHANCE * bonus.healChanceMul, isChest, early);
     cards.show(title, hand, rerollsLeft, banishesLeft);
   }
   cards.onReroll = () => {
@@ -1377,6 +1383,8 @@ async function main(): Promise<void> {
     leveling.announce(`${ITEMS.find((i) => i.id === id)?.name ?? 'Trophy'}!`);
     expSounds.levelUp();
   };
+  // Ro en liten stund etter hver sjef, så du rekker å hente kista
+  bosses.onDefeated = () => survival.calm();
   bosses.onVictory = () => {
     victoryT = 2.5;
     leveling.announce('Victory!');
@@ -2427,6 +2435,7 @@ async function main(): Promise<void> {
           swarmWorld.shield = shieldSphere;
         } else swarmWorld.shield = null;
         swarm.update(frameDt, swarmWorld);
+        survival.bossOut = bosses.bossMonster !== null;
         if (faintT < 0) survival.update(frameDt, monsterWorld, survivalSpot);
         orbWorld.canCollect = faintT < 0 && !health.dead;
         if (faintT < 0) bosses.update(frameDt, survival.active ? survival.time : null, monsterWorld, bossSpot);

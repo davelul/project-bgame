@@ -52,6 +52,23 @@ describe('valgkortene (Modell 1 + Common/Rare/Epic)', () => {
     }
   });
 
+  it('de første nivåene viser alltid et kort til en formel du har, også når du er skadet', () => {
+    const rng = createRng(11);
+    let without = 0;
+    for (let n = 0; n < 200; n++) {
+      const b = newBuild(['force']);
+      const sure = rollCards(b, FOREST_SPELLS, rng, 3, true, 1, false, true);
+      expect(sure).toHaveLength(3);
+      expect(sure.some((c) => c.type === 'upgrade' && c.spell === 'force')).toBe(true);
+      // Fortsatt tre ulike kort
+      const keys = sure.map((c) => (c.type === 'learn' || c.type === 'upgrade' ? `s:${c.spell}` : c.type === 'stat' ? `t:${c.stat}` : 'heal'));
+      expect(new Set(keys).size).toBe(3);
+      if (!rollCards(b, FOREST_SPELLS, rng).some((c) => c.type === 'upgrade')) without++;
+    }
+    // Uten sikringen hender det at ingen av kortene gjelder en formel du har
+    expect(without).toBeGreaterThan(0);
+  });
+
   it('Common < Rare < Epic gir sterkere effekt, og Epic +1 projectile gir bonus-skade', () => {
     const cBuild = newBuild(['fire']);
     const eBuild = newBuild(['fire']);

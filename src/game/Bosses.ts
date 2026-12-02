@@ -26,6 +26,8 @@ export class Bosses {
   onChest?: () => void;
   /** Den siste sjefen er slått. */
   onVictory?: () => void;
+  /** En sjef er slått (også den siste). */
+  onDefeated?: (spec: BossSpec) => void;
   /** Du fikk et trofé (første gang sjefen er slått). Det er ditt med en gang. */
   onTrophy?: (id: ItemId) => void;
   /** Troféet har flydd fram til deg (bare effekt). */
@@ -248,6 +250,7 @@ export class Bosses {
       this.dropTrophy(spec.trophy, x, y, z);
     }
     this.killed.push(BOSSES.indexOf(spec));
+    this.onDefeated?.(spec);
     if (spec.final) {
       this.onVictory?.();
       return;

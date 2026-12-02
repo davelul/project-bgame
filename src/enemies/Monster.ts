@@ -55,6 +55,8 @@ export abstract class Monster {
   readonly root = new THREE.Group();
   hp: number;
   dead = false;
+  /** En elite i overlevelses-modus (slipper alltid en livskule når den dør). */
+  elite = false;
   /** Tid siden det døde (s). */
   deadT = 0;
   /** Så lenge det blir liggende etter døden før det fjernes (s). */

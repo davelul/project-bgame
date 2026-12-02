@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { FIRE_EXPLOSION } from '../magic/blast';
 import { jumpVelocity, MOVE } from './movement';
 import { fallDamage, Health, HEALTH, SELF_BLAST, selfBlastDamage } from './health';
 
@@ -52,9 +53,16 @@ describe('liv', () => {
     expect(fallDamage(v(20))).toBeGreaterThan(HEALTH.max);
   });
 
-  it('eget kraftstøt gjør litt vondt helt inntil, ingenting litt unna', () => {
-    expect(selfBlastDamage(0)).toBe(SELF_BLAST.max);
-    expect(selfBlastDamage(1)).toBeLessThan(SELF_BLAST.max);
-    expect(selfBlastDamage(SELF_BLAST.reach)).toBe(0);
+  it('eget kraftstøt skader deg ikke, selv helt inntil', () => {
+    expect(SELF_BLAST.max).toBe(0);
+    expect(selfBlastDamage(0)).toBe(0);
+    expect(selfBlastDamage(1)).toBe(0);
+  });
+
+  it('egen ildkule gjør vondt helt inntil, mindre litt unna og ingenting utenfor rekkevidde', () => {
+    expect(selfBlastDamage(0, FIRE_EXPLOSION)).toBe(FIRE_EXPLOSION.selfDamage);
+    expect(selfBlastDamage(1, FIRE_EXPLOSION)).toBeLessThan(FIRE_EXPLOSION.selfDamage);
+    expect(selfBlastDamage(1, FIRE_EXPLOSION)).toBeGreaterThan(0);
+    expect(selfBlastDamage(FIRE_EXPLOSION.selfReach, FIRE_EXPLOSION)).toBe(0);
   });
 });

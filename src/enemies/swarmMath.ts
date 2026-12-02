@@ -30,12 +30,12 @@ export interface SwarmKindSpec {
 }
 
 export const SWARM: Record<SwarmKind, SwarmKindSpec> = tune('monsters', 'SWARM', {
-  /** Små slimklatter som hopper etter deg. */
-  slimeling: { radius: 0.36, centre: 0.3, hp: 14, speed: 3.3, accel: 5, damage: 4, hitEvery: 0.9, knock: 1, exp: 1 },
+  /** Små slimklatter som hopper etter deg. Dør av ett godt Force Blast i starten. */
+  slimeling: { radius: 0.36, centre: 0.3, hp: 45, speed: 3.3, accel: 5, damage: 7, hitEvery: 0.9, knock: 1, exp: 3 },
   /** Små, raske edderkopper. Lite liv, kommer ofte i flokk. */
-  spiderling: { radius: 0.32, centre: 0.22, hp: 9, speed: 4.7, accel: 8, damage: 3, hitEvery: 0.7, knock: 1.15, exp: 1 },
+  spiderling: { radius: 0.32, centre: 0.22, hp: 28, speed: 4.7, accel: 8, damage: 5, hitEvery: 0.7, knock: 1.15, exp: 3 },
   /** Biller med tykt skall: trege, men tåler mye. */
-  beetle: { radius: 0.5, centre: 0.32, hp: 48, speed: 2.4, accel: 3, damage: 8, hitEvery: 1.2, knock: 0.55, exp: 4 },
+  beetle: { radius: 0.5, centre: 0.32, hp: 160, speed: 2.4, accel: 3, damage: 14, hitEvery: 1.2, knock: 0.55, exp: 12 },
 });
 
 export const SWARM_LIMITS = tune('monsters', 'SWARM_LIMITS', {
@@ -53,7 +53,7 @@ export const SWARM_LIMITS = tune('monsters', 'SWARM_LIMITS', {
    * Korteste tid mellom to bitt fra svermen til sammen (s). Står du midt i
    * en hel flokk, biter de etter tur i stedet for alle på en gang.
    */
-  biteGap: 0.28,
+  biteGap: 0.5,
 } as const);
 
 /**
@@ -123,36 +123,75 @@ export class SpatialHash {
 }
 
 /**
- * Overlevelses-modus: hvor mye som kommer, og hva, etter `t` sekunder.
- * Det starter rolig, og blir tettere og farligere for hvert minutt.
+ * Overlevelses-modus: hvor monstrene kommer fra, flokkene og elitene.
+ * Hvor mange som kommer og hvor seige de er, står minutt for minutt i `WAVES`.
  */
 export const SURVIVAL = tune('waves', 'SURVIVAL', {
-  /** Monstre per sekund ved start, økning per minutt, og høyest. */
-  rateStart: 1.2,
-  ratePerMinute: 1.9,
-  rateMax: 16,
-  /** Hvor mange som kan være ute samtidig ved start, og økning per minutt. */
-  aliveStart: 40,
-  alivePerMinute: 90,
-  /** Monstrene tåler så mye mer per minutt (andel). */
-  hpPerMinute: 0.32,
-  /** Og biter så mye hardere per minutt (andel). */
-  damagePerMinute: 0.08,
+  /** Sjansen for at det kommer tre sammen i stedet for én (små klynger). */
+  clusterChance: 0.3,
   /** Hvor langt unna deg de kommer: minst og lengst (m). */
   ringMin: 26,
   ringMax: 36,
   /** Aldri lenger ut enn dette fra midten av kartet (m). */
   worldRadius: 136,
   /** En flokk edderkopper fra én kant, så ofte (s), og første gang. */
-  rushEvery: 70,
-  rushFirst: 55,
-  /** Et troll som sjefsmonster, så ofte (s), og første gang. */
+  rushEvery: 80,
+  rushFirst: 150,
+  /** Så mange i den første flokken, og så mange flere per minutt ut i runden. */
+  rushCount: 6,
+  rushPerMinute: 2,
+  /** Et troll som elite, så ofte (s), og første gang. */
   trollEvery: 120,
-  trollFirst: 150,
+  trollFirst: 210,
+  /** Fra dette tidspunktet (s) kommer det også en elite-edderkopp sammen med trollet. */
+  spiderEliteFrom: 300,
+  /** Elitene tåler så mye mer for hvert minutt etter den første (andel). */
+  eliteHpPerMinute: 0.12,
+  /** Mens en sjef lever, kommer det bare så stor del av monstrene (andel). */
+  bossRate: 0.5,
+  /** Så lenge er det helt rolig etter at en sjef er slått (s). */
+  calmAfterBoss: 20,
 } as const);
 
+/** Én rad i bølgetabellen: slik er det `min` minutter ut i runden. */
+export interface WaveRow {
+  /** Minutter ut i runden. */
+  min: number;
+  /** Nye monstre per sekund (i snitt, med klyngene regnet med). */
+  rate: number;
+  /** Flest som kan være ute samtidig. */
+  alive: number;
+  /** Hvor mye liv de har (1 = tallene i `SWARM`). */
+  hp: number;
+  /** Hvor hardt de biter (1 = tallene i `SWARM`). */
+  damage: number;
+  /** Hvor ofte det kommer edderkoppunger og biller, målt mot slim (slim = 1). */
+  spiderling: number;
+  beetle: number;
+}
+
+/**
+ * Bølgetabellen for Skogen, minutt for minutt. Mellom radene glir tallene
+ * jevnt fra den ene til den neste, og etter siste rad holder de seg der.
+ * Rolig de to første minuttene (bare slim som dør av ett Force Blast), så
+ * edderkoppunger, så biller, og skikkelig tøft først etter første sjef.
+ */
+export const WAVES: WaveRow[] = tune('waves', 'WAVES', [
+  { min: 0, rate: 0.7, alive: 18, hp: 1, damage: 1, spiderling: 0, beetle: 0 },
+  { min: 1, rate: 1, alive: 30, hp: 1.05, damage: 1, spiderling: 0, beetle: 0 },
+  { min: 2, rate: 1.3, alive: 45, hp: 1.12, damage: 1.05, spiderling: 0, beetle: 0 },
+  { min: 3, rate: 1.6, alive: 60, hp: 1.25, damage: 1.1, spiderling: 0.5, beetle: 0 },
+  { min: 4, rate: 2, alive: 78, hp: 1.37, damage: 1.15, spiderling: 0.7, beetle: 0 },
+  { min: 5, rate: 2.4, alive: 95, hp: 1.5, damage: 1.2, spiderling: 0.7, beetle: 0 },
+  { min: 6, rate: 2.8, alive: 112, hp: 1.7, damage: 1.25, spiderling: 0.7, beetle: 0.25 },
+  { min: 7, rate: 3.2, alive: 130, hp: 1.9, damage: 1.3, spiderling: 0.7, beetle: 0.45 },
+  { min: 10, rate: 4.5, alive: 170, hp: 2.6, damage: 1.5, spiderling: 0.7, beetle: 0.45 },
+  { min: 14, rate: 6.1, alive: 215, hp: 3.8, damage: 1.8, spiderling: 0.75, beetle: 0.5 },
+  { min: 20, rate: 8, alive: 260, hp: 6, damage: 2.2, spiderling: 0.8, beetle: 0.55 },
+]);
+
 export interface Wave {
-  /** Nye monstre per sekund. */
+  /** Nye monstre per sekund (i snitt). */
   rate: number;
   /** Flest som kan være ute samtidig. */
   maxAlive: number;
@@ -164,25 +203,41 @@ export interface Wave {
   mix: Record<SwarmKind, number>;
 }
 
-function smooth(a: number, b: number, x: number): number {
-  const k = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return k * k * (3 - 2 * k);
+/** Bølgen etter `t` sekunder, med høyst `cap` monstre ute (fra grafikkinnstillingen). */
+export function waveAt(t: number, cap: number, rows: readonly WaveRow[] = WAVES): Wave {
+  const min = Math.max(0, t) / 60;
+  let a = rows[0]!;
+  let b = a;
+  for (const r of rows) {
+    b = r;
+    if (r.min >= min) break;
+    a = r;
+  }
+  const span = b.min - a.min;
+  const k = span > 0 ? Math.min(1, Math.max(0, (min - a.min) / span)) : 0;
+  const mid = (x: number, y: number) => x + (y - x) * k;
+  return {
+    rate: mid(a.rate, b.rate),
+    maxAlive: Math.min(cap, Math.round(mid(a.alive, b.alive))),
+    hp: mid(a.hp, b.hp),
+    damage: mid(a.damage, b.damage),
+    mix: { slimeling: 1, spiderling: mid(a.spiderling, b.spiderling), beetle: mid(a.beetle, b.beetle) },
+  };
 }
 
-/** Bølgen etter `t` sekunder, med høyst `cap` monstre ute (fra grafikkinnstillingen). */
-export function waveAt(t: number, cap: number): Wave {
-  const min = Math.max(0, t) / 60;
-  return {
-    rate: Math.min(SURVIVAL.rateMax, SURVIVAL.rateStart + SURVIVAL.ratePerMinute * min),
-    maxAlive: Math.min(cap, Math.round(SURVIVAL.aliveStart + SURVIVAL.alivePerMinute * min)),
-    hp: 1 + SURVIVAL.hpPerMinute * min,
-    damage: 1 + SURVIVAL.damagePerMinute * min,
-    mix: {
-      slimeling: 1,
-      spiderling: 0.15 + smooth(20, 100, t) * 0.75,
-      beetle: smooth(90, 220, t) * 0.55,
-    },
-  };
+/** Hvor mange monstre en klynge er i snitt (én, eller tre med sjansen `clusterChance`). */
+export function clusterSize(): number {
+  return 1 + SURVIVAL.clusterChance * 2;
+}
+
+/** Så mange edderkoppunger er det i flokken som kommer `t` sekunder ut i runden. */
+export function rushSize(t: number): number {
+  return Math.round(SURVIVAL.rushCount + (SURVIVAL.rushPerMinute * Math.max(0, t)) / 60);
+}
+
+/** Hvor mye mer liv en elite har `t` sekunder ut i runden (1 for den første). */
+export function eliteHpScale(t: number): number {
+  return 1 + (SURVIVAL.eliteHpPerMinute * Math.max(0, t - SURVIVAL.trollFirst)) / 60;
 }
 
 /** Trekker en type etter vektene. */

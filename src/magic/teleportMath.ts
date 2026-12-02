@@ -34,8 +34,8 @@ export const TELEPORT = tune('spells', 'TELEPORT', {
   /** Tid avreise-etterbildet står før det imploderer (s). */
   afterimageDelay: 0.85,
   /** Radius og grunnskade på implosjonen der du blinket fra. */
-  afterimageRadius: 3.6,
-  afterimageDamage: 60,
+  afterimageRadius: 5,
+  afterimageDamage: 170,
 } as const);
 
 /** Holder styr på Blink-ladninger (1 fra start, opptil 3 med Epic-kort). */

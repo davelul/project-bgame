@@ -15,10 +15,10 @@ export const SOLAR_BEAM = tune('spells', 'SOLAR_BEAM', {
   cooldown: 7.5,
   /** Hvor langt solstrålen rekker (m). */
   range: 24,
-  /** Treffradius på sylinderen (m — 0.65 m radius = 1.3 m diameter). */
-  radius: 0.65,
+  /** Treffradius på sylinderen (m — 1 m radius = 2 m diameter). */
+  radius: 1,
   /** Grunnskade per sekund på full stråle (DPS). */
-  dps: 180,
+  dps: 360,
   /** Tid mellom hvert skade-tick (s). */
   tickEvery: 0.1,
   /** Lett skyv bakover langs strålen per tick på små fiender (m/s). */

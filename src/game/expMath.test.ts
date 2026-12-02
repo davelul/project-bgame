@@ -39,9 +39,9 @@ describe('nivåene', () => {
 
 describe('kulene', () => {
   it('blir større og får ny farge jo mer de er verdt', () => {
-    expect(tierOf(1)).toBe(0);
-    expect(tierOf(4)).toBe(1);
-    expect(tierOf(10)).toBe(2);
+    expect(tierOf(3)).toBe(0);
+    expect(tierOf(12)).toBe(1);
+    expect(tierOf(30)).toBe(2);
     expect(tierOf(500)).toBe(ORB_TIERS.length - 1);
     for (let i = 1; i < ORB_TIERS.length; i++) expect(ORB_TIERS[i]!.size).toBeGreaterThan(ORB_TIERS[i - 1]!.size);
   });

@@ -11,9 +11,9 @@ import { waveGeometry, waveMaterial } from './paintFx';
 
 export const SLIME_PULSE = tune('spells', 'SLIME_PULSE', {
   /** Grunnradius på slim-trykkbølgen (m). */
-  radius: 4.8,
+  radius: 6,
   /** Grunnskade. */
-  damage: 35,
+  damage: 100,
   /** Dytt utover (m/s). */
   strength: 11,
   /** Løft oppover. */
