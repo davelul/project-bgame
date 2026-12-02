@@ -4,12 +4,12 @@
  *   talltastene / formelhjulet og kastes med venstreklikk.
  * - Hurtigkast-formler (`shield` på Q, `teleport` hold-og-slipp på E) har egne
  *   taster og HUD-ikoner så du aldri trenger å bytte bort fra hovedformelen!
- * - Passive formler (`slimePulse`) utløses automatisk.
+ * - Passive formler (`slimePulse`, `arcaneOrbs`) virker av seg selv.
  * - Formler merket `enabled: false` er satt på pause for fremtidige kart.
  */
 import { tune } from '../balance/tune';
 
-export type SpellId = 'force' | 'fire' | 'solarBeam' | 'shield' | 'teleport' | 'slimePulse' | 'cut' | 'meteor' | 'void' | 'eclipse';
+export type SpellId = 'force' | 'fire' | 'solarBeam' | 'shield' | 'teleport' | 'slimePulse' | 'arcaneOrbs' | 'cut' | 'meteor' | 'void' | 'eclipse';
 
 export interface SpellInfo {
   id: SpellId;
@@ -33,6 +33,8 @@ export const SPELLS: SpellInfo[] = tune('spells', 'SPELLS', [
   { id: 'shield', name: 'Shield', ready: true, enabled: true, hotkey: 'castShield', cooldown: 10 },
   { id: 'teleport', name: 'Teleport', ready: true, enabled: true, hotkey: 'castTeleport', cooldown: 6.5 },
   { id: 'slimePulse', name: 'Slime Pulse', ready: true, enabled: true, passive: true, cooldown: 5 },
+  // Kulene går i bane hele tiden, så de har ingen ventetid
+  { id: 'arcaneOrbs', name: 'Arcane Orbs', ready: true, enabled: true, passive: true, cooldown: 0 },
   // Satt på pause for fremtidige kart / senere rework
   { id: 'cut', name: 'Dimension Cut', ready: true, enabled: false, cooldown: 30 },
   { id: 'meteor', name: 'Meteor', ready: true, enabled: false, cooldown: 6 },
@@ -104,4 +106,9 @@ export class SpellBook {
     const c = this.total[index]!;
     return c > 0 ? this.left[index]! / c : 0;
   }
+}
+
+/** Er formelen passiv (virker av seg selv)? */
+export function isPassive(id: SpellId): boolean {
+  return !!SPELLS.find((s) => s.id === id)?.passive;
 }

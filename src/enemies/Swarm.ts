@@ -92,6 +92,9 @@ export class Swarm {
   private readonly burnDps = new Float32Array(this.cap);
   /** Stagger: tar mer skade fra alt så lenge (s). */
   private readonly staggerT = new Float32Array(this.cap);
+  /** Truffet av en kule i bane (Arcane Orbs): kan ikke treffes igjen av dem før denne er 0 (s). */
+  private readonly touchT = new Float32Array(this.cap);
+  private readonly touched: number[] = [];
   /** Skadefaktoren mens et monster er i Stagger (settes av smellet som ga den). */
   private staggerMul = 1;
   /** Et monster som brenner slipper en glo (kalles av og til, for effekten). */
@@ -224,6 +227,7 @@ export class Swarm {
     this.burnT[i] = 0;
     this.burnDps[i] = 0;
     this.staggerT[i] = 0;
+    this.touchT[i] = 0;
     this.atk[i] = rng() * SWARM[kind].hitEvery;
     this.yaw[i] = rng() * Math.PI * 2;
     this.color[i] = Math.floor(rng() * PALETTES[kind].length);
@@ -441,6 +445,38 @@ export class Swarm {
     });
   }
 
+  /**
+   * Noe lite som streifer monstrene (en kule i bane): alle innenfor `radius`
+   * tar `damage` (lik skade, ikke svakere utover), dyttes litt i retningen
+   * (`pushX`, `pushZ`), og kan ikke streifes igjen før det har gått `gap`
+   * sekunder. Returnerer hvor mange som ble truffet.
+   */
+  touch(x: number, y: number, z: number, radius: number, damage: number, gap: number, pushX: number, pushZ: number, element: DamageElement, mods?: BlastModifiers): number {
+    const critChance = mods?.critChance ?? 0;
+    const critMul = mods?.critMul ?? 1.75;
+    const hit = this.touched;
+    hit.length = 0;
+    this.hash.query(x, z, radius + 1.5, (i) => {
+      if (this.slot[i]! < 0 || this.touchT[i]! > 0) return;
+      const s = this.spec(i);
+      const reach = radius + s.radius;
+      const dx = this.px[i]! - x;
+      const dz = this.pz[i]! - z;
+      if (dx * dx + dz * dz > reach * reach || Math.abs(this.centreY(i) - y) > reach + 0.6) return;
+      hit.push(i);
+    });
+    for (const i of hit) {
+      const isCrit = critChance > 0 && Math.random() < critChance;
+      this.damage(i, isCrit ? damage * critMul : damage, isCrit ? 'crit' : element);
+      this.touchT[i] = gap;
+      const k = this.spec(i).knock;
+      this.vx[i]! += pushX * k;
+      this.vz[i]! += pushZ * k;
+    }
+    for (const i of hit) if (this.hp[i]! <= 0) this.kill(i);
+    return hit.length;
+  }
+
   /** Hvor mange sverm-monstre som er innenfor `radius` meter fra (`x`, `z`). */
   countNear(x: number, z: number, radius: number): number {
     let n = 0;
@@ -592,6 +628,7 @@ export class Swarm {
       let vz = this.vz[i]!;
       if (this.slowT[i]! > 0) this.slowT[i] = Math.max(0, this.slowT[i]! - dt);
       if (this.staggerT[i]! > 0) this.staggerT[i] = Math.max(0, this.staggerT[i]! - dt);
+      if (this.touchT[i]! > 0) this.touchT[i] = Math.max(0, this.touchT[i]! - dt);
       if (this.air[i]) {
         // Kastet opp i lufta: faller, og styrer ikke selv
         this.vy[i]! -= g * dt;

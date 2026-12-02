@@ -8,6 +8,7 @@
  */
 import {
   BRANCHES,
+  goalFor,
   goalPoints,
   GOALS,
   ITEMS,
@@ -244,7 +245,7 @@ export class TalentScreen {
       return `
         <div class="goal ${done ? 'done' : ''}">
           <div class="goal-mark">${done ? CHECK_ICON : OPEN_ICON}</div>
-          <b>${g.name}</b>
+          <b>${g.name}${g.unlocks ? `<small>Unlocks the passive spell ${SPELLS.find((s) => s.id === g.unlocks)?.name ?? ''}</small>` : ''}</b>
           <span>+${g.points} point${g.points === 1 ? '' : 's'}</span>
         </div>`;
     }).join('');
@@ -278,7 +279,11 @@ export class TalentScreen {
               ? 'Beat The Slime King to unlock'
               : s.id === 'teleport'
                 ? 'Beat The Spider to unlock'
-                : 'Starting spell';
+                : s.id === 'solarBeam'
+                  ? 'Beat The Troll to unlock'
+                  : goalFor(s.id)
+                    ? `${goalFor(s.id)!.name} to unlock`
+                    : 'Starting spell';
         return `
           <div class="gear-spell ${have ? 'have' : 'missing'}">
             <div class="gear-spell-icon">${SPELL_ICONS[s.id]}</div>

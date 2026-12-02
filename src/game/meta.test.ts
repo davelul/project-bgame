@@ -5,6 +5,7 @@ import {
   BRANCHES,
   canLearn,
   claimGoals,
+  goalFor,
   goalPoints,
   GOALS,
   learnTalent,
@@ -137,6 +138,18 @@ describe('oppgraderingstreet (Damage | Survival | Utility)', () => {
     expect(b.chestEpicLuck).toBeCloseTo(5 * TALENT_FX.treasureSense);
     expect(b.eliteExpMul).toBeCloseTo(1 + 3 * TALENT_FX.eliteBounty);
     expect(b.maxHpBonus).toBe(5 * TALENT_FX.vitality + 5 * TALENT_FX.vitality2);
+  });
+
+  it('målet «hold ut 3 minutter» låser opp Arcane Orbs', () => {
+    const m = newMeta();
+    expect(metaBonus(m).spells).not.toContain('arcaneOrbs');
+    expect(goalFor('arcaneOrbs')?.id).toBe('survive3');
+    const fresh = claimGoals(m, { time: 181, level: 1, elites: 0, bosses: [] });
+    expect(fresh.map((g) => g.id)).toContain('survive3');
+    expect(metaBonus(m).spells).toContain('arcaneOrbs');
+    // Opplåsingen følger målet, så den overlever at talentene nullstilles
+    resetTalents(m);
+    expect(metaBonus(m).spells).toContain('arcaneOrbs');
   });
 
   it('Stagger og brennende bakke blir sterkere med talentene', () => {

@@ -15,6 +15,8 @@ import {
   maxHp,
   newBuild,
   openKinds,
+  passiveCount,
+  MAX_RUN_PASSIVES,
   projectiles,
   RARITY_CHANCE,
   RARITY_LIST,
@@ -238,5 +240,26 @@ describe('valgkortene (Modell 1 + Common/Rare/Epic)', () => {
       expect(statText(s, 'common').length).toBeGreaterThan(3);
       expect(statText(s, 'epic').length).toBeGreaterThan(3);
     }
+  });
+
+  it('Arcane Orbs: kortene gir skade, flere kuler og større bane, og passive telles for seg', () => {
+    expect(SPELL_UPGRADES.arcaneOrbs).toEqual(['damage', 'count', 'area']);
+    const b = newBuild(['force']);
+    expect(passiveCount(b)).toBe(0);
+    applyCard(b, { type: 'learn', spell: 'arcaneOrbs' });
+    applyCard(b, { type: 'learn', spell: 'slimePulse' });
+    expect(passiveCount(b)).toBe(2);
+    expect(MAX_RUN_PASSIVES).toBe(4);
+    applyCard(b, { type: 'upgrade', spell: 'arcaneOrbs', kind: 'count', level: 2, rarity: 'rare' });
+    expect(projectiles(b, 'arcaneOrbs')).toBe(2);
+    expect(upgradeText('arcaneOrbs', 'count', 'rare')).toBe('+1 orb in orbit');
+    expect(upgradeText('arcaneOrbs', 'area', 'common')).toContain('wider orbit');
+    // Et nytt passivt kort kan komme så lenge du har plass til flere
+    const rng = createRng(11);
+    let offered = false;
+    for (let i = 0; i < 60 && !offered; i++) {
+      offered = rollCards(newBuild(['force']), ['force', 'arcaneOrbs'], rng).some((c) => c.type === 'learn' && c.spell === 'arcaneOrbs');
+    }
+    expect(offered).toBe(true);
   });
 });
