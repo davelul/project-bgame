@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 import { createRng, range } from '../core/random';
-import { Glutton, type GluttonClip } from '../enemies/glutton/Glutton';
+import { GluttonFigure, type GluttonClip } from '../enemies/glutton/GluttonFigure';
 import { loadGlutton } from '../enemies/glutton/GluttonModel';
 import { Apprentice } from '../player/apprentice/Apprentice';
 import { paintUniforms, solidPaint } from '../world/painted/paint';
@@ -109,7 +109,7 @@ function placeTufts(): void {
 
 // --- Storeteren, og lærlingen for å vise størrelsen ---------------------------------
 const asset = await loadGlutton();
-const glutton = new Glutton(asset);
+const glutton = new GluttonFigure(asset);
 scene.add(glutton.group);
 const who = new Apprentice();
 who.group.position.set(-2.9, 0, -0.4);

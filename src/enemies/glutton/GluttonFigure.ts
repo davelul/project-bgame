@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 import { GLUTTON_BONES, GluttonModel, type GluttonAsset, type GluttonBone } from './GluttonModel';
 import {
-  add, CH, chomp, CHOMP, cycleLength, idle, mawAngles, mix, REST, roar, ROAR, SOFT, spring, springStep, trot, TROT, waddle, WADDLE,
+  add, CH, chomp, CHOMP, clamp01, cycleLength, gaitSpeed, idle, mawAngles, mix, REST, roar, ROAR, SOFT, spring, springStep, trot, TROT, waddle, WADDLE,
   type GluttonPose,
 } from './gluttonMath';
 
@@ -27,7 +27,7 @@ interface Rig {
   rest: THREE.Quaternion;
   restInv: THREE.Quaternion;
   /** Plassen i modellens rom og i forhold til forelderen i hvilestillingen. */
-  at: THREE.Vector3;
+  home: THREE.Vector3;
   offset: THREE.Vector3;
 }
 
@@ -70,7 +70,7 @@ const _m = new THREE.Matrix4();
 const UP = new THREE.Vector3(0, 1, 0);
 const TURN = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
 
-export class Glutton {
+export class GluttonFigure {
   /** Settes i verden: står i origo med føttene på y = 0 og ser mot −z, som de andre monstrene. */
   readonly group = new THREE.Group();
   readonly model: GluttonModel;
@@ -80,8 +80,12 @@ export class Glutton {
   hurry = 0;
   /** Av på lang avstand: da står flesket stille (sparer litt regning når de er mange). */
   jiggle = true;
-  /** Foten som ble satt ned i denne oppdateringen (−1 venstre, 1 høyre, 0 ingen), til lyd og støv. */
+  /** Foten som ble satt ned i denne oppdateringen (1 venstre, −1 høyre, 0 ingen). */
   stepped: -1 | 0 | 1 = 0;
+  /** Hver gang en fot settes ned: hvilken (1 venstre, −1 høyre) og hvor hardt (0–1), til lyd og støv. */
+  onStep?: (side: -1 | 1, weight: number) => void;
+  /** Hvor langt i skrittene den er: hele sykluser, venstre fot settes ned på hvert hele tall. */
+  stride = 0;
   /** Kalles når magemunnen smeller igjen i et glefs. */
   onBite: (() => void) | null = null;
   clip: GluttonClip = 'idle';
@@ -92,7 +96,6 @@ export class Glutton {
   private readonly rigs = {} as Record<GluttonBone, Rig>;
   private readonly legs: Record<'L' | 'R', Leg>;
   private readonly soft: Soft[] = [];
-  private phase = 0;
   private moveK = 0;
   private shown: THREE.Vector3 | null = null;
   private one: { kind: 'chomp' | 'roar'; t: number; bitten: boolean } | null = null;
@@ -126,7 +129,7 @@ export class Glutton {
         local: bone.quaternion.clone(),
         rest,
         restInv: rest.clone().invert(),
-        at: new THREE.Vector3().setFromMatrixPosition(_m),
+        home: new THREE.Vector3().setFromMatrixPosition(_m),
         offset: bone.position.clone(),
       };
     }
@@ -134,17 +137,22 @@ export class Glutton {
       const thigh = this.rigs[`Thigh.${s}`];
       const shin = this.rigs[`Shin.${s}`];
       const foot = this.rigs[`Foot.${s}`];
-      return { thigh, shin, foot, toes: this.rigs[`Toes.${s}`], l1: thigh.at.distanceTo(shin.at), l2: shin.at.distanceTo(foot.at), side: s === 'L' ? 1 : -1 };
+      return { thigh, shin, foot, toes: this.rigs[`Toes.${s}`], l1: thigh.home.distanceTo(shin.home), l2: shin.home.distanceTo(foot.home), side: s === 'L' ? 1 : -1 };
     };
     this.legs = { L: leg('L'), R: leg('R') };
     for (const [name, omega, zeta, max] of SOFT) {
       const rig = this.rigs[name as GluttonBone];
       const parent = rig.bone.parent === this.rigs.Pelvis.bone ? this.rigs.Pelvis : rig.bone.parent === this.rigs.Chest.bone ? this.rigs.Chest : this.rigs.Abdomen;
       // Pusten skyver magen og brystet fram og flankene ut
-      const breath = name === 'Soft.Belly' ? new THREE.Vector3(0, 0.006, 0.035) : name.includes('Pectoral') ? new THREE.Vector3(0, 0.008, 0.016) : name.includes('Flank') ? new THREE.Vector3(Math.sign(rig.at.x) * 0.014, 0, 0.004) : new THREE.Vector3();
+      const breath = name === 'Soft.Belly' ? new THREE.Vector3(0, 0.006, 0.035) : name.includes('Pectoral') ? new THREE.Vector3(0, 0.008, 0.016) : name.includes('Flank') ? new THREE.Vector3(Math.sign(rig.home.x) * 0.014, 0, 0.004) : new THREE.Vector3();
       this.soft.push({ rig, parent, omega, zeta, max, x: new THREE.Vector3(), v: new THREE.Vector3(), started: false, breath });
     }
     this.update(0);
+  }
+
+  /** Kroppen (modellen og materialene). */
+  get body(): GluttonModel {
+    return this.model;
   }
 
   /** Naturlig fart (m/s i verden) for gangarten den har nå. */
@@ -191,6 +199,12 @@ export class Glutton {
     if (speed === undefined) {
       this.hurry += ((this.clip === 'run' ? 1 : 0) - this.hurry) * Math.min(1, dt * 2.5);
       speed = this.clip === 'idle' ? 0 : this.pace;
+    } else {
+      // Gangarten glir etter farten: rundt gangfart vagger den, opp mot løpsfart lunter den
+      const walk = gaitSpeed(WADDLE) * this.scale;
+      const run = gaitSpeed(TROT) * this.scale;
+      const hurry = clamp01((speed - walk * 1.12) / (run * 0.92 - walk * 1.12));
+      this.hurry += (hurry - this.hurry) * Math.min(1, dt * 2.4);
     }
     const moving = speed > 0.03 * this.scale;
     this.moveK += ((moving ? 1 : 0) - this.moveK) * Math.min(1, dt * (moving ? 3.2 : 4.5));
@@ -201,15 +215,18 @@ export class Glutton {
     this.stepped = 0;
     if (this.moveK > 0) {
       const length = (cycleLength(WADDLE) * (1 - this.hurry) + cycleLength(TROT) * this.hurry) * this.scale;
-      const before = Math.floor(this.phase * 2);
-      this.phase += (this.previewSpeed * dt) / length;
-      const after = Math.floor(this.phase * 2);
-      if (after !== before && this.moveK > 0.5) this.stepped = after % 2 === 0 ? -1 : 1;
+      const before = Math.floor(this.stride * 2);
+      this.stride += (this.previewSpeed * dt) / length;
+      const after = Math.floor(this.stride * 2);
+      if (after !== before && this.moveK > 0.3) {
+        this.stepped = after % 2 === 0 ? 1 : -1;
+        this.onStep?.(this.stepped, 0.6 + 0.4 * this.hurry);
+      }
     }
 
     let target = idle(this.time);
     if (this.moveK > 0) {
-      const gait = this.hurry <= 0.001 ? waddle(this.phase) : this.hurry >= 0.999 ? trot(this.phase) : mix(waddle(this.phase), trot(this.phase), this.hurry);
+      const gait = this.hurry <= 0.001 ? waddle(this.stride) : this.hurry >= 0.999 ? trot(this.stride) : mix(waddle(this.stride), trot(this.stride), this.hurry);
       target = mix(target, gait, this.moveK);
     }
     if (this.one) {
@@ -257,7 +274,7 @@ export class Glutton {
 
     // --- Hofte, rygg og hode --------------------------------------------------------
     this.dPelvis.copy(this.euler(p.prx, p.pry, p.prz));
-    this.pelvisAt.set(R.Pelvis.at.x + p.px, R.Pelvis.at.y + p.py, R.Pelvis.at.z + p.pz);
+    this.pelvisAt.set(R.Pelvis.home.x + p.px, R.Pelvis.home.y + p.py, R.Pelvis.home.z + p.pz);
     R.Pelvis.bone.position.copy(this.pelvisAt);
     this.turn(R.Pelvis, this.dPelvis);
     // Magen og ryggen deler bøyen mellom seg
@@ -304,8 +321,8 @@ export class Glutton {
   private solve(leg: Leg, fx: number, fy: number, fz: number, pitch: number, yaw: number): void {
     const R = this.rigs;
     // Hofteleddet følger hofta
-    _hip.copy(leg.thigh.at).sub(R.Pelvis.at).applyQuaternion(this.dPelvis).add(this.pelvisAt);
-    _ankle.set(leg.foot.at.x + fx, leg.foot.at.y + fy, leg.foot.at.z + fz);
+    _hip.copy(leg.thigh.home).sub(R.Pelvis.home).applyQuaternion(this.dPelvis).add(this.pelvisAt);
+    _ankle.set(leg.foot.home.x + fx, leg.foot.home.y + fy, leg.foot.home.z + fz);
     _dir.subVectors(_ankle, _hip);
     const reach = leg.l1 + leg.l2;
     const d = Math.min(Math.max(_dir.length(), 0.05), reach * 0.9995);
@@ -353,7 +370,7 @@ export class Glutton {
       const d = s.parent === this.rigs.Pelvis ? this.dPelvis : s.parent === this.rigs.Chest ? this.dChest : this.dAbdomen;
       // Der beinet ville vært uten svinging, i modellens rom og i verden
       const parentAt = s.parent === this.rigs.Pelvis ? this.pelvisAt : this.jointAt(s.parent, _v);
-      _dir.copy(s.rig.at).sub(s.parent.at).applyQuaternion(d).add(parentAt).applyMatrix4(world);
+      _dir.copy(s.rig.home).sub(s.parent.home).applyQuaternion(d).add(parentAt).applyMatrix4(world);
       if (!s.started || !this.jiggle || dt <= 0) {
         s.x.copy(_dir);
         s.v.set(0, 0, 0);
@@ -385,10 +402,10 @@ export class Glutton {
   /** Plassen til et bein i overkroppen, i modellens rom (hofta → magen → ryggen → brystet). */
   private jointAt(r: Rig, out: THREE.Vector3): THREE.Vector3 {
     const R = this.rigs;
-    out.copy(R.Abdomen.at).sub(R.Pelvis.at).applyQuaternion(this.dPelvis).add(this.pelvisAt);
+    out.copy(R.Abdomen.home).sub(R.Pelvis.home).applyQuaternion(this.dPelvis).add(this.pelvisAt);
     if (r === R.Abdomen) return out;
-    out.add(_w.copy(R.Spine.at).sub(R.Abdomen.at).applyQuaternion(this.dAbdomen));
-    out.add(_w.copy(R.Chest.at).sub(R.Spine.at).applyQuaternion(this.dSpine));
+    out.add(_w.copy(R.Spine.home).sub(R.Abdomen.home).applyQuaternion(this.dAbdomen));
+    out.add(_w.copy(R.Chest.home).sub(R.Spine.home).applyQuaternion(this.dSpine));
     return out;
   }
 
@@ -400,9 +417,18 @@ export class Glutton {
     return out.applyQuaternion(this.model.root.quaternion).applyMatrix4(this.group.matrixWorld);
   }
 
+  /** Der en fot står akkurat nå (verden). */
+  footWorld(side: -1 | 1, out: THREE.Vector3): THREE.Vector3 {
+    const p = this.pose;
+    const foot = this.legs[side === 1 ? 'L' : 'R'].foot;
+    this.group.updateWorldMatrix(true, false);
+    out.set(foot.home.x + (side === 1 ? p.lx : p.rx), 0, foot.home.z + (side === 1 ? p.lz : p.rz) + 0.2);
+    return out.applyQuaternion(this.model.root.quaternion).applyMatrix4(this.group.matrixWorld);
+  }
+
+  /** Rydder opp. Figuren blir stående der den er (en kløyvd storeter tegnes videre som to halvdeler). */
   dispose(): void {
     this.model.dispose();
-    this.group.removeFromParent();
   }
 }
 

@@ -113,9 +113,9 @@ export interface Gait {
 }
 
 /** Vaggingen: korte, brede steg der hele kroppen velter fra side til side. */
-export const WADDLE: Gait = { freq: 0.78, front: 0.17, back: 0.19, stance: 0.62, lift: 0.1, swing: -0.055 };
+export const WADDLE: Gait = { freq: 0.8, front: 0.2, back: 0.22, stance: 0.62, lift: 0.1, swing: -0.055 };
 /** Luntetravet: klumpete og framoverlent, med magen som slår for hvert steg. */
-export const TROT: Gait = { freq: 1.32, front: 0.2, back: 0.22, stance: 0.52, lift: 0.13, swing: -0.03 };
+export const TROT: Gait = { freq: 1.3, front: 0.27, back: 0.29, stance: 0.5, lift: 0.14, swing: -0.03 };
 
 /** Meter kroppen flytter seg på én hel syklus (ved modellens egen størrelse). */
 export const cycleLength = (g: Gait) => (g.front + g.back) / g.stance;

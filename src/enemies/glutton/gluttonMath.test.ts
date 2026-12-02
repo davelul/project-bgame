@@ -77,7 +77,7 @@ describe('storeterens gange', () => {
   it('lunter fortere enn den vagger, men er fortsatt treg', () => {
     expect(gaitSpeed(TROT)).toBeGreaterThan(gaitSpeed(WADDLE) * 1.8);
     expect(gaitSpeed(WADDLE)).toBeLessThan(0.7);
-    expect(gaitSpeed(TROT)).toBeLessThan(1.4);
+    expect(gaitSpeed(TROT)).toBeLessThan(1.6);
   });
 });
 

@@ -50,6 +50,8 @@ export type GluttonLook = 'painted' | 'original';
 const PAINT_LIFT = 1.3;
 /** Konturens tykkelse (m ved modellens egen størrelse). */
 const LINE_WIDTH = 0.011;
+/** Lenger unna kameraet enn dette (m) tegnes den uten kontur. */
+export const GLUTTON_FAR = 38;
 /** Kula som brukes for å avgjøre om monsteret er i bildet (romslig, så armer og gevir alltid er innenfor). */
 const BOUNDS = new THREE.Sphere(new THREE.Vector3(0, 1.5, 0), 2.6);
 
@@ -87,8 +89,61 @@ function smoothed(source: THREE.BufferGeometry): THREE.BufferGeometry {
   return g;
 }
 
-/** Den malte utgaven av materialet deles av alle storetere (én tegneordre-type, ett program). */
-const paintedOf = new WeakMap<THREE.Material, THREE.MeshToonMaterial>();
+export interface GluttonUniforms {
+  /** Blinker når den tar skade (0–1). */
+  flash: { value: number };
+  /** Løses opp (0 = hel, 1 = borte). */
+  fade: { value: number };
+}
+
+/** Malt materiale: tre lystrinn. Hver figur har sitt eget (blink og oppløsning), men alle deler samme program. */
+function paintedMaterial(map: THREE.Texture | null, uniforms: GluttonUniforms): THREE.MeshToonMaterial {
+  const m = new THREE.MeshToonMaterial({ map, gradientMap: ramp, side: THREE.DoubleSide });
+  // Teksturen er malt mørk: løft den, så den ikke forsvinner i skyggen under trærne
+  m.color.setScalar(PAINT_LIFT);
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uGluttonFlash = uniforms.flash;
+    shader.uniforms.uGluttonFade = uniforms.fade;
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uGluttonFlash;
+        uniform float uGluttonFade;
+        float gluttonHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+        // Mykt støy over teksturen: bestemmer hvor den løses opp først
+        float gluttonNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(gluttonHash(i), gluttonHash(i + vec2(1.0, 0.0)), f.x), mix(gluttonHash(i + vec2(0.0, 1.0)), gluttonHash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        float gluttonEdge = 0.0;
+        #ifdef USE_MAP
+        if (uGluttonFade > 0.0) {
+          float n = gluttonNoise(vMapUv * 60.0) * 0.96 + 0.02;
+          if (n < uGluttonFade) discard;
+          gluttonEdge = 1.0 - smoothstep(0.0, 0.1, n - uGluttonFade);
+        }
+        #endif`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        {
+          totalEmissiveRadiance += vec3(1.0, 0.82, 0.7) * uGluttonFlash * 0.55;
+          // Kanten der den løses opp gløder sykelig gulgrønt
+          totalEmissiveRadiance += vec3(0.7, 1.0, 0.25) * gluttonEdge * 2.0;
+        }`,
+      );
+  };
+  m.customProgramCacheKey = () => 'glutton-painted';
+  return m;
+}
 
 export class GluttonModel {
   /** Modellen slik den er laget: ser mot +z, og monsterets venstre side er +x. */
@@ -98,8 +153,10 @@ export class GluttonModel {
   private readonly outline: THREE.SkinnedMesh;
   private readonly original: THREE.Material;
   private readonly painted: THREE.MeshToonMaterial;
+  readonly uniforms: GluttonUniforms = { flash: { value: 0 }, fade: { value: 0 } };
   private currentLook: GluttonLook = 'painted';
   private outlined = true;
+  private far = false;
 
   constructor(asset: GluttonAsset) {
     this.root = cloneSkinned(asset.scene);
@@ -127,14 +184,7 @@ export class GluttonModel {
 
     this.original = this.mesh.material as THREE.Material;
     const std = this.original as THREE.MeshStandardMaterial;
-    let painted = paintedOf.get(this.original);
-    if (!painted) {
-      painted = new THREE.MeshToonMaterial({ map: std.map, gradientMap: ramp, side: THREE.DoubleSide });
-      // Teksturen er malt mørk: løft den, så den ikke forsvinner i skyggen under trærne
-      painted.color.setScalar(PAINT_LIFT);
-      paintedOf.set(this.original, painted);
-    }
-    this.painted = painted;
+    this.painted = paintedMaterial(std.map, this.uniforms);
     this.outline = new THREE.SkinnedMesh(smoothed(this.mesh.geometry), lineMaterial(LINE.dark, LINE_WIDTH));
     this.outline.name = 'outline';
     this.outline.bind(this.mesh.skeleton, this.mesh.bindMatrix);
@@ -151,20 +201,33 @@ export class GluttonModel {
   set look(look: GluttonLook) {
     this.currentLook = look;
     this.mesh.material = look === 'painted' ? this.painted : this.original;
-    this.outline.visible = look === 'painted' && this.outlined;
+    this.outline.visible = !this.far && look === 'painted' && this.outlined;
   }
 
   get contour(): boolean {
     return this.outlined;
   }
 
-  /** Tynn mørk kontur rundt figuren (bare i tegnet stil). Kan slås av på lang avstand. */
+  /** Tynn mørk kontur rundt figuren (bare i tegnet stil). */
   set contour(on: boolean) {
     this.outlined = on;
-    this.outline.visible = on && this.currentLook === 'painted';
+    this.look = this.currentLook;
   }
 
+  get distant(): boolean {
+    return this.far;
+  }
+
+  /** Langt unna: tegnes uten kontur. */
+  set distant(on: boolean) {
+    if (on === this.far) return;
+    this.far = on;
+    this.look = this.currentLook;
+  }
+
+  /** Rydder opp. Figuren blir stående der den er (en kløyvd storeter tegnes videre som to halvdeler). */
   dispose(): void {
-    this.root.removeFromParent();
+    this.painted.dispose();
+    this.mesh.skeleton.dispose();
   }
 }
