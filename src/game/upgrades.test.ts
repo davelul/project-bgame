@@ -16,7 +16,16 @@ import {
   newBuild,
   openKinds,
   projectiles,
+  RARITY_CHANCE,
+  RARITY_LIST,
+  RARITY_MUL,
+  COOLDOWN_FLOOR,
+  HEAL_BY_RARITY,
+  STAT_VALUES,
+  STEP,
   rollCards,
+  rollRarity,
+  upgradeAmount,
   SPELL_UPGRADES,
   staminaMul,
   STAT_CAP,
@@ -81,6 +90,51 @@ describe('valgkortene (Modell 1 + Common/Rare/Epic)', () => {
     expect(damageMul(eBuild, 'fire')).toBeGreaterThan(1.45);
   });
 
+  it('fire farger: Common, Uncommon, Rare og Epic gir ×1, ×1,5, ×2 og ×3', () => {
+    expect(RARITY_LIST).toEqual(['common', 'uncommon', 'rare', 'epic']);
+    // «Større område»: 12 % blir 18 %, 24 % og 36 %
+    expect(RARITY_LIST.map((r) => upgradeAmount('area', r))).toEqual([0.12, 0.18, 0.24, 0.36]);
+    expect(upgradeAmount('damage', 'epic')).toBeCloseTo(STEP.damage * RARITY_MUL.epic);
+    expect(upgradeText('force', 'area', 'epic')).toContain('36%');
+    // Hver farge er bedre enn den forrige, på alle kort
+    for (const s of STAT_LIST) {
+      for (let i = 1; i < RARITY_LIST.length; i++) {
+        expect(STAT_VALUES[s][RARITY_LIST[i]!], s).toBeGreaterThan(STAT_VALUES[s][RARITY_LIST[i - 1]!]);
+      }
+    }
+    for (let i = 1; i < RARITY_LIST.length; i++) {
+      expect(HEAL_BY_RARITY[RARITY_LIST[i]!]).toBeGreaterThan(HEAL_BY_RARITY[RARITY_LIST[i - 1]!]);
+      expect(upgradeAmount('cooldown', RARITY_LIST[i]!)).toBeGreaterThan(upgradeAmount('cooldown', RARITY_LIST[i - 1]!));
+    }
+    // +1 per kast og +1 Blink-ladning er alltid én
+    expect(upgradeAmount('count', 'epic')).toBe(1);
+  });
+
+  it('ruller alle fire farger omtrent så ofte som tabellen sier, og kister gir aldri under Rare', () => {
+    const rng = createRng(21);
+    const seen = { common: 0, uncommon: 0, rare: 0, epic: 0 };
+    const N = 20000;
+    for (let n = 0; n < N; n++) seen[rollRarity(rng)]++;
+    expect(seen.epic / N).toBeCloseTo(RARITY_CHANCE.epic, 1);
+    expect(seen.rare / N).toBeCloseTo(RARITY_CHANCE.rare, 1);
+    expect(seen.uncommon / N).toBeCloseTo(RARITY_CHANCE.uncommon, 1);
+    expect(seen.common).toBeGreaterThan(seen.uncommon);
+    expect(seen.uncommon).toBeGreaterThan(seen.rare);
+    expect(seen.rare).toBeGreaterThan(seen.epic);
+    expect(seen.epic).toBeGreaterThan(0);
+    for (let n = 0; n < 500; n++) expect(['rare', 'epic']).toContain(rollRarity(rng, true));
+  });
+
+  it('ventetiden kan aldri bli kortere enn gulvet, selv med bare Epic-kort', () => {
+    const b = newBuild(['force']);
+    for (let n = 0; n < 6; n++) applyCard(b, { type: 'upgrade', spell: 'force', kind: 'cooldown', level: n + 2, rarity: 'epic' });
+    for (let n = 0; n < 6; n++) applyCard(b, { type: 'stat', stat: 'focus', level: n + 1, rarity: 'epic' });
+    expect(cooldownMul(b, 'force')).toBe(COOLDOWN_FLOOR);
+    const one = newBuild(['force']);
+    applyCard(one, { type: 'upgrade', spell: 'force', kind: 'cooldown', level: 2, rarity: 'epic' });
+    expect(cooldownMul(one, 'force')).toBeCloseTo(1 - STEP.cooldown * RARITY_MUL.epic);
+  });
+
   it('boss-kister garanterer minst Rare på oppgraderinger', () => {
     const b = newBuild(['force', 'fire']);
     const rng = createRng(19);
@@ -128,8 +182,8 @@ describe('valgkortene (Modell 1 + Common/Rare/Epic)', () => {
     applyCard(b, { type: 'upgrade', spell: 'fire', kind: 'charge', level: 2, rarity: 'rare' });
     expect(cooldownMul(b, 'force')).toBeLessThan(beforeCd);
     expect(maxHp(b, 100)).toBe(115);
-    expect(staminaMul(b)).toBeCloseTo(1.35);
-    expect(expGainMul(b)).toBeCloseTo(1.16);
+    expect(staminaMul(b)).toBeCloseTo(1.45);
+    expect(expGainMul(b)).toBeCloseTo(1.2);
     expect(critChanceBonus(b)).toBeCloseTo(0.05);
     expect(chargeMul(b, 'fire')).toBeLessThan(1);
   });
