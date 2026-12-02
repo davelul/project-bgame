@@ -8,6 +8,8 @@
  */
 export interface TestActions {
   spawnBoss(index: number): void;
+  /** Leshy, skogvokteren: importert, men uten angrep ennå. */
+  spawnLeshy(): void;
   setBossHealth(fraction: number): void;
   toggleGod(): boolean;
   clearMonsters(): void;
@@ -59,6 +61,8 @@ export class TestPanel {
 
     group('Spawn boss');
     bosses.forEach((b, i) => button(b.name, () => act.spawnBoss(i)));
+    group('Spawn monster');
+    button('Leshy (no attacks yet)', () => act.spawnLeshy());
     group('Current boss');
     button('Set to 50 % (phase two)', () => act.setBossHealth(0.49));
     button('Set to 5 %', () => act.setBossHealth(0.05));
