@@ -180,6 +180,33 @@ export const TROLL = tune('monsters', 'TROLL', {
 
 export const TROLL_SENSES: Senses = tune('monsters', 'TROLL_SENSES', { notice: 18, giveUp: 32, reach: 1.3 });
 
+/**
+ * Leshy, skogvokteren: tre meter bark og mose med hjortehodeskalle. Tung og
+ * treg når han går, og et stormløp med geviret senket når du er langt unna.
+ * Han har ingen angrep ennå, så foreløpig finnes han bare i sandkassen
+ * (testpanelet, F9): han følger etter deg og blir stående og se på deg.
+ */
+export const LESHY = tune('monsters', 'LESHY', {
+  /** Kroppen er en kapsel: radius og halv høyde på midtstykket (m). Han er 3 m høy. */
+  radius: 0.6,
+  halfHeight: 0.9,
+  /** Foreløpig liv (til angrepene og rollen hans er bestemt). */
+  hp: 400,
+  /** Fart når han går, og når han stormer (m/s). Skrittene følger farten, så føttene sklir ikke. */
+  walk: 0.85,
+  run: 2.5,
+  /** Er du lenger unna enn dette (m), stormer han. Han går igjen når han er nærmere enn `calmAt`. */
+  chargeFrom: 11,
+  calmAt: 5,
+  /** Hvor fort han snur seg (rad/s). Tregt: han er tung. */
+  turn: 1.7,
+  /** Hvor mye av dyttet fra smell han tar imot. */
+  pushResist: 0.3,
+} as const);
+
+/** Han ser deg på lang avstand, og stopper et par meter unna. */
+export const LESHY_SENSES: Senses = tune('monsters', 'LESHY_SENSES', { notice: 26, giveUp: 45, reach: 2.2 });
+
 /** Treffer slaget? `dist` = avstand fra trollets kant til deg, `facing` = cos til vinkelen mellom blikket og deg. */
 export function slamHits(dist: number, facing: number): boolean {
   return dist <= TROLL.slamReach && facing > 0.25;

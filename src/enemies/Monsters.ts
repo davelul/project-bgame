@@ -22,6 +22,8 @@ import { Spider, SPIDER_COLORS, type SpiderColors } from './Spider';
 import { Strokes } from './spiderBoss/strokes';
 import { Troll, TROLL_SKINS } from './Troll';
 import { KING } from './kingMath';
+import { Leshy } from './Leshy';
+import type { LeshyAsset } from './leshy/LeshyModel';
 import { SlimeKing } from './SlimeKing';
 import { KingPuddles } from './KingPuddles';
 import type { SpiderBossSounds } from '../audio/SpiderBossSounds';
@@ -108,6 +110,26 @@ export class Monsters {
     this.byCollider.set(t.collider.handle, t);
     this.group.add(t.root, t.fx);
     return t;
+  }
+
+  /** Leshy, skogvokteren (foreløpig bare fra testpanelet i sandkassen: han har ingen angrep ennå). */
+  spawnLeshy(asset: LeshyAsset, w: MonsterWorld, at: { x: number; z: number }): Leshy {
+    // Står det noe der (hus, tre, vann), flyttes han til nærmeste ledige sted rundt
+    let { x, z } = at;
+    search: for (const r of [0, 3, 6, 9]) {
+      for (let i = 0; i < (r ? 8 : 1); i++) {
+        const a = (i / 8) * Math.PI * 2;
+        x = at.x + Math.cos(a) * r;
+        z = at.z + Math.sin(a) * r;
+        if (this.spawnOk(x, z)) break search;
+      }
+    }
+    const l = new Leshy(this.physics, asset, new THREE.Vector3(x, w.groundAt(x, z) + 0.1, z), this.trollSounds, w.rng, this.dust);
+    l.mode = 'chase';
+    this.list.push(l);
+    this.byCollider.set(l.collider.handle, l);
+    this.group.add(l.root);
+    return l;
   }
 
   spawnSpider(colors: SpiderColors, at: THREE.Vector3, rng: () => number): Spider {
@@ -210,7 +232,8 @@ export class Monsters {
     let n = 0;
     for (const m of this.list) {
       if (m.dead) continue;
-      if (m.boss || m instanceof EggSac) continue;
+      // Leshy settes bare ut for hånd (testpanelet), og teller ikke
+      if (m.boss || m instanceof EggSac || m instanceof Leshy) continue;
       n += m instanceof Troll ? threatOf('troll') : m instanceof Spider ? threatOf('spider') : threatOf('slime', (m as Slime).size);
     }
     return n;
