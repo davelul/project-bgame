@@ -62,6 +62,7 @@ const TITLES: Record<string, string> = {
   SLIME_PULSE: 'Slim-trykkbølge (passivt kort)',
   FIRE_GROUND: 'Brennende bakke etter Fireball',
   ARCANE_ORBS: 'Arcane Orbs (passivt kort)',
+  CHAIN_SPARK: 'Chain Spark (passivt kort)',
   STAGGER: 'Stagger fra Force Blast',
   EXP: 'Exp-kulene',
   MONSTER_EXP: 'Exp fra de store monstrene',

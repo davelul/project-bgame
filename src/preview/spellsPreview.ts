@@ -16,6 +16,10 @@ import { Fireball } from '../magic/Fireball';
 import { FireCast } from '../magic/FireCast';
 import { ArcaneOrbs } from '../magic/ArcaneOrbs';
 import { ARCANE_ORBS } from '../magic/arcaneOrbsMath';
+import { ChainSpark } from '../magic/ChainSpark';
+import { ChainSparkCaster } from '../magic/chainSparkCast';
+import { CHAIN_SPARK, sparkJumps } from '../magic/chainSparkMath';
+import { SPELLS } from '../magic/spells';
 import { FireGround } from '../magic/FireGround';
 import { FIRE_GROUND } from '../magic/fireGroundMath';
 import { FORCE_EXPLOSION, STAGGER } from '../magic/blast';
@@ -406,7 +410,7 @@ function populateZone(packed: boolean): void {
 let gravAim = -1;
 
 // --- Regissøren ---------------------------------------------------------------------
-type Spell = 'force' | 'forcePack' | 'fire' | 'firePack' | 'orbs' | 'fizzle' | 'cutSide' | 'cutDiagonal' | 'cutDown' | 'eclipse' | 'eclipseBreak' | 'solar' | 'gravity' | 'gravityPack';
+type Spell = 'force' | 'forcePack' | 'fire' | 'firePack' | 'orbs' | 'spark' | 'fizzle' | 'cutSide' | 'cutDiagonal' | 'cutDown' | 'eclipse' | 'eclipseBreak' | 'solar' | 'gravity' | 'gravityPack';
 const isGravity = () => spell === 'gravity' || spell === 'gravityPack';
 let spell: Spell = 'force';
 let running = false;
@@ -445,6 +449,21 @@ function spawnRing(n: number): void {
     const a = Math.random() * Math.PI * 2;
     const d = 7 + Math.random() * 5;
     swarm.spawn(kinds[i % 3]!, Math.cos(a) * d, 0, Math.sin(a) * d, 1);
+  }
+}
+/** Chain Spark: lynet slår fra staven og hopper gjennom en spredt flokk. */
+const chainSpark = new ChainSpark();
+scene.add(chainSpark.group);
+const chainCaster = new ChainSparkCaster(chainSpark, swarm, monsters);
+const SPARK_EVERY = SPELLS.find((s) => s.id === 'chainSpark')?.cooldown ?? 3;
+let sparkCards = 0;
+let sparkT = 0.6;
+function spawnScatter(n: number): void {
+  const kinds = ['slimeling', 'spiderling', 'beetle'] as const;
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const d = 3 + Math.random() * 7;
+    swarm.spawn(kinds[i % 3]!, Math.cos(a) * d, 0, Math.sin(a) * d, 2);
   }
 }
 const chest = new THREE.Vector3();
@@ -654,11 +673,12 @@ controls.enableDamping = true;
 controls.minDistance = 0.6;
 controls.maxDistance = 40;
 controls.maxPolarAngle = Math.PI * 0.52;
-type Cam = 'game' | 'behind' | 'side' | 'around' | 'close' | 'impact' | 'front' | 'valley' | 'gravity' | 'gravityWide';
+type Cam = 'game' | 'behind' | 'side' | 'around' | 'wide' | 'close' | 'impact' | 'front' | 'valley' | 'gravity' | 'gravityWide';
 const CAMS: Record<Cam, { label: string; pos: [number, number, number]; target: [number, number, number]; fov?: number }> = {
   behind: { label: 'Behind (in game)', pos: [0.9, 2.5, 4.6], target: [0, 1.5, -4] },
   side: { label: 'Side', pos: [-12, 2.6, -4.8], target: [0, 1.2, -4.9] },
   around: { label: 'Around the wizard', pos: [-4.4, 3.1, 4.8], target: [0, 0.9, 0] },
+  wide: { label: 'Wide around', pos: [-8.2, 6.2, 9.4], target: [0, 0.6, -0.6] },
   close: { label: 'Wizard close', pos: [-2.3, 1.6, -1.5], target: [0, 1.2, -0.3] },
   front: { label: 'Front', pos: [-1.6, 1.5, -3.6], target: [0, 1.15, 0] },
   impact: { label: 'Impact', pos: [-4.2, 2.2, -6.6], target: [0, 1.0, -9.6] },
@@ -742,7 +762,12 @@ const choose = (name: Spell) => {
   if (name === 'orbs') {
     spawnRing(14);
     if (cam !== 'around' && cam !== 'behind') setCam('around');
-  } else if (cam === 'around') setCam('side');
+  } else if (name === 'spark') {
+    chainSpark.clear();
+    spawnScatter(16);
+    sparkT = 0.6;
+    if (cam !== 'wide' && cam !== 'around' && cam !== 'behind') setCam('wide');
+  } else if (cam === 'around' || cam === 'wide') setCam('side');
   if (name === 'firePack' || name === 'forcePack') {
     spawnPack();
     if (cam !== 'side' && cam !== 'behind') setCam('side');
@@ -756,6 +781,7 @@ const KEYS: [string, Spell, string][] = [
   ['0', 'firePack', 'Fireball: burning ground'],
   ['p', 'forcePack', 'Force Blast: Stagger'],
   ['o', 'orbs', 'Arcane Orbs'],
+  ['l', 'spark', 'Chain Spark'],
   ['4', 'cutSide', 'Cut: sideways'],
   ['5', 'cutDiagonal', 'Cut: diagonal'],
   ['6', 'cutDown', 'Cut: overhead'],
@@ -791,6 +817,12 @@ section(
   button('4 orbs', () => orbCards === 2, () => (orbCards = 2)),
   button('6 orbs', () => orbCards === 4, () => (orbCards = 4)),
   button('Wide orbit', () => orbWide, () => (orbWide = !orbWide)),
+);
+section(
+  'Chain Spark',
+  button('4 jumps', () => sparkCards === 0, () => (sparkCards = 0)),
+  button('6 jumps', () => sparkCards === 2, () => (sparkCards = 2)),
+  button('8 jumps', () => sparkCards === 4, () => (sparkCards = 4)),
 );
 panel.append(stats);
 const hint = document.createElement('small');
@@ -842,6 +874,16 @@ function step(real: number): void {
   arcaneOrbs.size = ARCANE_ORBS.size * Math.sqrt(orbArea);
   arcaneOrbs.update(dt, HOME.x, HOME.y, HOME.z);
   if (spell === 'orbs' && swarm.countNear(0, 0, 16) < 8) spawnRing(8);
+  if (spell === 'spark') {
+    sparkT -= dt;
+    if (swarm.countNear(0, 0, 11) < 11) spawnScatter(7);
+    if (sparkT <= 0) {
+      who.group.updateMatrixWorld(true);
+      who.tipWorld(tip);
+      if (chainCaster.cast(tip.x, tip.y, tip.z, sparkJumps(sparkCards), CHAIN_SPARK.damage) > 0) sparkT = SPARK_EVERY;
+    }
+  }
+  chainSpark.update(dt);
   emberSparks.update(dt);
   emberSparks.setViewportHeight(view.clientHeight, camera.fov);
 }
@@ -968,6 +1010,10 @@ frame();
 /** For skjermbilder: styr tiden selv. */
 (window as unknown as { __preview: unknown }).__preview = {
   camera, controls, scene, renderer, who, monsters, swarm, ready: true,
+  spark: (cards: number) => {
+    sparkCards = cards;
+    refresh();
+  },
   orbs: (cards: number, wide = false) => {
     orbCards = cards;
     orbWide = wide;

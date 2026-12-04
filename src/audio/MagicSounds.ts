@@ -47,6 +47,51 @@ export class MagicSounds {
     this.noise(out, t, 'bandpass', 900, 3000, 1.2, 0.02, 0.22, 0.16, 'pink');
   }
 
+  /**
+   * Lynet i Chain Spark slår i et monster: et kort, tørt smekk med et snerr av
+   * strøm bak. `link` er hvilket ledd i kjeden det er (0 er det første og
+   * sterkeste); tonen stiger litt for hvert hopp.
+   */
+  sparkZap(x: number, y: number, z: number, link: number): void {
+    const ctx = this.audio.ctx;
+    if (!ctx || !this.audio.ready) return;
+    const p = this.audio.panner(x, y, z, 4, 55);
+    p.connect(this.audio.bus('sfx'));
+    const t = ctx.currentTime + 0.005;
+    const first = link === 0;
+    const vol = first ? 1 : 0.6;
+    // Smekket: en skarp, lys støt som faller fort
+    this.noise(p, t, 'highpass', 5200, 1800, 0.7, 0.001, first ? 0.09 : 0.06, 0.2 * vol, 'white');
+    // Strømmen: en sagtann som snerrer nedover, hakket opp så den knitrer
+    const f = (first ? 420 : 520) * Math.pow(2, Math.min(8, link) / 12);
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(f * 2.2, t);
+    o.frequency.exponentialRampToValueAtTime(f * 0.55, t + 0.14);
+    const chop = ctx.createOscillator();
+    chop.type = 'square';
+    chop.frequency.setValueAtTime(58 + Math.random() * 30, t);
+    const chopGain = ctx.createGain();
+    chopGain.gain.value = 0.5;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.075 * vol, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    const tremolo = ctx.createGain();
+    tremolo.gain.value = 0.5;
+    chop.connect(chopGain).connect(tremolo.gain);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 900;
+    o.connect(hp).connect(tremolo).connect(g).connect(p);
+    o.start(t);
+    chop.start(t);
+    o.stop(t + 0.18);
+    chop.stop(t + 0.18);
+    // Det første slaget får et lite dunk under, så det kjennes at lynet går ut
+    if (first) this.noise(p, t, 'lowpass', 700, 120, 0.8, 0.002, 0.12, 0.2, 'brown');
+  }
+
   /** Et lyst, glassaktig «tink» når en kule i bane (Arcane Orbs) treffer et monster. */
   orbHit(x: number, y: number, z: number): void {
     const ctx = this.audio.ctx;
