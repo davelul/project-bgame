@@ -163,6 +163,17 @@ describe('oppgraderingstreet (Damage | Survival | Utility)', () => {
     expect(metaBonus(m).spells).toContain('chainSpark');
   });
 
+  it('målet «slå en elite» låser opp Root Spikes', () => {
+    const m = newMeta();
+    expect(metaBonus(m).spells).not.toContain('rootSpikes');
+    expect(goalFor('rootSpikes')?.id).toBe('elite');
+    expect(claimGoals(m, { time: 60, level: 3, elites: 0, bosses: [] }).map((g) => g.id)).not.toContain('elite');
+    expect(claimGoals(m, { time: 60, level: 3, elites: 1, bosses: [] }).map((g) => g.id)).toContain('elite');
+    expect(metaBonus(m).spells).toContain('rootSpikes');
+    resetTalents(m);
+    expect(metaBonus(m).spells).toContain('rootSpikes');
+  });
+
   it('Stagger og brennende bakke blir sterkere med talentene', () => {
     const m = newMeta();
     expect(metaBonus(m).staggerBonus).toBe(0);

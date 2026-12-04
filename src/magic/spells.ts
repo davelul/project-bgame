@@ -4,12 +4,12 @@
  *   talltastene / formelhjulet og kastes med venstreklikk.
  * - Hurtigkast-formler (`shield` på Q, `teleport` hold-og-slipp på E) har egne
  *   taster og HUD-ikoner så du aldri trenger å bytte bort fra hovedformelen!
- * - Passive formler (`slimePulse`, `arcaneOrbs`, `chainSpark`) virker av seg selv.
+ * - Passive formler (`slimePulse`, `arcaneOrbs`, `chainSpark`, `rootSpikes`) virker av seg selv.
  * - Formler merket `enabled: false` er satt på pause for fremtidige kart.
  */
 import { tune } from '../balance/tune';
 
-export type SpellId = 'force' | 'fire' | 'solarBeam' | 'shield' | 'teleport' | 'slimePulse' | 'arcaneOrbs' | 'chainSpark' | 'cut' | 'meteor' | 'void' | 'eclipse';
+export type SpellId = 'force' | 'fire' | 'solarBeam' | 'shield' | 'teleport' | 'slimePulse' | 'arcaneOrbs' | 'chainSpark' | 'rootSpikes' | 'cut' | 'meteor' | 'void' | 'eclipse';
 
 export interface SpellInfo {
   id: SpellId;
@@ -37,6 +37,8 @@ export const SPELLS: SpellInfo[] = tune('spells', 'SPELLS', [
   { id: 'arcaneOrbs', name: 'Arcane Orbs', ready: true, enabled: true, passive: true, cooldown: 0 },
   // Ventetiden er hvor ofte lynet slår
   { id: 'chainSpark', name: 'Chain Spark', ready: true, enabled: true, passive: true, cooldown: 3 },
+  // Ventetiden er hvor ofte røttene bryter opp
+  { id: 'rootSpikes', name: 'Root Spikes', ready: true, enabled: true, passive: true, cooldown: 4 },
   // Satt på pause for fremtidige kart / senere rework
   { id: 'cut', name: 'Dimension Cut', ready: true, enabled: false, cooldown: 30 },
   { id: 'meteor', name: 'Meteor', ready: true, enabled: false, cooldown: 6 },

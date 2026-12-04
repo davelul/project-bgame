@@ -274,4 +274,16 @@ describe('valgkortene (Modell 1 + Common/Rare/Epic)', () => {
     expect(upgradeText('chainSpark', 'count', 'rare')).toBe('+1 jump');
     expect(upgradeText('chainSpark', 'cooldown', 'common')).toContain('shorter cooldown');
   });
+
+  it('Root Spikes: kortene gir skade, større område og kortere ventetid, og den er passiv', () => {
+    expect(SPELL_UPGRADES.rootSpikes).toEqual(['damage', 'area', 'cooldown']);
+    expect(isPassive('rootSpikes')).toBe(true);
+    const b = newBuild(['force']);
+    applyCard(b, { type: 'learn', spell: 'rootSpikes' });
+    expect(passiveCount(b)).toBe(1);
+    expect(upgradeText('rootSpikes', 'area', 'common')).toContain('wider patch of roots');
+    // Alle fire passive formler får plass i samme runde
+    for (const id of ['slimePulse', 'arcaneOrbs', 'chainSpark'] as const) applyCard(b, { type: 'learn', spell: id });
+    expect(passiveCount(b)).toBe(MAX_RUN_PASSIVES);
+  });
 });
