@@ -296,7 +296,7 @@ export interface GoalDef {
 
 export const GOALS: readonly GoalDef[] = tune('talents', 'GOALS', [
   { id: 'survive3', name: 'Hold out for 3 minutes', kind: 'time', need: 180, points: 1, unlocks: 'arcaneOrbs' },
-  { id: 'level10', name: 'Reach level 10 in one run', kind: 'level', need: 10, points: 1 },
+  { id: 'level10', name: 'Reach level 10 in one run', kind: 'level', need: 10, points: 1, unlocks: 'chainSpark' },
   { id: 'elite', name: 'Defeat an elite', kind: 'elites', need: 1, points: 1 },
   { id: 'survive5', name: 'Hold out for 5 minutes', kind: 'time', need: 300, points: 1 },
   { id: 'survive7', name: 'Hold out for 7 minutes', kind: 'time', need: 420, points: 1 },

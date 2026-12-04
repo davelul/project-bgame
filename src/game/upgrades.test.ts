@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../core/random';
-import { FOREST_SPELLS, type SpellId } from '../magic/spells';
+import { FOREST_SPELLS, isPassive, type SpellId } from '../magic/spells';
 import {
   applyCard,
   blinkCharges,
@@ -261,5 +261,17 @@ describe('valgkortene (Modell 1 + Common/Rare/Epic)', () => {
       offered = rollCards(newBuild(['force']), ['force', 'arcaneOrbs'], rng).some((c) => c.type === 'learn' && c.spell === 'arcaneOrbs');
     }
     expect(offered).toBe(true);
+  });
+
+  it('Chain Spark: kortene gir skade, flere hopp og kortere ventetid, og den er passiv', () => {
+    expect(SPELL_UPGRADES.chainSpark).toEqual(['damage', 'count', 'cooldown']);
+    expect(isPassive('chainSpark')).toBe(true);
+    const b = newBuild(['force']);
+    applyCard(b, { type: 'learn', spell: 'chainSpark' });
+    expect(passiveCount(b)).toBe(1);
+    applyCard(b, { type: 'upgrade', spell: 'chainSpark', kind: 'count', level: 2, rarity: 'rare' });
+    expect(b.spells.chainSpark?.value.count).toBe(1);
+    expect(upgradeText('chainSpark', 'count', 'rare')).toBe('+1 jump');
+    expect(upgradeText('chainSpark', 'cooldown', 'common')).toContain('shorter cooldown');
   });
 });

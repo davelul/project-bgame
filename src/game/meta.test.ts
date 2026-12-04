@@ -152,6 +152,17 @@ describe('oppgraderingstreet (Damage | Survival | Utility)', () => {
     expect(metaBonus(m).spells).toContain('arcaneOrbs');
   });
 
+  it('målet «nivå 10 i én runde» låser opp Chain Spark', () => {
+    const m = newMeta();
+    expect(metaBonus(m).spells).not.toContain('chainSpark');
+    expect(goalFor('chainSpark')?.id).toBe('level10');
+    expect(claimGoals(m, { time: 60, level: 9, elites: 0, bosses: [] }).map((g) => g.id)).not.toContain('level10');
+    expect(claimGoals(m, { time: 60, level: 10, elites: 0, bosses: [] }).map((g) => g.id)).toContain('level10');
+    expect(metaBonus(m).spells).toContain('chainSpark');
+    resetTalents(m);
+    expect(metaBonus(m).spells).toContain('chainSpark');
+  });
+
   it('Stagger og brennende bakke blir sterkere med talentene', () => {
     const m = newMeta();
     expect(metaBonus(m).staggerBonus).toBe(0);

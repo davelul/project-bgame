@@ -75,6 +75,7 @@ export const SPELL_UPGRADES: Record<SpellId, readonly UpgradeKind[]> = {
   teleport: ['range', 'damage', 'area', 'cooldown', 'charges'],
   slimePulse: ['damage', 'area', 'cooldown'],
   arcaneOrbs: ['damage', 'count', 'area'],
+  chainSpark: ['damage', 'count', 'cooldown'],
   // Pausede formler (beholdes for fremtidige kart)
   cut: ['reach', 'cooldown'],
   meteor: ['damage', 'area', 'cooldown'],
@@ -509,7 +510,7 @@ const COUNT_NAME: Partial<Record<SpellId, string>> = {
 export function upgradeText(id: SpellId, kind: UpgradeKind, rarity: Rarity = 'common'): string {
   const v = upgradeAmount(kind, rarity);
   if (kind === 'count') {
-    const label = id === 'arcaneOrbs' ? '+1 orb in orbit' : COUNT_NAME[id] ? `+1 ${COUNT_NAME[id]} per cast` : '+1 per cast';
+    const label = id === 'arcaneOrbs' ? '+1 orb in orbit' : id === 'chainSpark' ? '+1 jump' : COUNT_NAME[id] ? `+1 ${COUNT_NAME[id]} per cast` : '+1 per cast';
     return rarity === 'epic' ? `${label} and +${pct(EPIC_COUNT_BONUS)}% damage` : label;
   }
   if (kind === 'charges') return '+1 Blink charge';
