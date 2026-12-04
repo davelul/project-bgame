@@ -95,6 +95,8 @@ export abstract class Monster {
   staggerT = 0;
   /** Truffet av en kule i bane (Arcane Orbs): kan ikke treffes igjen av dem før denne er 0 (s). */
   orbT = 0;
+  /** Holdt fast av røtter (Root Spikes): står stille og gjør ingenting så lenge (s). Sjefer holdes ikke fast. */
+  rootT = 0;
   staggerMul = 1;
   /** Brenner videre så lenge (s), med så mye skade per sekund. */
   burnT = 0;
@@ -187,6 +189,15 @@ export abstract class Monster {
     if (this.burnT > 0) {
       this.burnT = Math.max(0, this.burnT - dt);
       if (this.damage(this.burnDps * dt, 'fire', true)) return;
+    }
+    // Holdt fast av røtter: kommer seg ikke av flekken (men faller som vanlig hvis det er i lufta)
+    if (this.rootT > 0) {
+      this.rootT = Math.max(0, this.rootT - dt);
+      if (this.body.isDynamic()) {
+        const v = this.body.linvel();
+        this.body.setLinvel({ x: 0, y: Math.min(v.y, 0), z: 0 }, true);
+        return;
+      }
     }
     this.think(dt, w, dist);
   }

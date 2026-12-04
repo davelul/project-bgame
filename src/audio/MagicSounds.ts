@@ -47,6 +47,49 @@ export class MagicSounds {
     this.noise(out, t, 'bandpass', 900, 3000, 1.2, 0.02, 0.22, 0.16, 'pink');
   }
 
+  /** Root Spikes varsler: en lav rumling i bakken som stiger mot utbruddet. */
+  rootRumble(x: number, y: number, z: number): void {
+    const ctx = this.audio.ctx;
+    if (!ctx || !this.audio.ready) return;
+    const p = this.audio.panner(x, y, z, 5, 60);
+    p.connect(this.audio.bus('sfx'));
+    const t = ctx.currentTime + 0.005;
+    this.noise(p, t, 'lowpass', 90, 320, 1.2, 0.22, 0.14, 0.34, 'brown');
+  }
+
+  /**
+   * Root Spikes bryter opp: et dypt dunk i jorda, treverk som knekker og
+   * sprekker i rask rekkefølge, og jord som drysser ned etterpå.
+   */
+  rootBurst(x: number, y: number, z: number): void {
+    const ctx = this.audio.ctx;
+    if (!ctx || !this.audio.ready) return;
+    const p = this.audio.panner(x, y, z, 5, 70);
+    p.connect(this.audio.bus('sfx'));
+    const t = ctx.currentTime + 0.005;
+    // Dunket: jorda som sprekker
+    this.noise(p, t, 'lowpass', 420, 60, 0.9, 0.003, 0.26, 0.6, 'brown');
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(110, t);
+    o.frequency.exponentialRampToValueAtTime(42, t + 0.22);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.32, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+    o.connect(g).connect(p);
+    o.start(t);
+    o.stop(t + 0.32);
+    // Treverket: korte, tørre knekk i litt ulik tone, tett etter hverandre
+    for (let k = 0; k < 6; k++) {
+      const at = t + 0.01 + k * 0.022 + Math.random() * 0.02;
+      const f = 900 + Math.random() * 1900;
+      this.noise(p, at, 'bandpass', f, f * 0.6, 3.5, 0.001, 0.035 + Math.random() * 0.03, 0.16, 'white');
+    }
+    // Jord og småstein som drysser ned
+    this.noise(p, t + 0.16, 'highpass', 2600, 1400, 0.6, 0.05, 0.4, 0.05, 'pink');
+  }
+
   /**
    * Lynet i Chain Spark slår i et monster: et kort, tørt smekk med et snerr av
    * strøm bak. `link` er hvilket ledd i kjeden det er (0 er det første og

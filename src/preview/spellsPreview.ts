@@ -19,6 +19,9 @@ import { ARCANE_ORBS } from '../magic/arcaneOrbsMath';
 import { ChainSpark } from '../magic/ChainSpark';
 import { ChainSparkCaster } from '../magic/chainSparkCast';
 import { CHAIN_SPARK, sparkJumps } from '../magic/chainSparkMath';
+import { RootSpikes } from '../magic/RootSpikes';
+import { RootSpikesCaster } from '../magic/rootSpikesCast';
+import { ROOT_SPIKES } from '../magic/rootSpikesMath';
 import { SPELLS } from '../magic/spells';
 import { FireGround } from '../magic/FireGround';
 import { FIRE_GROUND } from '../magic/fireGroundMath';
@@ -315,7 +318,7 @@ function populateWide(): void {
 }
 
 // --- Regissøren ---------------------------------------------------------------------
-type Spell = 'force' | 'forcePack' | 'fire' | 'firePack' | 'orbs' | 'spark' | 'fizzle' | 'cutSide' | 'cutDiagonal' | 'cutDown' | 'eclipse' | 'eclipseBreak' | 'solar';
+type Spell = 'force' | 'forcePack' | 'fire' | 'firePack' | 'orbs' | 'spark' | 'roots' | 'fizzle' | 'cutSide' | 'cutDiagonal' | 'cutDown' | 'eclipse' | 'eclipseBreak' | 'solar';
 let spell: Spell = 'force';
 let running = false;
 let again = 0.6;
@@ -369,6 +372,34 @@ function spawnScatter(n: number): void {
     const d = 3 + Math.random() * 7;
     swarm.spawn(kinds[i % 3]!, Math.cos(a) * d, 0, Math.sin(a) * d, 2);
   }
+}
+/** Root Spikes: røtter bryter opp under den tetteste flokken mens monstrene kommer mot magikeren. */
+const rootSpikes = new RootSpikes(goo);
+scene.add(rootSpikes.group);
+rootSpikes.sun.copy(sun.position).normalize();
+const rootCaster = new RootSpikesCaster(rootSpikes, swarm, monsters);
+/** Hvor røttene sist brøt opp (for skjermbilder). */
+const rootsAt = { x: 0, z: 0 };
+rootSpikes.onWarn = (x, _y, z) => {
+  rootsAt.x = x;
+  rootsAt.z = z;
+};
+const ROOTS_EVERY = SPELLS.find((s) => s.id === 'rootSpikes')?.cooldown ?? 4;
+let rootsWide = false;
+let rootsT = 0.8;
+/** Tre små flokker et stykke unna, så en ser at røttene velger den tetteste. */
+function spawnClumps(): void {
+  const kinds = ['slimeling', 'spiderling', 'beetle'] as const;
+  const turn = Math.random() * Math.PI * 2;
+  [7, 4, 2].forEach((n, c) => {
+    const a = turn + c * 2.1 + Math.random() * 0.5;
+    const d = 6.5 + Math.random() * 3;
+    for (let i = 0; i < n; i++) {
+      const sa = Math.random() * Math.PI * 2;
+      const sd = Math.sqrt(Math.random()) * 1.7;
+      swarm.spawn(kinds[(i + c) % 3]!, Math.cos(a) * d + Math.cos(sa) * sd, 0, Math.sin(a) * d + Math.sin(sa) * sd, 3);
+    }
+  });
 }
 const chest = new THREE.Vector3();
 const tip = new THREE.Vector3();
@@ -605,7 +636,7 @@ const choose = (name: Spell) => {
   }
   fireGround.clear();
   // Arcane Orbs: monstrene går mot magikeren (uten å skade ham), så kulene har noe å treffe
-  swarmWorld.playerAlive = name === 'orbs';
+  swarmWorld.playerAlive = name === 'orbs' || name === 'roots';
   if (name === 'orbs') {
     spawnRing(14);
     if (cam !== 'around' && cam !== 'behind') setCam('around');
@@ -613,6 +644,11 @@ const choose = (name: Spell) => {
     chainSpark.clear();
     spawnScatter(16);
     sparkT = 0.6;
+    if (cam !== 'wide' && cam !== 'around' && cam !== 'behind') setCam('wide');
+  } else if (name === 'roots') {
+    rootSpikes.clear();
+    spawnClumps();
+    rootsT = 0.8;
     if (cam !== 'wide' && cam !== 'around' && cam !== 'behind') setCam('wide');
   } else if (cam === 'around' || cam === 'wide') setCam('side');
   if (name === 'firePack' || name === 'forcePack') {
@@ -629,6 +665,7 @@ const KEYS: [string, Spell, string][] = [
   ['p', 'forcePack', 'Force Blast: Stagger'],
   ['o', 'orbs', 'Arcane Orbs'],
   ['l', 'spark', 'Chain Spark'],
+  ['r', 'roots', 'Root Spikes'],
   ['4', 'cutSide', 'Cut: sideways'],
   ['5', 'cutDiagonal', 'Cut: diagonal'],
   ['6', 'cutDown', 'Cut: overhead'],
@@ -669,6 +706,7 @@ section(
   button('6 jumps', () => sparkCards === 2, () => (sparkCards = 2)),
   button('8 jumps', () => sparkCards === 4, () => (sparkCards = 4)),
 );
+section('Root Spikes', button('Wide patch', () => rootsWide, () => (rootsWide = !rootsWide)));
 panel.append(stats);
 const hint = document.createElement('small');
 hint.textContent = 'Drag to look around, scroll to zoom, right-drag to move. The spell is cast again by itself.';
@@ -729,6 +767,12 @@ function step(real: number): void {
     }
   }
   chainSpark.update(dt);
+  if (spell === 'roots') {
+    rootsT -= dt;
+    if (swarm.countNear(0, 0, 14) < 7) spawnClumps();
+    if (rootsT <= 0 && rootCaster.cast(HOME.x, HOME.z, ROOT_SPIKES.radius * (rootsWide ? 1.6 : 1), ROOT_SPIKES.damage, ROOT_SPIKES.root) > 0) rootsT = ROOTS_EVERY;
+  }
+  rootSpikes.update(dt);
   emberSparks.update(dt);
   emberSparks.setViewportHeight(view.clientHeight, camera.fov);
 }
@@ -835,7 +879,12 @@ frame();
 
 /** For skjermbilder: styr tiden selv. */
 (window as unknown as { __preview: unknown }).__preview = {
-  camera, controls, scene, renderer, who, ready: true,
+  camera, controls, scene, renderer, who, swarm, monsters, ready: true,
+  rootsAt: () => rootsAt,
+  roots: (wide: boolean) => {
+    rootsWide = wide;
+    refresh();
+  },
   spark: (cards: number) => {
     sparkCards = cards;
     refresh();

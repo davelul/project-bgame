@@ -418,6 +418,34 @@ export class Monsters {
     return n;
   }
 
+  /**
+   * Røtter som bryter opp (Root Spikes): alle innenfor `radius` meter fra
+   * (`x`, `z`) tar `damage` og holdes fast i `root` sekunder. Sjefer tar
+   * skaden, men holdes ikke fast. Svarer med hvor mange som ble truffet.
+   */
+  spikes(x: number, z: number, radius: number, damage: number, root: number, element: DamageElement, mods?: { critChance?: number; critMul?: number; bossDamageMul?: number }): number {
+    const critChance = mods?.critChance ?? 0;
+    const critMul = mods?.critMul ?? 1.75;
+    const bossMul = mods?.bossDamageMul ?? 1;
+    let n = 0;
+    for (const m of [...this.list]) {
+      if (m.dead) continue;
+      const c = m.centre();
+      const reach = radius + m.radius;
+      const dx = c.x - x;
+      const dz = c.z - z;
+      if (dx * dx + dz * dz > reach * reach) continue;
+      let dmg = damage;
+      if (m.boss || m instanceof Troll || m instanceof Spider) dmg *= bossMul;
+      const isCrit = critChance > 0 && Math.random() < critChance;
+      if (isCrit) dmg *= critMul;
+      m.damage(dmg, isCrit ? 'crit' : element);
+      if (!m.boss) m.rootT = Math.max(m.rootT, root);
+      n++;
+    }
+    return n;
+  }
+
   /** Ett enkelt treff (et lyn) på monsteret `m`. Svarer false hvis det allerede er slått. */
   strike(m: Monster, damage: number, element: DamageElement, mods?: { critChance?: number; critMul?: number; bossDamageMul?: number }): boolean {
     if (m.dead || !this.list.includes(m)) return false;
