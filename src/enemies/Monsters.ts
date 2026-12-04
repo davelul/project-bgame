@@ -25,6 +25,8 @@ import { Troll, TROLL_SKINS } from './Troll';
 import { KING } from './kingMath';
 import { Glutton } from './Glutton';
 import type { GluttonAsset } from './glutton/GluttonModel';
+import { Wolf } from './Wolf';
+import type { WolfAsset } from './wolf/WolfModel';
 import { Leshy } from './Leshy';
 import type { LeshyAsset } from './leshy/LeshyModel';
 import { SlimeKing } from './SlimeKing';
@@ -135,6 +137,17 @@ export class Monsters {
     this.byCollider.set(g.collider.handle, g);
     this.group.add(g.root);
     return g;
+  }
+
+  /** Ulven (foreløpig bare fra testpanelet i sandkassen: den har ingen angrep ennå). */
+  spawnWolf(asset: WolfAsset, w: MonsterWorld, at: { x: number; z: number }): Wolf {
+    const { x, z } = this.freeSpot(at);
+    const wolf = new Wolf(this.physics, asset, new THREE.Vector3(x, w.groundAt(x, z) + 0.1, z), w.rng, this.dust);
+    wolf.mode = 'chase';
+    this.list.push(wolf);
+    this.byCollider.set(wolf.collider.handle, wolf);
+    this.group.add(wolf.root);
+    return wolf;
   }
 
   /** Står det noe på `at` (hus, tre, vann), gis nærmeste ledige sted rundt. */
@@ -252,8 +265,8 @@ export class Monsters {
     let n = 0;
     for (const m of this.list) {
       if (m.dead) continue;
-      // Leshy og storeteren settes bare ut for hånd (testpanelet), og teller ikke
-      if (m.boss || m instanceof EggSac || m instanceof Leshy || m instanceof Glutton) continue;
+      // Leshy, storeteren og ulven settes bare ut for hånd (testpanelet), og teller ikke
+      if (m.boss || m instanceof EggSac || m instanceof Leshy || m instanceof Glutton || m instanceof Wolf) continue;
       n += m instanceof Troll ? threatOf('troll') : m instanceof Spider ? threatOf('spider') : threatOf('slime', (m as Slime).size);
     }
     return n;

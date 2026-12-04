@@ -88,6 +88,7 @@ import { waterUniforms } from './world/water/paintedWater';
 import { FallingLeaves } from './world/FallingLeaves';
 import { Monsters } from './enemies/Monsters';
 import { loadGlutton } from './enemies/glutton/GluttonModel';
+import { loadWolf } from './enemies/wolf/WolfModel';
 import { loadLeshy } from './enemies/leshy/LeshyModel';
 import { TestPanel } from './ui/TestPanel';
 import { BossIntro } from './ui/BossIntro';
@@ -1551,6 +1552,11 @@ async function main(): Promise<void> {
         const f = rig.forward(new THREE.Vector3());
         const at = { x: player.feet.x + f.x * 16, z: player.feet.z + f.z * 16 };
         void loadGlutton().then((asset) => monsters.spawnGlutton(asset, monsterWorld, at));
+      },
+      spawnWolf: () => {
+        const f = rig.forward(new THREE.Vector3());
+        const at = { x: player.feet.x + f.x * 20, z: player.feet.z + f.z * 20 };
+        void loadWolf().then((asset) => monsters.spawnWolf(asset, monsterWorld, at));
       },
       setBossHealth: (f) => bosses.setHealth(f),
       toggleGod: () => (testGod = !testGod),

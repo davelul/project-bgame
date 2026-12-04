@@ -12,7 +12,7 @@ import type { DamageElement } from '../fx/damageMath';
 import { FIRE_GROUND } from '../magic/fireGroundMath';
 import { decideMode, MONSTERS, type MonsterMode, type Senses, type Vec3 } from './monsterMath';
 
-export type MonsterKind = 'slime' | 'troll' | 'spider' | 'king' | 'spiderBoss' | 'egg' | 'trollBoss' | 'leshy' | 'glutton';
+export type MonsterKind = 'slime' | 'troll' | 'spider' | 'king' | 'spiderBoss' | 'egg' | 'trollBoss' | 'leshy' | 'glutton' | 'wolf';
 
 /** Det et monster trenger fra resten av spillet hvert steg. */
 export interface MonsterWorld {

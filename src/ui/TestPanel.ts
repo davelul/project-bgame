@@ -12,6 +12,8 @@ export interface TestActions {
   spawnLeshy(): void;
   /** Storeteren (arbeidsnavn «Glutton»): importert, men uten angrep ennå. */
   spawnGlutton(): void;
+  /** Ulven: rigget og animert, men uten angrep ennå. */
+  spawnWolf(): void;
   setBossHealth(fraction: number): void;
   toggleGod(): boolean;
   clearMonsters(): void;
@@ -66,6 +68,7 @@ export class TestPanel {
     group('Spawn monster');
     button('Leshy (no attacks yet)', () => act.spawnLeshy());
     button('Glutton (working name, no attacks yet)', () => act.spawnGlutton());
+    button('Wolf (no attacks yet)', () => act.spawnWolf());
     group('Current boss');
     button('Set to 50 % (phase two)', () => act.setBossHealth(0.49));
     button('Set to 5 %', () => act.setBossHealth(0.05));
