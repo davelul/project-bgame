@@ -32,6 +32,10 @@ import { FireCast } from './magic/FireCast';
 import { SolarBeam } from './magic/SolarBeam';
 import { SOLAR_BEAM, solarCooldown } from './magic/solarBeamMath';
 import { SolarBeamSounds } from './audio/SolarBeamSounds';
+import { GravitySounds } from './audio/GravitySounds';
+import { GravityCrush } from './magic/GravityCrush';
+import { COLUMN_HEIGHT, GravityFx } from './magic/GravityFx';
+import { GRAVITY, GRAVITY_T } from './magic/gravityMath';
 import { Shield } from './magic/Shield';
 import { Teleport } from './magic/Teleport';
 import { AreaTeleport } from './magic/AreaTeleport';
@@ -447,6 +451,7 @@ async function main(): Promise<void> {
     hud.setFaintText(survival.active ? '' : 'You fainted …');
     shield.lower(true, true);
     stopSolarBeam(true);
+    resetGravity();
     teleportAiming = false;
     teleportCanceled = true;
     teleport.showMarker(null);
@@ -722,6 +727,10 @@ async function main(): Promise<void> {
 
   /** Begynner å merke av et kutt (settes lenger ned, der kuttemagien lages). */
   let beginCut = (): void => {};
+  /** Kaster Gravity Crush der ringen ligger (settes lenger ned). Gir true om den ble kastet. */
+  let castGravity = (): boolean => false;
+  /** Rydder bort Gravity Crush (ny runde, eller runden er over). Settes lenger ned. */
+  let resetGravity = (): void => {};
   /** Begynner å kanalisere Eclipse (settes lenger ned). */
   let beginEclipse = (): void => {};
 
@@ -799,6 +808,10 @@ async function main(): Promise<void> {
           wizard.who.castLevel = 0;
           wizard.who.cast('solar');
         }
+        break;
+      case 'gravityCrush':
+        // Sonen ligger der ringen lyser (se updateGravity)
+        cast = castGravity();
         break;
       case 'meteor':
         cast = meteor.call(player.feet);
@@ -1625,6 +1638,7 @@ async function main(): Promise<void> {
     releaseGrab();
     stopEclipse();
     stopSolarBeam(true);
+    resetGravity();
     shield.lower(false, true);
     teleportAiming = false;
     teleportCanceled = true;
@@ -1657,6 +1671,7 @@ async function main(): Promise<void> {
     chainSpark.clear();
     fireGround.clear();
     stopSolarBeam(true);
+    resetGravity();
     if (solarIndex >= 0) spells.setCooldown(solarIndex, 0);
     shield.lower(false, true);
     spells.setCooldown(shieldIndex, 0);
@@ -1701,6 +1716,7 @@ async function main(): Promise<void> {
     chainSpark.clear();
     fireGround.clear();
     stopSolarBeam(true);
+    resetGravity();
     if (solarIndex >= 0) spells.setCooldown(solarIndex, 0);
     shield.lower(false, true);
     spells.setCooldown(shieldIndex, 0);
@@ -1724,6 +1740,111 @@ async function main(): Promise<void> {
     stamina.reset();
   };
 
+  // Gravity Crush: ringen ligger på bakken der du sikter. Klikk, og alt i sonen
+  // mister vekten, svever opp i søyla og smelles så i bakken.
+  const gravity = new GravityCrush();
+  const gravityFx = new GravityFx((x, z) => forest.terrain.heightAt(x, z));
+  gfx.scene.add(gravityFx.group);
+  const gravitySounds = new GravitySounds(audio);
+  const gravityIndex = SPELLS.findIndex((s) => s.id === 'gravityCrush');
+  const gravAt = new THREE.Vector3();
+  let gravRadius: number = GRAVITY.radius;
+  let gravDamage: number = GRAVITY.damage;
+  monsters.onCrushed = (m, x, _y, z, died) => {
+    if (died && m instanceof Slime) gravityFx.splat(x, z, new THREE.Color(m.color), m.radius * 2.6);
+  };
+  swarm.onCrushed = (kind, x, _y, z, color, size, died) => {
+    if (died && kind === 'slimeling') gravityFx.splat(x, z, color, 0.75 * size);
+  };
+  /** Der sonen havner: bakken under siktet, men ikke lenger unna enn formelen rekker. */
+  function aimGravity(): void {
+    aimNow();
+    const f = player.feet;
+    let dx = aimTo.x - f.x;
+    let dz = aimTo.z - f.z;
+    const d = Math.hypot(dx, dz);
+    if (d > GRAVITY.range) {
+      dx *= GRAVITY.range / d;
+      dz *= GRAVITY.range / d;
+    }
+    gravAt.set(f.x + dx, 0, f.z + dz);
+    gravAt.y = forest.terrain.heightAt(gravAt.x, gravAt.z);
+    gravRadius = GRAVITY.radius * areaMul(build, 'gravityCrush') * bonus.areaMul;
+  }
+  castGravity = () => {
+    if (gravity.active || grabbedBy) return false;
+    aimGravity();
+    gravDamage = GRAVITY.damage * damageMul(build, 'gravityCrush') * bonus.damageMul;
+    gravity.aim(gravAt.x, gravAt.y, gravAt.z);
+    if (!gravity.cast()) return false;
+    gravityFx.place(gravAt.x, gravAt.z, gravRadius);
+    gravityFx.begin(tip);
+    gravitySounds.cast(gravAt.x, gravAt.y + 2, gravAt.z);
+    return true;
+  };
+  resetGravity = () => {
+    gravity.reset();
+    gravityFx.reset();
+    gravitySounds.stop();
+    gfx.post.gravity.on = false;
+    paintUniforms.uGrassGrav.value.w = 0;
+    paintUniforms.uGrassGravB.value.set(0, 0, 0, 0);
+  };
+  /**
+   * Hver ramme, med ekte tid (`dt`) og verdens tid (`worldDt`, som står nesten
+   * stille et øyeblikk i smellet): ringen følger siktet, og det som skal skje
+   * i hvert slag på tidslinja blir gjort.
+   */
+  function updateGravity(dt: number, worldDt: number, playing: boolean, show: boolean): void {
+    const canAim = show && playing && faintT < 0 && !wheel.open && !grabbedBy && !eclipse.active && !gravity.active && spells.current.id === 'gravityCrush' && spells.known[gravityIndex] && spells.ready(gravityIndex);
+    if (canAim) {
+      // Krateret fra forrige kast ryddes bort når ringen tennes igjen
+      if (!gravity.aiming && gravityFx.busy) gravityFx.reset();
+      aimGravity();
+      gravity.aim(gravAt.x, gravAt.y, gravAt.z);
+      gravityFx.place(gravAt.x, gravAt.z, gravRadius);
+    } else gravity.lower();
+    gravitySounds.aim(gravity.aiming, gravAt.x, gravAt.y + 0.5, gravAt.z);
+    for (const beat of playing ? gravity.tick(worldDt, dt) : []) {
+      if (beat === 'slam') {
+        monsters.slam(GRAVITY.fall, gravDamage, blastMods());
+        swarm.slam(GRAVITY.fall, gravDamage, blastMods());
+        if (faintT < 0 && !grabbedBy) wizard.who.cast('slam');
+      } else if (beat === 'impact') {
+        // Sjefene er for tunge til å løftes, men trykket tar dem
+        monsters.crush(gravity.at.x, gravity.at.z, gravRadius, gravDamage, GRAVITY.bossShare, { bossDamageMul: bonus.bossDamageMul });
+        const d = Math.hypot(gravity.at.x - player.feet.x, gravity.at.z - player.feet.z);
+        rig.shake(0.75 * Math.max(0.25, 1 - d / 45));
+      }
+    }
+    // Smellet i lyden starter litt før treffet, så toppen ligger på det
+    gravitySounds.follow(gravity.t, gravity.at.x, gravity.at.y + 0.5, gravity.at.z);
+    // Så lenge søyla står, løftes også de som går inn i den
+    if (playing && gravity.lifting) {
+      monsters.levitate(gravity.at.x, gravity.at.z, gravRadius, GRAVITY.height);
+      swarm.levitate(gravity.at.x, gravity.at.z, gravRadius, GRAVITY.height);
+    }
+    const look = gravity.look();
+    gravityFx.update(playing ? worldDt : 0, look, gravity.t, gfx.camera);
+    const gr = gravityFx.grass;
+    paintUniforms.uGrassGrav.value.set(gravityFx.at.x, gravityFx.at.z, gravityFx.radius, gr.glow);
+    paintUniforms.uGrassGravB.value.set(gr.lift, gr.press, gr.shockR, gr.shock);
+    // Lufta i søyla bøyer bildet, og smellet rykker i det
+    const g = gfx.post.gravity;
+    if (show && gravity.active) {
+      gfx.camera.updateMatrixWorld();
+      const after = gravity.t - GRAVITY_T.impact;
+      if (g.aim(gfx.camera, gravityFx.at, gravityFx.radius, COLUMN_HEIGHT * (0.15 + 0.85 * look.rise), look.dustR)) {
+        g.bend = look.bend;
+        g.flow = look.flow;
+        g.smear = look.smear;
+        g.flash = look.flash;
+        g.shockAmount = after < 0 ? 0 : Math.exp(-after * 2.2);
+        g.time += dt;
+      }
+    } else g.on = false;
+    if (playing) loop.timeScale *= gravity.timeScale;
+  }
   const worldCutter = new WorldCutter(physics, props, destruction, chunks, forest.trees, forest.rocks, player.collider);
   area.cutter = (centre, radius, rotation) => worldCutter.cut(centre, radius, rotation);
   // Dimensjonskuttet (ultimatet): hold knappen og sveip siktet over det som skal kuttes.
@@ -2522,6 +2643,7 @@ async function main(): Promise<void> {
       updateCut(realDt, playing, drawOk);
       cutFx.update(frameDt);
       updateEclipse(realDt, frameDt, playing, drawOk);
+      updateGravity(realDt, frameDt, playing, drawOk);
       // Ringen som viser hvor meteoren treffer
       const meteorAim = playing && faintT < 0 && !wheel.open && spells.current.id === 'meteor';
       if (meteorAim) setCameraAim();
@@ -2603,6 +2725,8 @@ async function main(): Promise<void> {
       buildings.setGlow(0.5 + mood.glow * 1.4);
       critterLight.setRGB(mood.sunColor[0], mood.sunColor[1], mood.sunColor[2]).multiplyScalar(0.5 + 0.5 * Math.min(1, mood.sun)).lerp(GREY_LIGHT, wp.cloud * 0.5);
       forest.critters.update(time, frameDt, mood.glow, wp.rain, critterLight, gfx.renderer.getPixelRatio());
+      // Krateret og støvet fra Gravity Crush lyser ikke i skumringen
+      gravityFx.daylight.copy(critterLight);
       weatherFx.update(frameDt, weather, gfx.camera, feet, playing, rainShelter, lightning.flash);
       // Regndråper lager små ringer på dammen
       if (Math.random() < frameDt * wp.rain * 14) {
@@ -2728,7 +2852,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, eclipse, eclipseFx, wheel, picker, health, stamina, silkTrail, slimePulseFx, arcaneOrbs, chainSpark, chainCaster, fireGround, hud, hurt, getRagdoll: () => ragdoll, setMood: (seconds: number | null) => (moodPreview = seconds), ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, eclipse, eclipseFx, wheel, picker, health, stamina, silkTrail, slimePulseFx, arcaneOrbs, chainSpark, chainCaster, gravity, gravityFx, gravitySounds, fireGround, hud, hurt, getRagdoll: () => ragdoll, setMood: (seconds: number | null) => (moodPreview = seconds), ready: true };
 }
 
 main().catch((err) => {

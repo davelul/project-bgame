@@ -40,6 +40,9 @@ export type TrollLook = 'thin' | 'big';
 /** Hvor mye større enn modellen trollet er i verden. */
 const SIZE: Record<TrollLook, number> = { thin: 1.95, big: 2.25 };
 
+const _flatQ = new THREE.Quaternion();
+const _flatAxis = new THREE.Vector3();
+
 export class Troll extends Monster {
   readonly kind = 'troll' as const;
   readonly radius = TROLL.radius;
@@ -71,6 +74,8 @@ export class Troll extends Monster {
   private walk = 0;
   private petrified = false;
   private broken = false;
+  /** Knust flatt mot bakken av Gravity Crush: ligger på magen når det forsteines. */
+  private prone = false;
   private readonly hitFrom = new THREE.Vector3();
 
   constructor(
@@ -289,6 +294,18 @@ export class Troll extends Monster {
     u.flash.value = 0;
   }
 
+  /** Gravity Crush smalt det i bakken: det blir liggende på magen der det landet. */
+  flatten(): void {
+    if (this.prone) return;
+    this.prone = true;
+    const yaw = this.pivot.rotation.y;
+    // Vipper kroppen fram, om aksen på tvers av dit det ser
+    _flatQ.setFromAxisAngle(_flatAxis.set(Math.cos(yaw), 0, -Math.sin(yaw)), Math.PI / 2);
+    this.body.setRotation({ x: _flatQ.x, y: _flatQ.y, z: _flatQ.z, w: _flatQ.w }, true);
+    const c = this.body.translation();
+    this.body.setTranslation({ x: c.x, y: c.y - FEET + TROLL.radius + 0.05, z: c.z }, true);
+  }
+
   protected dying(dt: number, w: MonsterWorld): void {
     const c = this.body.translation();
     if (!this.petrified) {
@@ -332,7 +349,7 @@ export class Troll extends Monster {
       dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       this.pivot.rotation.y += dy * Math.min(1, dt * 10);
     }
-    troll.groundY = c.y - FEET;
+    troll.groundY = c.y - (this.prone ? TROLL.radius : FEET);
     troll.model.uniforms.flash.value = this.flashT / 0.18;
     this.root.updateWorldMatrix(true, false);
     troll.update(dt);

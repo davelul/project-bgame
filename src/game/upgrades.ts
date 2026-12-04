@@ -71,6 +71,7 @@ export const SPELL_UPGRADES: Record<SpellId, readonly UpgradeKind[]> = {
   force: ['damage', 'area', 'count', 'cooldown'],
   fire: ['damage', 'area', 'count', 'cooldown', 'charge'],
   solarBeam: ['damage', 'area', 'duration', 'cooldown'],
+  gravityCrush: ['damage', 'area', 'cooldown'],
   shield: ['strength', 'pulse', 'area', 'cooldown'],
   teleport: ['range', 'damage', 'area', 'cooldown', 'charges'],
   slimePulse: ['damage', 'area', 'cooldown'],
@@ -523,9 +524,11 @@ export function upgradeText(id: SpellId, kind: UpgradeKind, rarity: Rarity = 'co
         ? `+${pct(v)}% bigger rift radius`
         : id === 'solarBeam'
           ? `+${pct(v)}% wider & longer beam`
-          : id === 'arcaneOrbs'
-            ? `+${pct(v)}% wider orbit & bigger orbs`
-            : `+${pct(v)}% bigger blast & AoE`;
+          : id === 'gravityCrush'
+            ? `+${pct(v)}% wider zone`
+            : id === 'arcaneOrbs'
+              ? `+${pct(v)}% wider orbit & bigger orbs`
+              : `+${pct(v)}% bigger blast & AoE`;
   if (kind === 'cooldown') return `${pct(v)}% shorter cooldown`;
   if (kind === 'charge') return `${pct(v)}% faster charge time`;
   if (kind === 'duration') return `Lasts ${pct(v)}% longer`;

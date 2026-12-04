@@ -46,6 +46,7 @@ export class Slime extends Monster {
   }
   private hopT: number;
   private squash = 0;
+  private afloat = false;
   private squashV = 0;
   private airborne = false;
   private wanderTo = new THREE.Vector3();
@@ -221,6 +222,10 @@ export class Slime extends Monster {
     }
   }
 
+  protected onWeightless(on: boolean): void {
+    this.afloat = on;
+  }
+
   update(dt: number, camera: THREE.Camera): void {
     super.update(dt, camera);
     if (this.dead) {
@@ -235,11 +240,12 @@ export class Slime extends Monster {
     }
     // Fjær som gir mos og strekk: klemmes ved landing, strekkes i hopp
     const v = this.body.linvel();
-    const target = Math.max(-0.25, Math.min(0.3, v.y * 0.035));
+    // Vektløs (Gravity Crush): strekkes til en dråpe mens det svever
+    const target = this.afloat ? 0.62 : Math.max(-0.25, Math.min(0.3, v.y * 0.035));
     this.squashV += (target - this.squash) * 160 * dt;
     this.squashV *= Math.exp(-9 * dt);
     this.squash += this.squashV * dt;
-    this.squash = Math.max(-0.4, Math.min(0.45, this.squash));
+    this.squash = Math.max(-0.4, Math.min(this.afloat ? 0.75 : 0.45, this.squash));
     const r = this.radius;
     // Pust: litt skvulping hele tiden
     const t = performance.now() / 1000;
