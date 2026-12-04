@@ -26,6 +26,8 @@ import { FORCE_EXPLOSION, STAGGER } from '../magic/blast';
 import { blastListeners } from '../magic/push';
 import { ForceBlast } from '../magic/ForceBlast';
 import { SolarBeam } from '../magic/SolarBeam';
+import { AudioEngine } from '../audio/AudioEngine';
+import { GravitySounds } from '../audio/GravitySounds';
 import { GravityCrush } from '../magic/GravityCrush';
 import { COLUMN_HEIGHT, GravityFx } from '../magic/GravityFx';
 import { GRAVITY, GRAVITY_T } from '../magic/gravityMath';
@@ -322,6 +324,10 @@ function populateWide(): void {
 // --- Gravity Crush: en eng med ekte gress, og monstre som står i sonen ----------------
 const gravity = new GravityCrush();
 const gravityFx = new GravityFx(() => 0);
+// Lyden låses opp av første klikk eller tastetrykk (de andre formlene er stille her)
+const audioEngine = new AudioEngine();
+const gravitySounds = new GravitySounds(audioEngine);
+let soundOn = true;
 scene.add(gravityFx.group);
 /** Der sonen legges (til høyre foran magikeren, klar av steinen), og hvor han må snu seg for å se dit. */
 const GRAV_AT = new THREE.Vector3(6.0, 0, -7.2);
@@ -598,6 +604,7 @@ function directGravity(dt: number, real: number): void {
     gravityFx.reset();
     gravAim = 0;
     who.cast('raise');
+    gravitySounds.aim(true, GRAV_AT.x, 0.5, GRAV_AT.z);
   }
   if (gravAim >= 0 && isGravity()) {
     gravAim += dt;
@@ -610,16 +617,19 @@ function directGravity(dt: number, real: number): void {
       who.tipWorld(tip);
       gravityFx.place(GRAV_AT.x, GRAV_AT.z);
       gravityFx.begin(tip);
+      gravitySounds.cast(GRAV_AT.x, 2, GRAV_AT.z);
     }
   } else if (gravAim >= 0) {
     gravAim = -1;
     gravity.lower();
+    gravitySounds.stop();
   }
   for (const beat of gravity.tick(dt, real)) {
     if (beat === 'slam') {
       monsters.slam(GRAVITY.fall, GRAVITY.damage);
       swarm.slam(GRAVITY.fall, GRAVITY.damage);
       who.cast('slam');
+      gravitySounds.slam(gravity.at.x, 0.5, gravity.at.z);
     } else if (beat === 'impact') {
       monsters.crush(gravity.at.x, gravity.at.z, GRAVITY.radius, GRAVITY.damage, GRAVITY.bossShare);
     } else if (beat === 'done') again = 2.2;
@@ -753,6 +763,7 @@ const choose = (name: Spell) => {
   if (grav) growGravForest();
   gravity.reset();
   gravityFx.reset();
+  gravitySounds.stop();
   gravAim = -1;
   if (grav && cam !== 'gravity' && cam !== 'gravityWide') setCam('gravity');
   if (!grav && (cam === 'gravity' || cam === 'gravityWide')) setCam('side');
@@ -810,6 +821,7 @@ section(
   button('Pause', () => paused, () => (paused = !paused)),
   button('Cast while running', () => running, () => (running = !running)),
   button('Aim at the ground', () => atGround, () => (atGround = !atGround)),
+  button('Sound', () => soundOn, () => audioEngine.setVolume(0.8, (soundOn = !soundOn))),
 );
 section(
   'Arcane Orbs',
@@ -993,6 +1005,7 @@ function frame(): void {
   if (cutMagic.visible && post.rift.aim(camera, CUT_EYE, cutA, cutB)) cutMagic.apply(post.rift);
   else post.rift.on = false;
   applyGravityLook(real);
+  audioEngine.updateListener(camera);
   post.render(scene, camera, SUN);
   frames++;
   acc += real;
