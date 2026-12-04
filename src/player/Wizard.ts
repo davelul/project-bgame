@@ -13,6 +13,7 @@ const CASTS: Record<string, CastKind> = {
   teleport: 'snap',
   cut: 'cut',
   meteor: 'slam',
+  gravityCrush: 'thrust',
   void: 'claw',
 };
 

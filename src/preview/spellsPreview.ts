@@ -629,11 +629,11 @@ function directGravity(dt: number, real: number): void {
       monsters.slam(GRAVITY.fall, GRAVITY.damage);
       swarm.slam(GRAVITY.fall, GRAVITY.damage);
       who.cast('slam');
-      gravitySounds.slam(gravity.at.x, 0.5, gravity.at.z);
     } else if (beat === 'impact') {
       monsters.crush(gravity.at.x, gravity.at.z, GRAVITY.radius, GRAVITY.damage, GRAVITY.bossShare);
     } else if (beat === 'done') again = 2.2;
   }
+  gravitySounds.follow(gravity.t, gravity.at.x, 0.5, gravity.at.z);
   // Så lenge søyla står, løftes også de som går inn i den
   if (gravity.lifting) {
     // Trollet høyest, som på concept art-bildet
