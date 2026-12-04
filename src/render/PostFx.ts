@@ -166,7 +166,60 @@ export class EclipseLook {
   }
 }
 
+/**
+ * Gravity Crush (se magic/GravityCrush): lufta i søyla dirrer og bøyer
+ * bildet som et glassrør mens monstrene svever. I smellet rykkes bildet
+ * nedover, det blinker fiolett-hvitt, og en ring av sammenpresset luft
+ * farer ut langs bakken.
+ */
+export class GravityLook {
+  on = false;
+  /** Søyla på skjermen: bunnen og toppen (midten = 0, høyden = 1, y opp) og halve bredden i hver ende. */
+  readonly base = new THREE.Vector2();
+  readonly top = new THREE.Vector2();
+  widthBase = 0.1;
+  widthTop = 0.1;
+  /** Hvor mye vi ser ned på bakken (0 = langs den, 1 = rett ned): sirkler på bakken blir så flate. */
+  tilt = 0.3;
+  /** Lufta bøyes (0–1), strømmer opp (+1) eller ned (−1), og rykket nedover i smellet (0–1). */
+  bend = 0;
+  flow = 1;
+  smear = 0;
+  flash = 0;
+  /** Trykkbølgen langs bakken: radius på skjermen (i skjermhøyder) og styrke (0–1). */
+  shock = 0;
+  shockAmount = 0;
+  time = 0;
+  private readonly p = new THREE.Vector3();
+  private readonly q = new THREE.Vector3();
+
+  /**
+   * Legger søyla (midt på bakken i `at`, `radius` m bred og `height` m høy)
+   * på skjermen. `wave` er trykkbølgens radius i meter. Gir false (og skrur
+   * av) om den er bak kameraet.
+   */
+  aim(camera: THREE.PerspectiveCamera, at: THREE.Vector3, radius: number, height: number, wave = 0): boolean {
+    const p = this.p.copy(at).applyMatrix4(camera.matrixWorldInverse);
+    const q = this.q.copy(at).setY(at.y + height).applyMatrix4(camera.matrixWorldInverse);
+    if (p.z > -0.3 || q.z > -0.3) return (this.on = false);
+    const f = 0.5 / Math.tan((camera.fov * Math.PI) / 360);
+    this.base.set((p.x / -p.z) * f, (p.y / -p.z) * f);
+    this.top.set((q.x / -q.z) * f, (q.y / -q.z) * f);
+    this.widthBase = (radius / -p.z) * f;
+    this.widthTop = (radius / -q.z) * f;
+    this.shock = (wave / -p.z) * f;
+    // Hvor bratt vi ser ned på punktet
+    const dx = camera.position.x - at.x;
+    const dy = camera.position.y - at.y;
+    const dz = camera.position.z - at.z;
+    this.tilt = Math.min(1, Math.max(0.08, Math.abs(dy) / Math.max(1e-3, Math.hypot(dx, dy, dz))));
+    return (this.on = true);
+  }
+}
+
 export class PostFx {
+  /** Gravity Crush, styrt av magien. */
+  readonly gravity = new GravityLook();
   /** Dimensjonskuttet, styrt av magien. */
   readonly rift = new RiftLook();
   /** Ultimaten Eclipse, styrt av magien. */
@@ -297,6 +350,11 @@ export class PostFx {
       uniform vec4 uEclB;
       uniform vec4 uEclC;
       uniform vec4 uEclD;
+      // Gravity Crush: søyla [bunn x, y, topp x, y], [bredde nede, oppe, bøy, på], [rykk, blits, tid, strøm], [bølge-radius, styrke, helling, -]
+      uniform vec4 uGravSeg;
+      uniform vec4 uGravA;
+      uniform vec4 uGravB;
+      uniform vec4 uGravC;
       varying vec2 vUv;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       float rnoise(vec2 p) {
@@ -407,7 +465,55 @@ export class PostFx {
           eclFringe = cp / scale * uEclC.z * 0.012;
           uv = p / scale + 0.5;
         }
+        bool grav = uGravA.w > 0.5;
+        float gravIn = 0.0;
+        float gravEdge = 0.0;
+        vec2 gravFringe = vec2(0.0);
+        if (grav) {
+          float asp = uRiftC.z;
+          vec2 scale = vec2(asp, 1.0);
+          vec2 p = (uv - 0.5) * scale;
+          vec2 ab = uGravSeg.zw - uGravSeg.xy;
+          float len = max(length(ab), 1e-4);
+          vec2 d = ab / len;
+          vec2 n = vec2(-d.y, d.x);
+          vec2 ap = p - uGravSeg.xy;
+          float t = dot(ap, d) / len;
+          float s = dot(ap, n);
+          float hw = max(mix(uGravA.x, uGravA.y, clamp(t, 0.0, 1.0)), 1e-4);
+          float x = s / hw;
+          // Bunnen av søyla er en flat sirkel på bakken: den nære halvdelen henger under midten
+          float low = -uGravA.x * uGravC.z * sqrt(max(1.0 - x * x, 0.0)) / len;
+          gravIn = smoothstep(1.02, 0.94, abs(x)) * smoothstep(low - 0.02, low + 0.03, t) * (1.0 - smoothstep(0.82, 1.08, t));
+          gravEdge = gravIn * smoothstep(0.72, 0.99, abs(x));
+          float time = uGravB.z;
+          float flow = uGravB.w;
+          // Som å se gjennom et glassrør: bildet presses sammen ut mot kantene, og lufta dirrer oppover
+          float bend = uGravA.z * gravIn;
+          float h1 = rnoise(vec2(x * 5.0 + 3.0, t * len * 16.0 - time * flow * 2.6));
+          float h2 = rnoise(vec2(x * 13.0 - 7.0, t * len * 40.0 - time * flow * 5.2));
+          p -= n * hw * bend * (0.045 * x * abs(x) + (h1 - 0.5) * 0.022 + (h2 - 0.5) * 0.009);
+          p += d * bend * ((h1 - 0.5) * 0.007 + (h2 - 0.5) * 0.003);
+          // Smellet: alt i søyla rykkes ned mot bakken
+          p += d * uGravB.x * gravIn * 0.014 * smoothstep(0.0, 0.25, t);
+          // Trykkbølgen: en ring av sammenpresset luft som farer ut langs bakken
+          if (uGravC.y > 0.001) {
+            vec2 q = p - uGravSeg.xy;
+            q.y /= max(uGravC.z, 0.12);
+            float qr = max(length(q), 1e-4);
+            float band = exp(-pow((qr - uGravC.x) / (0.035 + uGravC.x * 0.1), 2.0));
+            vec2 dir = normalize(vec2(q.x, q.y * uGravC.z));
+            p -= dir * band * uGravC.y * 0.028;
+            gravFringe = dir / scale * band * uGravC.y * 0.006;
+          }
+          gravFringe += d / scale * uGravB.x * gravIn * 0.002 + n / scale * bend * x * 0.0012;
+          uv = p / scale + 0.5;
+        }
         vec3 col = texture2D(tScene, uv).rgb;
+        if (grav) {
+          col.r = texture2D(tScene, uv + gravFringe).r;
+          col.b = texture2D(tScene, uv - gravFringe).b;
+        }
         if (ecl && uEclC.z > 0.001) {
           col.r = texture2D(tScene, uv + eclFringe).r;
           col.b = texture2D(tScene, uv - eclFringe).b;
@@ -468,6 +574,15 @@ export class PostFx {
             col += exp(-pow((sr - uEclC.w) / (0.012 + uEclC.w * 0.012), 2.0)) * uEclD.w * vec3(1.0, 0.94, 0.8) * 0.35;
           }
         }
+        if (grav) {
+          // Lufta i søyla har et kjølig, fiolett skjær, og nedslaget blinker fiolett-hvitt fra bakken
+          col = mix(col, col * vec3(0.84, 0.74, 1.08) + vec3(0.07, 0.035, 0.15), uGravA.z * gravIn * 0.6);
+          col += vec3(0.42, 0.26, 0.85) * gravEdge * uGravA.z * 0.1;
+          vec2 fp = ((vUv - 0.5) * vec2(uRiftC.z, 1.0) - uGravSeg.xy);
+          fp.y /= max(uGravC.z, 0.12) * 2.2;
+          float fr = length(fp) / max(uGravA.x, 0.02);
+          col += uGravB.y * vec3(0.8, 0.66, 1.0) * (0.08 + 0.36 * exp(-fr * fr * 0.55));
+        }
         // Ørlite støy, så himmelen ikke får striper i de myke overgangene
         col += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
         gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -493,6 +608,10 @@ export class PostFx {
       uEclB: { value: new THREE.Vector4() },
       uEclC: { value: new THREE.Vector4() },
       uEclD: { value: new THREE.Vector4() },
+      uGravSeg: { value: new THREE.Vector4() },
+      uGravA: { value: new THREE.Vector4() },
+      uGravB: { value: new THREE.Vector4(0, 0, 0, 1) },
+      uGravC: { value: new THREE.Vector4() },
     },
   );
 
@@ -563,7 +682,8 @@ export class PostFx {
     const rift = this.rift;
     const ecl = this.eclipse;
     // Kuttet tegnes i etterbehandlingen, så den kjøres så lenge det varer, også når den ellers er av
-    if (!this.level.post && !rift.on && !ecl.on) {
+    const grav = this.gravity;
+    if (!this.level.post && !rift.on && !ecl.on && !grav.on) {
       r.setRenderTarget(null);
       r.render(scene, camera);
       return;
@@ -637,6 +757,10 @@ export class PostFx {
     (u.uEclB.value as THREE.Vector4).set(ecl.lens, ecl.sunOn, ecl.lines, ecl.time % 600);
     (u.uEclC.value as THREE.Vector4).set(ecl.focus.x, ecl.focus.y, ecl.aberr, ecl.shock);
     (u.uEclD.value as THREE.Vector4).set(ecl.duo, ecl.invert, ecl.flash, ecl.shockAmount);
+    (u.uGravSeg.value as THREE.Vector4).set(grav.base.x, grav.base.y, grav.top.x, grav.top.y);
+    (u.uGravA.value as THREE.Vector4).set(grav.widthBase, grav.widthTop, grav.bend, grav.on ? 1 : 0);
+    (u.uGravB.value as THREE.Vector4).set(grav.smear, grav.flash, grav.time % 600, grav.flow);
+    (u.uGravC.value as THREE.Vector4).set(grav.shock, grav.shockAmount, grav.tilt, 0);
     this.draw(this.final, null);
     r.autoClear = autoClear;
   }
