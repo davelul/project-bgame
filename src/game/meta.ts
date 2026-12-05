@@ -290,7 +290,7 @@ export interface GoalDef {
   need: number;
   /** Talentpoeng målet gir. */
   points: number;
-  /** Passiv formel målet låser opp (kortet kan komme med en gang, også i runden der målet nås). */
+  /** Formelen målet låser opp (kortet kan komme med en gang, også i runden der målet nås). */
   unlocks?: SpellId;
 }
 
@@ -298,7 +298,7 @@ export const GOALS: readonly GoalDef[] = tune('talents', 'GOALS', [
   { id: 'survive3', name: 'Hold out for 3 minutes', kind: 'time', need: 180, points: 1, unlocks: 'arcaneOrbs' },
   { id: 'level10', name: 'Reach level 10 in one run', kind: 'level', need: 10, points: 1, unlocks: 'chainSpark' },
   { id: 'elite', name: 'Defeat an elite', kind: 'elites', need: 1, points: 1, unlocks: 'rootSpikes' },
-  { id: 'survive5', name: 'Hold out for 5 minutes', kind: 'time', need: 300, points: 1 },
+  { id: 'survive5', name: 'Hold out for 5 minutes', kind: 'time', need: 300, points: 1, unlocks: 'gravityCrush' },
   { id: 'survive7', name: 'Hold out for 7 minutes', kind: 'time', need: 420, points: 1 },
   { id: 'survive10', name: 'Hold out for 10 minutes', kind: 'time', need: 600, points: 1 },
   { id: 'boss0', name: `Beat ${BOSSES[0]?.name ?? 'the first boss'}`, kind: 'boss', need: 0, points: 3 },

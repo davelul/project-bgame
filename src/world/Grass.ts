@@ -54,6 +54,45 @@ const GARDEN = 0.2;
 /** Herfra og utover tar gresset i rutene over for gresset i lysningen (m fra midten). */
 const FIELD_START = 41;
 
+/**
+ * Én gresstust = fire myke strå som står litt på skrå ut fra midten.
+ * Hvert strå er bredt nederst og spisst øverst, med ledd så det kan bøye seg.
+ */
+export function grassTuft(rng: () => number): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const bladeAttr: number[] = [];
+  const idx: number[] = [];
+  const BLADES = 4;
+  for (let b = 0; b < BLADES; b++) {
+    const a = (b / BLADES) * Math.PI * 2 + rng() * 0.8;
+    const ox = Math.cos(a) * 0.06;
+    const oz = Math.sin(a) * 0.06;
+    const face = a + Math.PI / 2 + range(rng, -0.6, 0.6);
+    const lean = range(rng, 0.1, 0.32);
+    const tall = range(rng, 0.7, 1);
+    const w = range(rng, 0.036, 0.05);
+    const rand = rng();
+    const base = pos.length / 3;
+    for (const [side, y] of [[-1, 0], [1, 0], [-0.75, 0.45], [0.75, 0.45], [-0.4, 0.8], [0.4, 0.8], [0, 1]] as const) {
+      const out = y * y * lean;
+      pos.push(ox + Math.cos(face) * side * w + Math.cos(a) * out, y * tall, oz + Math.sin(face) * side * w + Math.sin(a) * out);
+      bladeAttr.push(y, rand, 1);
+    }
+    for (const k of [0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6]) idx.push(base + k);
+  }
+  const tuft = new THREE.BufferGeometry();
+  tuft.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  tuft.setAttribute('aBlade', new THREE.Float32BufferAttribute(bladeAttr, 3));
+  tuft.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  tuft.setIndex(idx);
+  return tuft;
+}
+
+/** Materialet til gresset: fargen kommer fra hver tust, og vinden fra `paintUniforms`. */
+export function grassMaterial(): THREE.MeshLambertMaterial {
+  return paintedMaterial({ palette: GRASS_PALETTE, fromColor: true, wind: 'grass', upNormal: true, wrap: 0.3, soft: 0.1, translucency: 0.25, shade: 0.5 }, { side: THREE.DoubleSide });
+}
+
 export class Grass {
   readonly group = new THREE.Group();
   private readonly meshes: { mesh: THREE.InstancedMesh; full: number }[] = [];
@@ -74,40 +113,13 @@ export class Grass {
     const p = new THREE.Vector3();
     const c = new THREE.Color();
 
-    // Én gresstust = fire myke strå som står litt på skrå ut fra midten.
-    // Hvert strå er bredt nederst og spisst øverst, med ledd så det kan bøye seg.
-    const pos: number[] = [];
-    const bladeAttr: number[] = [];
-    const idx: number[] = [];
-    const BLADES = 4;
-    for (let b = 0; b < BLADES; b++) {
-      const a = (b / BLADES) * Math.PI * 2 + rng() * 0.8;
-      const ox = Math.cos(a) * 0.06;
-      const oz = Math.sin(a) * 0.06;
-      const face = a + Math.PI / 2 + range(rng, -0.6, 0.6);
-      const lean = range(rng, 0.1, 0.32);
-      const tall = range(rng, 0.7, 1);
-      const w = range(rng, 0.036, 0.05);
-      const rand = rng();
-      const base = pos.length / 3;
-      for (const [side, y] of [[-1, 0], [1, 0], [-0.75, 0.45], [0.75, 0.45], [-0.4, 0.8], [0.4, 0.8], [0, 1]] as const) {
-        const out = y * y * lean;
-        pos.push(ox + Math.cos(face) * side * w + Math.cos(a) * out, y * tall, oz + Math.sin(face) * side * w + Math.sin(a) * out);
-        bladeAttr.push(y, rand, 1);
-      }
-      for (const k of [0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6]) idx.push(base + k);
-    }
-    const tuft = new THREE.BufferGeometry();
-    tuft.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    tuft.setAttribute('aBlade', new THREE.Float32BufferAttribute(bladeAttr, 3));
-    tuft.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-    tuft.setIndex(idx);
+    const tuft = grassTuft(rng);
 
     // Fargen kommer fra hver tust (samme som bakken under), så gresset glir
     // over i bakken og brannen kan svi det ved å endre fargen.
     // Delt i ruter så gress bak kamera og langt unna ikke tegnes, og skogbrann bare
     // laster opp rutene som faktisk brenner.
-    const grassMat = paintedMaterial({ palette: GRASS_PALETTE, fromColor: true, wind: 'grass', upNormal: true, wrap: 0.3, soft: 0.1, translucency: 0.25, shade: 0.5 }, { side: THREE.DoubleSide });
+    const grassMat = grassMaterial();
     const count = Math.floor(TUFTS * density);
     const CLEAR_SECTOR = 20;
     const clearBuckets = new Map<string, { mats: number[]; cols: number[] }>();

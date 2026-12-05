@@ -22,6 +22,7 @@ const SPELL_TEXT: Record<SpellId, string> = {
   force: 'An arcane blast that hurls monsters back and staggers them, so they take more damage',
   fire: 'A heavy fireball that erupts in a massive explosion and leaves the ground burning',
   solarBeam: 'Hold click to channel and sweep a piercing beam of solar light through enemies',
+  gravityCrush: 'Click where the ring glows: every monster inside floats up weightless, then slams into the ground',
   shield: 'Quick-cast [Q]: Arcane shield with 0.5s Perfect Parry and Shatter Nova blast',
   teleport: 'Hold [E] & release: Phase Blink with landing speed boost and imploding rift',
   slimePulse: 'Passive: every few seconds a slimy ring bursts out around you, hurting, pushing and slowing monsters',

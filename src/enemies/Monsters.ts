@@ -15,6 +15,7 @@ import type { Explosion } from '../magic/blast';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Monster, MonsterWorld } from './Monster';
 import { strokeDistance } from '../magic/cutMath';
+import { inZone } from '../magic/gravityMath';
 import { segmentPointDistanceSq } from '../magic/solarBeamMath';
 import { Cleaved } from './Cleaved';
 import { blastDamage, inStroke, MONSTERS, pickSpawn, roomFor, splitInto, threatOf, type SlimeSize, type Vec3 } from './monsterMath';
@@ -560,8 +561,81 @@ export class Monsters {
       out.push({ ...c });
       m.damage(Math.max(m.maxHp * 4, 1e5));
       if (m.dead && !m.handled && w) this.die(m, w, false);
+    // Et troll som knuses blir liggende flatt i krateret (og forsteines der)
+    if (m.dead && m instanceof Troll) m.flatten();
     }
     return out;
+  }
+
+  /** Gravity Crush: et monster ble smelt i bakken på (x, y, z). `died` = det ble knust. */
+  onCrushed?: (m: Monster, x: number, y: number, z: number, died: boolean) => void;
+  private crushDamage = 0;
+  private crushMods: { critChance?: number; critMul?: number; bossDamageMul?: number } | undefined;
+
+  /**
+   * Gravity Crush: alle vanlige monstre innenfor `radius` fra (`x`, `z`)
+   * mister vekten og stiger `height` m til værs. Sjefer og eggsekker er for
+   * tunge og blir stående. Kan kalles hvert steg mens søyla står, så de som
+   * går inn i den også løftes. Gir hvor mange som ble løftet nå.
+   */
+  levitate(x: number, z: number, radius: number, height: number, seedOf: (m: Monster) => number = Math.random): number {
+    const w = this.world;
+    let n = 0;
+    for (const m of this.list) {
+      if (m.dead || m.boss || m.weightless !== 0 || m instanceof EggSac) continue;
+      const c = m.centre();
+      if (!inZone(c.x - x, c.z - z, radius, m.radius)) continue;
+      const ground = w ? w.groundAt(c.x, c.z) : c.y - m.radius;
+      m.levitate(height, x, z, radius, ground, seedOf(m));
+      m.onSlammed = this.slammed;
+      n++;
+    }
+    return n;
+  }
+
+  /**
+   * Tyngdekraften smeller tilbake: alle som svever, styrter rett ned og er
+   * nede etter `fall` sekunder. Skaden (`damage`) tas idet de treffer bakken.
+   */
+  slam(fall: number, damage: number, mods?: { critChance?: number; critMul?: number; bossDamageMul?: number }): void {
+    const w = this.world;
+    this.crushDamage = damage;
+    this.crushMods = mods;
+    for (const m of this.list) {
+      if (m.weightless !== 1) continue;
+      const c = m.centre();
+      const up = c.y - m.radius - (w ? w.groundAt(c.x, c.z) : 0);
+      m.plummet(Math.max(18, up / Math.max(fall, 0.02)));
+    }
+  }
+
+  private readonly slammed = (m: Monster): void => {
+    const w = this.world;
+    const c = m.centre();
+    let dmg = this.crushDamage;
+    const mods = this.crushMods;
+    if (m instanceof Troll || m instanceof Spider) dmg *= mods?.bossDamageMul ?? 1;
+    const crit = !!mods?.critChance && Math.random() < mods.critChance;
+    if (crit) dmg *= mods?.critMul ?? 1.75;
+    m.damage(dmg, crit ? 'crit' : 'void');
+    // Knust: slim sprekker uten å dele seg
+    if (m.dead && !m.handled && w) this.die(m, w, false);
+    // Et troll som knuses blir liggende flatt i krateret (og forsteines der)
+    if (m.dead && m instanceof Troll) m.flatten();
+    this.onCrushed?.(m, c.x, c.y, c.z, m.dead);
+  };
+
+  /**
+   * Smellet i bakken: sjefer (og andre som var for tunge til å løftes) i
+   * sonen tar `share` av skaden fra trykket.
+   */
+  crush(x: number, z: number, radius: number, damage: number, share: number, mods?: { bossDamageMul?: number }): void {
+    for (const m of this.list) {
+      if (m.dead || m.weightless !== 0 || !(m.boss || m instanceof EggSac)) continue;
+      const c = m.centre();
+      if (!inZone(c.x - x, c.z - z, radius, m.radius)) continue;
+      m.damage(damage * share * (mods?.bossDamageMul ?? 1), 'void');
+    }
   }
 
   /** Det svarte hullet spiser et monster: borte, ingen deling. */

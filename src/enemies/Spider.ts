@@ -346,6 +346,14 @@ export class Spider extends Monster {
     this.sounds.hurt(c.x, c.y, c.z);
   }
 
+  /** Gravity Crush: slipper taket i veggen og spreller i lufta, og lander som etter et hopp. */
+  protected onWeightless(on: boolean): void {
+    this.state = 'air';
+    this.pounceT = 0;
+    this.crouchT = 0;
+    if (!on) this.setGravity(true);
+  }
+
   protected dying(dt: number): void {
     if (!this.diedSound) {
       this.diedSound = true;

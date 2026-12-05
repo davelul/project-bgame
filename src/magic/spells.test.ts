@@ -32,7 +32,11 @@ describe('trylleformler', () => {
     expect(b.select(SPELLS.findIndex((s) => s.id === 'void'))).toBe(false);
     expect(b.select(42)).toBe(false);
     expect(b.current.id).toBe('solarBeam');
-    expect(WHEEL_SPELL_INDICES).toEqual([0, 1, 2]);
+    // Gravity Crush er en hovedformel og får fjerde plass i hjulet
+    expect(b.select(3)).toBe(true);
+    expect(b.current.id).toBe('gravityCrush');
+    expect(b.select(2)).toBe(true);
+    expect(WHEEL_SPELL_INDICES).toEqual([0, 1, 2, 3]);
     expect(b.selectWheel(0)).toBe(true);
     expect(b.current.id).toBe('force');
   });

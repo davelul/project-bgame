@@ -1,6 +1,6 @@
 /**
  * Trylleformlene og hvilken som er valgt.
- * - Offensive hovedformler (`force`, `fire`, senere `solarBeam`) velges med
+ * - Offensive hovedformler (`force`, `fire`, `solarBeam`, `gravityCrush`) velges med
  *   talltastene / formelhjulet og kastes med venstreklikk.
  * - Hurtigkast-formler (`shield` på Q, `teleport` hold-og-slipp på E) har egne
  *   taster og HUD-ikoner så du aldri trenger å bytte bort fra hovedformelen!
@@ -9,7 +9,7 @@
  */
 import { tune } from '../balance/tune';
 
-export type SpellId = 'force' | 'fire' | 'solarBeam' | 'shield' | 'teleport' | 'slimePulse' | 'arcaneOrbs' | 'chainSpark' | 'rootSpikes' | 'cut' | 'meteor' | 'void' | 'eclipse';
+export type SpellId = 'force' | 'fire' | 'solarBeam' | 'gravityCrush' | 'shield' | 'teleport' | 'slimePulse' | 'arcaneOrbs' | 'chainSpark' | 'rootSpikes' | 'cut' | 'meteor' | 'void' | 'eclipse';
 
 export interface SpellInfo {
   id: SpellId;
@@ -30,6 +30,8 @@ export const SPELLS: SpellInfo[] = tune('spells', 'SPELLS', [
   { id: 'force', name: 'Force Blast', ready: true, enabled: true, cooldown: 1.4 },
   { id: 'fire', name: 'Fireball', ready: true, enabled: true, cooldown: 2 },
   { id: 'solarBeam', name: 'Solar Beam', ready: true, enabled: true, cooldown: 7.5 },
+  // Sonen lyser der du sikter; klikk, og alt i den løftes og smelles i bakken
+  { id: 'gravityCrush', name: 'Gravity Crush', ready: true, enabled: true, cooldown: 12 },
   { id: 'shield', name: 'Shield', ready: true, enabled: true, hotkey: 'castShield', cooldown: 10 },
   { id: 'teleport', name: 'Teleport', ready: true, enabled: true, hotkey: 'castTeleport', cooldown: 6.5 },
   { id: 'slimePulse', name: 'Slime Pulse', ready: true, enabled: true, passive: true, cooldown: 5 },

@@ -10,6 +10,7 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Particles } from '../fx/Particles';
 import type { DamageElement } from '../fx/damageMath';
 import { FIRE_GROUND } from '../magic/fireGroundMath';
+import { floatHeight } from '../magic/gravityMath';
 import { decideMode, MONSTERS, type MonsterMode, type Senses, type Vec3 } from './monsterMath';
 
 export type MonsterKind = 'slime' | 'troll' | 'spider' | 'king' | 'spiderBoss' | 'egg' | 'trollBoss' | 'leshy' | 'glutton';
@@ -101,6 +102,18 @@ export abstract class Monster {
   /** Brenner videre så lenge (s), med så mye skade per sekund. */
   burnT = 0;
   burnDps = 0;
+  /** Gravity Crush: 0 = står på bakken, 1 = svever vektløst, 2 = smelles i bakken. */
+  weightless: 0 | 1 | 2 = 0;
+  private floatT = 0;
+  private floatSeed = 0;
+  private floatGround = 0;
+  private floatBase = 0;
+  private floatHeight = 0;
+  private floatCx = 0;
+  private floatCz = 0;
+  private floatR = 1;
+  private floatGravity = 1;
+  private slamSpeed = 0;
   protected attackT = 0;
   protected flashT = 0;
   protected barT = 0;
@@ -157,6 +170,88 @@ export abstract class Monster {
     return false;
   }
 
+  /**
+   * Gravity Crush: monsteret mister vekten og stiger til værs i søyla rundt
+   * (`cx`, `cz`), der det blir hengende og tumle til `plummet` kalles.
+   */
+  levitate(height: number, cx: number, cz: number, radius: number, ground: number, seed: number): void {
+    if (this.dead || this.weightless !== 0) return;
+    this.weightless = 1;
+    this.floatT = 0;
+    this.floatSeed = seed;
+    this.floatGround = ground;
+    // Det svever fra der det sto: store monstre har midten sin høyere enn radiusen
+    this.floatBase = Math.max(this.radius, this.body.translation().y - ground);
+    this.floatHeight = height;
+    this.floatCx = cx;
+    this.floatCz = cz;
+    this.floatR = radius;
+    const b = this.body;
+    this.floatGravity = b.gravityScale();
+    b.setGravityScale(0, true);
+    // Kroppen får tumle fritt mens den svever
+    b.lockRotations(false, true);
+    const a = seed * 39.7;
+    // De store og tunge velter seg sakte rundt, småkrypene tumler
+    const spin = ((0.5 + seed * 1.1) / Math.max(0.6, this.radius)) * (this.radius > 0.75 ? 0.4 : 1);
+    b.setAngvel({ x: Math.cos(a) * spin, y: (seed - 0.5) * 1.2, z: Math.sin(a) * spin }, true);
+    this.barT = 0;
+    this.onWeightless(true);
+  }
+
+  /** Tyngdekraften smeller tilbake: rett ned i `speed` m/s. */
+  plummet(speed: number): void {
+    if (this.weightless !== 1) return;
+    this.weightless = 2;
+    this.floatT = 0;
+    this.slamSpeed = speed;
+  }
+
+  /**
+   * Svevingen og fallet, steg for steg. Gir true i det steget monsteret
+   * treffer bakken (da står det oppreist igjen og har vekten sin tilbake).
+   */
+  private drift(dt: number, w: MonsterWorld): boolean {
+    const b = this.body;
+    const c = b.translation();
+    this.floatT += dt;
+    if (this.weightless === 1) {
+      // Stiger mot høyden sin, og driver sakte rundt i søyla uten å forlate den
+      const want = this.floatGround + this.floatBase + floatHeight(this.floatT, this.floatHeight, this.floatSeed);
+      const dx = c.x - this.floatCx;
+      const dz = c.z - this.floatCz;
+      const d = Math.hypot(dx, dz) || 1e-4;
+      const turn = (this.floatSeed < 0.5 ? -1 : 1) * 0.45;
+      const inward = Math.max(0, d - (this.floatR - this.radius - 0.4)) * 2.5;
+      b.setLinvel({ x: (-dz / d) * turn - (dx / d) * inward, y: (want - c.y) * 5, z: (dx / d) * turn - (dz / d) * inward }, true);
+      return false;
+    }
+    b.setLinvel({ x: 0, y: -this.slamSpeed, z: 0 }, true);
+    const floor = w.groundAt(c.x, c.z);
+    if (c.y - this.radius > floor + 0.25 && this.floatT < 0.6) return false;
+    // Nede
+    b.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    this.settle();
+    return true;
+  }
+
+  /** Oppreist igjen, med vekten tilbake (nede etter smellet, eller drept mens det svevde). */
+  private settle(): void {
+    if (this.weightless === 0) return;
+    this.weightless = 0;
+    const b = this.body;
+    b.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    b.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+    b.lockRotations(true, true);
+    b.setGravityScale(this.floatGravity, true);
+    this.onWeightless(false);
+  }
+
+  /** Kalles når monsteret mister vekten (true) og når det er nede igjen (false). */
+  protected onWeightless(_on: boolean): void {}
+  /** Satt av `Monsters`: monsteret traff bakken i smellet. */
+  onSlammed?: (m: Monster) => void;
+
   /** Avstand fra kanten av monsteret til magikerens kropp. */
   protected distanceToPlayer(w: MonsterWorld): number {
     const c = this.centre();
@@ -168,8 +263,15 @@ export abstract class Monster {
 
   fixedUpdate(dt: number, w: MonsterWorld): void {
     if (this.dead) {
+      this.settle();
       this.deadT += dt;
       this.dying(dt, w);
+      return;
+    }
+    // Vektløs: verken tenker, går eller angriper
+    if (this.weightless !== 0) {
+      this.staggerT = Math.max(0, this.staggerT - dt);
+      if (this.drift(dt, w)) this.onSlammed?.(this);
       return;
     }
     const c = this.centre();

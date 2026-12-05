@@ -101,6 +101,13 @@ export const paintUniforms = {
   uGrassBurn: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
   /** Hvor mange av plassene over som er i bruk (0 = gresset slipper å regne på det). */
   uGrassBurnCount: { value: 0 },
+  /** Gravity Crush: sonen på bakken (x, z, radius) og hvor sterkt gresset i den lyser fiolett (0–1). */
+  uGrassGrav: { value: new THREE.Vector4(0, 0, 1, 0) },
+  /**
+   * Gravity Crush: hvor mye stråene i sonen strekker seg mot himmelen (0–1), hvor flatt de er
+   * knust i krateret (0–1), og trykkbølgen som legger gresset flatt: radius (m) og styrke (0–1).
+   */
+  uGrassGravB: { value: new THREE.Vector4() },
 };
 
 const VERT_PARS = /* glsl */ `
@@ -137,9 +144,12 @@ const VERT_PARS = /* glsl */ `
     varying vec2 vPatch;
     varying float vPaintGust;
     varying float vGrassBurn;
+    varying float vGrassGlow;
     uniform vec3 uPaintEye;
     uniform vec4 uGrassBurn[8];
     uniform int uGrassBurnCount;
+    uniform vec4 uGrassGrav;
+    uniform vec4 uGrassGravB;
   #endif
   varying float vPaintDepth;
   varying float vPaintRand;
@@ -276,8 +286,33 @@ const VERT_BEGIN = /* glsl */ `
       float g = paintGust(paintWp.xz, aBlade.y) * 0.5 + 0.35;
       vPaintGust = g;
       float bend = aBlade.x * aBlade.x * aBlade.z * uWind.z;
-      paintOffset.xz = uWind.xy * g * bend * 1.4;
-      paintOffset.y = -abs(g) * bend * 0.35;
+      vGrassGlow = 0.0;
+      vec2 gravPush = vec2(0.0);
+      float gravDown = 0.0;
+      if (uGrassGrav.w + uGrassGravB.x + uGrassGravB.y + uGrassGravB.w > 0.001) {
+        // Gravity Crush: gresset i sonen lyser nedenfra og strekker seg vektløst mot himmelen,
+        // knuses flatt i krateret, og legges ned av trykkbølgen som farer utover
+        vec2 gd = paintWp.xz - uGrassGrav.xy;
+        float gl = max(length(gd), 1e-3);
+        float gr = gl / max(uGrassGrav.z, 0.01) + (aBlade.y - 0.5) * 0.05;
+        float inside = 1.0 - smoothstep(0.94, 1.03, gr);
+        float rim = exp(-pow((gr - 1.0) / 0.05, 2.0)) + 0.5 * exp(-pow((gr - 0.64) / 0.03, 2.0));
+        vGrassGlow = uGrassGrav.w * (inside * (0.3 + 0.25 * gr) + rim);
+        float lift = uGrassGravB.x * inside;
+        transformed.y *= 1.0 + lift * (0.3 + 0.5 * aBlade.y);
+        transformed.xz *= 1.0 - lift * 0.35 * aBlade.x;
+        bend *= 1.0 - lift * 0.85;
+        paintOffset.x += sin(uTime * 9.0 + aBlade.y * 50.0) * lift * aBlade.x * 0.012;
+        float press = uGrassGravB.y * (1.0 - smoothstep(0.82, 1.0, gr + (aBlade.y - 0.5) * 0.2));
+        transformed.y *= 1.0 - 0.93 * press;
+        float sd = gl - uGrassGravB.z;
+        float band = uGrassGravB.w * (sd < 0.0 ? exp(sd / 2.6) : exp(-sd * sd / 0.9)) * (1.0 - press);
+        gravPush = gd / gl * band * aBlade.x * aBlade.x * (0.22 + 0.2 * aBlade.y);
+        gravDown = band * aBlade.x * 0.16;
+        transformed.y *= 1.0 - 0.55 * band;
+      }
+      paintOffset.xz = uWind.xy * g * bend * 1.4 + gravPush;
+      paintOffset.y = -abs(g) * bend * 0.35 - gravDown;
     #endif
     vPaintWorld = paintWp.xyz;
     #ifdef PAINT_LOCAL
@@ -342,6 +377,7 @@ const FRAG_PARS = /* glsl */ `
     varying vec2 vPatch;
     varying float vPaintGust;
     varying float vGrassBurn;
+    varying float vGrassGlow;
   #endif
   uniform float uTime;
   uniform vec3 uWind;
@@ -505,6 +541,15 @@ const FRAG_OUT = /* glsl */ `
     col = mix(col, vec3(0.085, 0.07, 0.06) * (0.6 + tone * 0.8), min(1.0, vGrassBurn * 1.2));
   #endif
   vec3 outgoingLight = col * tint + palMid * paintExtra * 0.6 + totalEmissiveRadiance;
+  #ifdef PAINT_GRASS
+  {
+    // Gravity Crush: gresset i sonen får et fiolett skjær, sterkest i tuppene
+    float gg = clamp(vGrassGlow, 0.0, 1.6);
+    float gl = dot(outgoingLight, vec3(0.3, 0.55, 0.15));
+    outgoingLight = mix(outgoingLight, vec3(0.47, 0.32, 0.88) * (0.35 + 0.9 * gl), min(gg, 1.0) * 0.6);
+    outgoingLight += vec3(0.5, 0.3, 0.95) * gg * 0.22 * vBladeY * vBladeY;
+  }
+  #endif
   #ifdef PAINT_GLOSS
   {
     // Et tydelig, malt glimt med skarp kant, og litt mykt lys rundt

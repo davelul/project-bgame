@@ -29,6 +29,13 @@ import { FORCE_EXPLOSION, STAGGER } from '../magic/blast';
 import { blastListeners } from '../magic/push';
 import { ForceBlast } from '../magic/ForceBlast';
 import { SolarBeam } from '../magic/SolarBeam';
+import { AudioEngine } from '../audio/AudioEngine';
+import { GravitySounds } from '../audio/GravitySounds';
+import { GravityCrush } from '../magic/GravityCrush';
+import { COLUMN_HEIGHT, GravityFx } from '../magic/GravityFx';
+import { GRAVITY, GRAVITY_T } from '../magic/gravityMath';
+import { Slime } from '../enemies/Slime';
+import { grassMaterial, grassTuft } from '../world/Grass';
 import { PostFx } from '../render/PostFx';
 import { Eclipse } from '../magic/Eclipse';
 import { EclipseFx, KIT_HEIGHT, rockGeometry, TreeKit, type EclipseSource } from '../magic/EclipseFx';
@@ -38,7 +45,7 @@ import type { Monster } from '../enemies/Monster';
 import { Monsters } from '../enemies/Monsters';
 import type { MonsterWorld } from '../enemies/Monster';
 import { SPIDER_COLORS } from '../enemies/Spider';
-import { TROLL_SKINS } from '../enemies/Troll';
+import { Troll, TROLL_SKINS } from '../enemies/Troll';
 import { Swarm, type SwarmWorld } from '../enemies/Swarm';
 import type { SwarmSounds } from '../audio/SwarmSounds';
 import { Particles } from '../fx/Particles';
@@ -317,8 +324,103 @@ function populateWide(): void {
   for (let i = 0; i < 160; i++) swarm.spawn(kinds[i % 3]!, -30 + Math.random() * 60, 0, -4 - Math.random() * 50);
 }
 
+// --- Gravity Crush: en eng med ekte gress, og monstre som står i sonen ----------------
+const gravity = new GravityCrush();
+const gravityFx = new GravityFx(() => 0);
+// Lyden låses opp av første klikk eller tastetrykk (de andre formlene er stille her)
+const audioEngine = new AudioEngine();
+const gravitySounds = new GravitySounds(audioEngine);
+let soundOn = true;
+scene.add(gravityFx.group);
+/** Der sonen legges (til høyre foran magikeren, klar av steinen), og hvor han må snu seg for å se dit. */
+const GRAV_AT = new THREE.Vector3(6.0, 0, -7.2);
+const GRAV_YAW = Math.atan2(-GRAV_AT.x, -GRAV_AT.z);
+const meadow = (() => {
+  const rng = createRng(77);
+  const n = 70000;
+  const mesh = new THREE.InstancedMesh(grassTuft(rng), grassMaterial(), n);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const c = new THREE.Color();
+  for (let i = 0; i < n; i++) {
+    const a = rng() * Math.PI * 2;
+    const d = Math.sqrt(rng()) * 30;
+    const x = GRAV_AT.x * 0.6 + Math.cos(a) * d;
+    const z = GRAV_AT.z * 0.6 + Math.sin(a) * d;
+    e.set((rng() - 0.5) * 0.24, rng() * Math.PI * 2, (rng() - 0.5) * 0.24);
+    const tall = (0.2 + rng() * 0.14) * (0.75 + (Math.sin(x * 0.31) * Math.sin(z * 0.27 + 1.3) * 0.5 + 0.5) * 0.9);
+    const k = 0.85 + rng() * 0.5;
+    mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x, -0.02, z), q.setFromEuler(e), new THREE.Vector3(k, tall, k)));
+    mesh.setColorAt(i, c.set('#6aa548').offsetHSL((rng() - 0.5) * 0.03, 0, (rng() - 0.5) * 0.09));
+  }
+  mesh.receiveShadow = true;
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  scene.add(mesh);
+  return mesh;
+})();
+/** Skogen bak enga (som i spillet står formelen sjelden mot åpen himmel). Bygges første gang den trengs. */
+const gravForest = new THREE.Group();
+gravForest.visible = false;
+scene.add(gravForest);
+function growGravForest(): void {
+  if (gravForest.children.length) return;
+  const rng = createRng(53);
+  const spots: { x: number; z: number }[] = [];
+  let tries = 0;
+  while (spots.length < 34 && tries++ < 4000) {
+    const a = rng() * Math.PI * 2;
+    const d = 13 + Math.pow(rng(), 0.8) * 42;
+    const x = GRAV_AT.x + Math.cos(a) * d;
+    const z = GRAV_AT.z + Math.sin(a) * d;
+    // Ikke mellom kameraet og sonen, og ikke for tett
+    if (Math.hypot(x, z) < 11 || (z > -2 && x < 14 && x > -22)) continue;
+    if (spots.some((t) => Math.hypot(t.x - x, t.z - z) < 6)) continue;
+    spots.push({ x, z });
+    const tree = treeKit.make(spots.length * 11 + 3);
+    tree.position.set(x, 0, z);
+    tree.rotation.y = rng() * Math.PI * 2;
+    tree.scale.setScalar((15 + rng() * 11) / KIT_HEIGHT);
+    gravForest.add(tree);
+  }
+}
+monsters.onCrushed = (m, x, _y, z, died) => {
+  if (died && m instanceof Slime) gravityFx.splat(x, z, new THREE.Color(m.color), m.radius * 2.6);
+};
+swarm.onCrushed = (kind, x, _y, z, color, size, died) => {
+  if (died && kind === 'slimeling') gravityFx.splat(x, z, color, 0.75 * size);
+};
+/** Monstrene som står i sonen: troll, edderkopper og slim i fire farger, pluss småkryp. */
+function populateZone(packed: boolean): void {
+  monsters.clear();
+  swarm.clear();
+  const rng = Math.random;
+  const at = (dx: number, dz: number) => new THREE.Vector3(GRAV_AT.x + dx, 0.1, GRAV_AT.z + dz);
+  if (!packed) {
+    monsters.spawnTroll(TROLL_SKINS[0]!, at(1.2, -2.9), rng);
+    monsters.spawnSpider(SPIDER_COLORS[0]!, at(-2.9, -1.0), rng);
+    monsters.spawnSpider(SPIDER_COLORS[2 % SPIDER_COLORS.length]!, at(3.4, 0.2), rng);
+    monsters.spawnSpider(SPIDER_COLORS[1 % SPIDER_COLORS.length]!, at(0.2, 0.9), rng);
+    monsters.spawnSlime(1, '#6fd36a', at(-1.6, 2.6), rng);
+    monsters.spawnSlime(1, '#f08bd0', at(2.2, 2.4), rng);
+    monsters.spawnSlime(1, '#5fb8f0', at(-1.2, -2.4), rng);
+    monsters.spawnSlime(1, '#f5a04a', at(3.6, -2.4), rng);
+  }
+  const kinds = ['slimeling', 'spiderling', 'beetle'] as const;
+  const n = packed ? 80 : 7;
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const d = Math.sqrt(Math.random()) * (packed ? 6.2 : 4.4);
+    swarm.spawn(kinds[packed ? i % 3 : (i % 2) * 2]!, GRAV_AT.x + Math.cos(a) * d, 0, GRAV_AT.z + Math.sin(a) * d, 1);
+  }
+}
+/** Hvor langt han er kommet: −1 = venter, ellers sekunder han har siktet. */
+let gravAim = -1;
+
 // --- Regissøren ---------------------------------------------------------------------
-type Spell = 'force' | 'forcePack' | 'fire' | 'firePack' | 'orbs' | 'spark' | 'roots' | 'fizzle' | 'cutSide' | 'cutDiagonal' | 'cutDown' | 'eclipse' | 'eclipseBreak' | 'solar';
+type Spell = 'force' | 'forcePack' | 'fire' | 'firePack' | 'orbs' | 'spark' | 'roots' | 'fizzle' | 'cutSide' | 'cutDiagonal' | 'cutDown' | 'eclipse' | 'eclipseBreak' | 'solar' | 'gravity' | 'gravityPack';
+const isGravity = () => spell === 'gravity' || spell === 'gravityPack';
 let spell: Spell = 'force';
 let running = false;
 let again = 0.6;
@@ -523,7 +625,57 @@ function direct(dt: number, real: number): void {
   who.group.updateMatrixWorld(true);
   who.model.joints.spine.getWorldPosition(chest);
   eclipseFx.update(eclipse.phase === 'idle' ? ECLIPSE_T.end + 2 : eclipse.t, dt, camera, chest);
+  directGravity(dt, real);
   who.setLoop(running ? 'run' : 'idle');
+}
+/** Gravity Crush: han sikter (ringen lyser), kaster, og resten går av seg selv. */
+function directGravity(dt: number, real: number): void {
+  if (isGravity() && again <= 0 && !gravity.active && gravAim < 0) {
+    populateZone(spell === 'gravityPack');
+    gravityFx.reset();
+    gravAim = 0;
+    who.cast('raise');
+    gravitySounds.aim(true, GRAV_AT.x, 0.5, GRAV_AT.z);
+  }
+  if (gravAim >= 0 && isGravity()) {
+    gravAim += dt;
+    gravity.aim(GRAV_AT.x, 0, GRAV_AT.z);
+    if (gravAim >= 1.5) {
+      gravAim = -1;
+      gravity.cast();
+      who.cast('thrust');
+      who.group.updateMatrixWorld(true);
+      who.tipWorld(tip);
+      gravityFx.place(GRAV_AT.x, GRAV_AT.z);
+      gravityFx.begin(tip);
+      gravitySounds.cast(GRAV_AT.x, 2, GRAV_AT.z);
+    }
+  } else if (gravAim >= 0) {
+    gravAim = -1;
+    gravity.lower();
+    gravitySounds.stop();
+  }
+  for (const beat of gravity.tick(dt, real)) {
+    if (beat === 'slam') {
+      monsters.slam(GRAVITY.fall, GRAVITY.damage);
+      swarm.slam(GRAVITY.fall, GRAVITY.damage);
+      who.cast('slam');
+    } else if (beat === 'impact') {
+      monsters.crush(gravity.at.x, gravity.at.z, GRAVITY.radius, GRAVITY.damage, GRAVITY.bossShare);
+    } else if (beat === 'done') again = 2.2;
+  }
+  gravitySounds.follow(gravity.t, gravity.at.x, 0.5, gravity.at.z);
+  // Så lenge søyla står, løftes også de som går inn i den
+  if (gravity.lifting) {
+    // Trollet høyest, som på concept art-bildet
+    monsters.levitate(gravity.at.x, gravity.at.z, GRAVITY.radius, GRAVITY.height, (m) => (m instanceof Troll ? 0.62 : 0.15 + Math.random() * 0.85));
+    swarm.levitate(gravity.at.x, gravity.at.z, GRAVITY.radius, GRAVITY.height);
+  }
+  if (gravity.active || gravity.aiming) gravityFx.place(gravity.at.x, gravity.at.z);
+  gravityFx.update(dt, gravity.look(), gravity.t, camera);
+  const gr = gravityFx.grass;
+  paintUniforms.uGrassGrav.value.set(gravityFx.at.x, gravityFx.at.z, gravityFx.radius, gr.glow);
+  paintUniforms.uGrassGravB.value.set(gr.lift, gr.press, gr.shockR, gr.shock);
 }
 /** Etter at figuren er flyttet: flammen følger hånden, og solstrålen sveiper fra stavtuppen. */
 function fireStep(dt: number): void {
@@ -533,7 +685,7 @@ function fireStep(dt: number): void {
     who.group.rotation.y = yaw;
     who.castLevel = solarBeam.animLevel;
   } else if (spell !== 'solar') {
-    who.group.rotation.y = 0;
+    who.group.rotation.y = isGravity() ? GRAV_YAW : 0;
   }
   who.group.updateMatrixWorld(true);
   who.model.joints.handL.getWorldPosition(palm);
@@ -562,8 +714,8 @@ controls.enableDamping = true;
 controls.minDistance = 0.6;
 controls.maxDistance = 40;
 controls.maxPolarAngle = Math.PI * 0.52;
-type Cam = 'game' | 'behind' | 'side' | 'around' | 'wide' | 'close' | 'impact' | 'front' | 'valley';
-const CAMS: Record<Cam, { label: string; pos: [number, number, number]; target: [number, number, number] }> = {
+type Cam = 'game' | 'behind' | 'side' | 'around' | 'wide' | 'close' | 'impact' | 'front' | 'valley' | 'gravity' | 'gravityWide';
+const CAMS: Record<Cam, { label: string; pos: [number, number, number]; target: [number, number, number]; fov?: number }> = {
   behind: { label: 'Behind (in game)', pos: [0.9, 2.5, 4.6], target: [0, 1.5, -4] },
   side: { label: 'Side', pos: [-12, 2.6, -4.8], target: [0, 1.2, -4.9] },
   around: { label: 'Around the wizard', pos: [-4.4, 3.1, 4.8], target: [0, 0.9, 0] },
@@ -573,6 +725,8 @@ const CAMS: Record<Cam, { label: string; pos: [number, number, number]; target: 
   impact: { label: 'Impact', pos: [-4.2, 2.2, -6.6], target: [0, 1.0, -9.6] },
   game: { label: 'In game (Eclipse)', pos: [0.9, 2.5, 4.6], target: [0, 1.5, -4] },
   valley: { label: 'Valley (wide)', pos: [-46, 14, 10], target: [0, 10, -28] },
+  gravity: { label: 'Gravity Crush', pos: [-0.46, 2.3, 3.52], target: [6.2, 3.0, -7.0], fov: 58 },
+  gravityWide: { label: 'Gravity Crush (wide)', pos: [-7.5, 6.5, 8.5], target: [4.8, 2.4, -7.2], fov: 50 },
 };
 let cam: Cam = 'side';
 function setCam(c: Cam): void {
@@ -634,6 +788,16 @@ const choose = (name: Spell) => {
     monsters.clear();
     swarm.clear();
   }
+  // Gravity Crush vises på en eng med ekte gress, sett bak skulderen
+  const grav = name === 'gravity' || name === 'gravityPack';
+  meadow.visible = gravForest.visible = grav;
+  if (grav) growGravForest();
+  gravity.reset();
+  gravityFx.reset();
+  gravitySounds.stop();
+  gravAim = -1;
+  if (grav && cam !== 'gravity' && cam !== 'gravityWide') setCam('gravity');
+  if (!grav && (cam === 'gravity' || cam === 'gravityWide')) setCam('side');
   fireGround.clear();
   // Arcane Orbs: monstrene går mot magikeren (uten å skade ham), så kulene har noe å treffe
   swarmWorld.playerAlive = name === 'orbs' || name === 'roots';
@@ -672,6 +836,8 @@ const KEYS: [string, Spell, string][] = [
   ['7', 'eclipse', 'Eclipse'],
   ['8', 'eclipseBreak', 'Eclipse: let go too early'],
   ['9', 'solar', 'Solar Beam'],
+  ['g', 'gravity', 'Gravity Crush'],
+  ['h', 'gravityPack', 'Gravity Crush: swarm'],
 ];
 for (const [key, name, label] of KEYS) {
   const b = button('', () => spell === name, () => choose(name));
@@ -692,6 +858,7 @@ section(
   button('Pause', () => paused, () => (paused = !paused)),
   button('Cast while running', () => running, () => (running = !running)),
   button('Aim at the ground', () => atGround, () => (atGround = !atGround)),
+  button('Sound', () => soundOn, () => audioEngine.setVolume(0.8, (soundOn = !soundOn))),
 );
 section(
   'Arcane Orbs',
@@ -726,7 +893,7 @@ window.addEventListener('resize', () => {
 let fixed = 0;
 function step(real: number): void {
   // Verden går sakte mens kuttet henger
-  const dt = real * cutMagic.timeScale * eclipse.timeScale;
+  const dt = real * cutMagic.timeScale * eclipse.timeScale * gravity.timeScale;
   paintUniforms.uTime.value += dt;
   (sky.material as THREE.ShaderMaterial).uniforms.uTime!.value += dt;
   direct(dt, real);
@@ -837,6 +1004,23 @@ function applyEclipseLook(real: number): void {
   look.time += real;
   look.aim(camera, eclipseFx.sunAt, eclipseFx.sunRadius, eclipse.t >= ECLIPSE_T.impact ? ECL_TARGET : eclipseFx.centre);
 }
+/** Gravity Crush: lufta i søyla bøyer bildet, og smellet rykker i det. */
+function applyGravityLook(real: number): void {
+  const g = post.gravity;
+  if (!gravity.active) {
+    g.on = false;
+    return;
+  }
+  const look = gravity.look();
+  const after = gravity.t - GRAVITY_T.impact;
+  if (!g.aim(camera, gravityFx.at, gravityFx.radius, COLUMN_HEIGHT * (0.15 + 0.85 * look.rise), look.dustR)) return;
+  g.bend = look.bend;
+  g.flow = look.flow;
+  g.smear = look.smear;
+  g.flash = look.flash;
+  g.shockAmount = after < 0 ? 0 : Math.exp(-after * 2.2);
+  g.time += real;
+}
 const SUN = new THREE.Vector3(0.4, 0.8, 0.3).normalize();
 const clock = new THREE.Clock();
 let frames = 0;
@@ -849,8 +1033,9 @@ function frame(): void {
   else {
     controls.enabled = true;
     controls.update();
-    if (camera.fov !== 38) {
-      camera.fov = 38;
+    const fov = CAMS[cam].fov ?? 38;
+    if (camera.fov !== fov) {
+      camera.fov = fov;
       camera.updateProjectionMatrix();
     }
   }
@@ -863,6 +1048,8 @@ function frame(): void {
   applyEclipseLook(real);
   if (cutMagic.visible && post.rift.aim(camera, CUT_EYE, cutA, cutB)) cutMagic.apply(post.rift);
   else post.rift.on = false;
+  applyGravityLook(real);
+  audioEngine.updateListener(camera);
   post.render(scene, camera, SUN);
   frames++;
   acc += real;
@@ -879,7 +1066,7 @@ frame();
 
 /** For skjermbilder: styr tiden selv. */
 (window as unknown as { __preview: unknown }).__preview = {
-  camera, controls, scene, renderer, who, swarm, monsters, ready: true,
+  camera, controls, scene, renderer, who, monsters, swarm, ready: true,
   rootsAt: () => rootsAt,
   roots: (wide: boolean) => {
     rootsWide = wide;

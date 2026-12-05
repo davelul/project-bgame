@@ -8,6 +8,7 @@ import { strokeDistance } from '../magic/cutMath';
 import { segmentPointDistanceSq } from '../magic/solarBeamMath';
 import { pullAccel, VOID } from '../magic/voidMath';
 import { FIRE_GROUND } from '../magic/fireGroundMath';
+import { floatHeight, inZone } from '../magic/gravityMath';
 import { blastDamage, inStroke, MONSTERS, type Vec3 } from './monsterMath';
 import { curve, tube } from '../player/apprentice/build';
 import { solidPaint } from '../world/painted/paint';
@@ -105,6 +106,18 @@ export class Swarm {
   private readonly yaw = new Float32Array(this.cap);
   private readonly color = new Uint8Array(this.cap);
   private readonly air = new Uint8Array(this.cap);
+  /** Gravity Crush: 0 = på bakken, 1 = svever vektløst, 2 = smelles i bakken. */
+  private readonly floatS = new Uint8Array(this.cap);
+  private readonly floatAge = new Float32Array(this.cap);
+  private readonly floatSeed = new Float32Array(this.cap);
+  private readonly floatGround = new Float32Array(this.cap);
+  private readonly slamV = new Float32Array(this.cap);
+  /** Søyla de svever i: midten, radiusen og høyden (m). */
+  private floatZone = { x: 0, z: 0, r: 1, h: 4 };
+  private crushDamage = 0;
+  private crushMods: BlastModifiers | undefined;
+  /** Gravity Crush: et monster ble smelt i bakken på (x, y, z). `died` = det ble knust. */
+  onCrushed?: (kind: SwarmKind, x: number, y: number, z: number, color: THREE.Color, size: number, died: boolean) => void;
   /** Hvor stor hver er (bare utseendet: noen er små, noen store). */
   private readonly size = new Float32Array(this.cap).fill(1);
   /** De som nettopp døde: de blir liggende et øyeblikk (slimet klaskes flatt, edderkopper velter på ryggen). */
@@ -235,6 +248,7 @@ export class Swarm {
     this.yaw[i] = rng() * Math.PI * 2;
     this.color[i] = Math.floor(rng() * PALETTES[kind].length);
     this.air[i] = 0;
+    this.floatS[i] = 0;
     this.size[i] = SIZES[kind][0] + rng() * (SIZES[kind][1] - SIZES[kind][0]);
     this.slot[i] = this.count;
     this.active[this.count++] = i;
@@ -621,6 +635,71 @@ export class Swarm {
     return out;
   }
 
+  /**
+   * Gravity Crush: alle innenfor `radius` fra (`x`, `z`) mister vekten og
+   * stiger `height` m til værs. Kan kalles hver frame mens søyla står, så de
+   * som går inn i den også løftes. Gir hvor mange som ble løftet nå.
+   */
+  levitate(x: number, z: number, radius: number, height: number): number {
+    this.floatZone = { x, z, r: radius, h: height };
+    let n = 0;
+    this.hash.query(x, z, radius + 0.6, (i) => {
+      if (this.slot[i]! < 0 || this.floatS[i]) return;
+      if (!inZone(this.px[i]! - x, this.pz[i]! - z, radius)) return;
+      this.floatS[i] = 1;
+      this.floatAge[i] = 0;
+      this.floatSeed[i] = Math.random();
+      this.floatGround[i] = this.py[i]!;
+      this.air[i] = 1;
+      this.vx[i] = this.vy[i] = this.vz[i] = 0;
+      n++;
+    });
+    return n;
+  }
+
+  /**
+   * Tyngdekraften smeller tilbake: alle som svever, styrter rett ned og er
+   * nede etter `fall` sekunder. Skaden tas idet de treffer bakken.
+   */
+  slam(fall: number, damage: number, mods?: BlastModifiers): void {
+    this.crushDamage = damage;
+    this.crushMods = mods;
+    for (let a = 0; a < this.count; a++) {
+      const i = this.active[a]!;
+      if (this.floatS[i] !== 1) continue;
+      this.floatS[i] = 2;
+      this.slamV[i] = Math.max(18, (this.py[i]! - this.floatGround[i]!) / Math.max(fall, 0.02));
+    }
+  }
+
+  /** Ett steg for et monster som svever eller smelles ned. Gir true når det traff bakken. */
+  private drift(i: number, dt: number, ground: number): boolean {
+    this.floatAge[i]! += dt;
+    this.phase[i]! += dt * 7;
+    this.flash[i] = Math.max(0, this.flash[i]! - dt * 7);
+    if (this.floatS[i] === 1) {
+      const zn = this.floatZone;
+      const seed = this.floatSeed[i]!;
+      const want = this.floatGround[i]! + floatHeight(this.floatAge[i]!, zn.h, seed);
+      this.py[i]! += (want - this.py[i]!) * (1 - Math.exp(-dt * 6));
+      // Driver sakte rundt i søyla, uten å forlate den
+      const dx = this.px[i]! - zn.x;
+      const dz = this.pz[i]! - zn.z;
+      const d = Math.hypot(dx, dz) || 1e-4;
+      const turn = (seed < 0.5 ? -1 : 1) * 0.4 * dt;
+      const inward = Math.max(0, d - (zn.r - 0.5)) * 2.5 * dt;
+      this.px[i]! += (-dz / d) * turn - (dx / d) * inward;
+      this.pz[i]! += (dx / d) * turn - (dz / d) * inward;
+      return false;
+    }
+    this.py[i]! -= this.slamV[i]! * dt;
+    if (this.py[i]! > ground) return false;
+    this.py[i] = ground;
+    this.floatS[i] = 0;
+    this.air[i] = 0;
+    return true;
+  }
+
   /** Hvor langt et prosjektil fra `pos` i retning `dir` går før det treffer et monster, eller null. */
   hitDistance(pos: THREE.Vector3, dir: THREE.Vector3, max: number): number | null {
     let best: number | null = null;
@@ -699,6 +778,18 @@ export class Swarm {
         if (this.kind[i] === 1) nearSpiders += 1 - dist / 14;
       }
       const ground = w.groundAt(x, z);
+      if (this.floatS[i]) {
+        // Vektløs: verken går, biter eller brenner, bare svever til smellet
+        if (this.drift(i, dt, ground)) {
+          const mods = this.crushMods;
+          const crit = !!mods?.critChance && Math.random() < mods.critChance;
+          this.damage(i, this.crushDamage * (crit ? mods?.critMul ?? 1.75 : 1), crit ? 'crit' : 'void');
+          const died = this.hp[i]! <= 0;
+          this.onCrushed?.(SWARM_KIND_LIST[this.kind[i]!]!, x, ground, z, this.colors[this.kind[i]!]![this.color[i]!]!, this.size[i]!, died);
+        }
+        if (this.hp[i]! <= 0) dead.push(i);
+        continue;
+      }
       let vx = this.vx[i]!;
       let vz = this.vz[i]!;
       if (this.slowT[i]! > 0) this.slowT[i] = Math.max(0, this.slowT[i]! - dt);
@@ -924,6 +1015,32 @@ export class Swarm {
       const sz = this.size[i]!;
       sxz *= sz;
       sy *= sz;
+      if (this.floatS[i]) {
+        // Vektløs: tumler rundt midten av kroppen, og slimet strekkes til en dråpe
+        const seed = this.floatSeed[i]!;
+        const age = this.floatAge[i]!;
+        const slam = this.floatS[i] === 2;
+        if (k === 0) {
+          const st = slam ? 1.7 : 1.22 + 0.14 * Math.sin(age * 5 + seed * 30);
+          sy = sz * st;
+          sxz = sz / Math.sqrt(st);
+        }
+        const mid = BODY_HEIGHT[k]! * 0.5 * sz;
+        const tumble = Math.min(age, 4) * (0.9 + seed * 1.8) * (slam ? 0.4 : 1);
+        _q.setFromAxisAngle(_p.set(Math.cos(seed * 39.7), 0.25, Math.sin(seed * 39.7)).normalize(), tumble);
+        _q.multiply(_q2.setFromAxisAngle(_up, this.yaw[i]!));
+        _m.compose(_p.set(this.px[i]!, this.py[i]! + mid, this.pz[i]!), _q, _s.set(sxz, sy, sxz));
+        _m.multiply(_t.makeTranslation(0, -mid / sy, 0));
+        _m.toArray(mats[k]!, c * 16);
+        const col = this.colors[k]![this.color[i]!]!;
+        cols[k]![c * 3] = col.r;
+        cols[k]![c * 3 + 1] = col.g;
+        cols[k]![c * 3 + 2] = col.b;
+        anims[k]![c * 3] = ph;
+        anims[k]![c * 3 + 1] = Math.min(0.999, this.flash[i]!) + (this.staggerT[i]! > 0 ? 4 : 0);
+        anims[k]![c * 3 + 2] = 0;
+        continue;
+      }
       const yw = this.yaw[i]!;
       const cs = Math.cos(yw);
       const sn = Math.sin(yw);
@@ -1125,6 +1242,7 @@ interface Half {
 
 const _up = new THREE.Vector3(0, 1, 0);
 const _q = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
 const _t = new THREE.Matrix4();
 const _p = new THREE.Vector3();
