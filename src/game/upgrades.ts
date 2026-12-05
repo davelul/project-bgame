@@ -77,6 +77,7 @@ export const SPELL_UPGRADES: Record<SpellId, readonly UpgradeKind[]> = {
   slimePulse: ['damage', 'area', 'cooldown'],
   arcaneOrbs: ['damage', 'count', 'area'],
   chainSpark: ['damage', 'count', 'cooldown'],
+  rootSpikes: ['damage', 'area', 'cooldown'],
   // Pausede formler (beholdes for fremtidige kart)
   cut: ['reach', 'cooldown'],
   meteor: ['damage', 'area', 'cooldown'],
@@ -528,7 +529,9 @@ export function upgradeText(id: SpellId, kind: UpgradeKind, rarity: Rarity = 'co
             ? `+${pct(v)}% wider zone`
             : id === 'arcaneOrbs'
               ? `+${pct(v)}% wider orbit & bigger orbs`
-              : `+${pct(v)}% bigger blast & AoE`;
+              : id === 'rootSpikes'
+                ? `+${pct(v)}% wider patch of roots`
+                : `+${pct(v)}% bigger blast & AoE`;
   if (kind === 'cooldown') return `${pct(v)}% shorter cooldown`;
   if (kind === 'charge') return `${pct(v)}% faster charge time`;
   if (kind === 'duration') return `Lasts ${pct(v)}% longer`;

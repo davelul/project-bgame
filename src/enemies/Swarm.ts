@@ -95,6 +95,8 @@ export class Swarm {
   private readonly staggerT = new Float32Array(this.cap);
   /** Truffet av en kule i bane (Arcane Orbs): kan ikke treffes igjen av dem før denne er 0 (s). */
   private readonly touchT = new Float32Array(this.cap);
+  /** Holdt fast av røtter (Root Spikes): står stille så lenge (s). */
+  private readonly rootT = new Float32Array(this.cap);
   private readonly touched: number[] = [];
   /** Skadefaktoren mens et monster er i Stagger (settes av smellet som ga den). */
   private staggerMul = 1;
@@ -241,6 +243,7 @@ export class Swarm {
     this.burnDps[i] = 0;
     this.staggerT[i] = 0;
     this.touchT[i] = 0;
+    this.rootT[i] = 0;
     this.atk[i] = rng() * SWARM[kind].hitEvery;
     this.yaw[i] = rng() * Math.PI * 2;
     this.color[i] = Math.floor(rng() * PALETTES[kind].length);
@@ -536,6 +539,33 @@ export class Swarm {
     return true;
   }
 
+  /**
+   * Røtter som bryter opp (Root Spikes): alle innenfor `radius` meter fra
+   * (`x`, `z`) (målt til kanten av monsteret) tar `damage` (lik skade, ikke
+   * svakere utover) og holdes fast i `root` sekunder. Svarer med hvor mange
+   * som ble truffet.
+   */
+  spikes(x: number, z: number, radius: number, damage: number, root: number, element: DamageElement, mods?: BlastModifiers): number {
+    const critChance = mods?.critChance ?? 0;
+    const critMul = mods?.critMul ?? 1.75;
+    const hit = this.touched;
+    hit.length = 0;
+    this.hash.query(x, z, radius + 1.5, (i) => {
+      if (this.slot[i]! < 0) return;
+      const reach = radius + this.spec(i).radius;
+      const dx = this.px[i]! - x;
+      const dz = this.pz[i]! - z;
+      if (dx * dx + dz * dz <= reach * reach) hit.push(i);
+    });
+    for (const i of hit) {
+      const isCrit = critChance > 0 && Math.random() < critChance;
+      this.damage(i, isCrit ? damage * critMul : damage, isCrit ? 'crit' : element);
+      this.rootT[i] = Math.max(this.rootT[i]!, root);
+    }
+    for (const i of hit) if (this.hp[i]! <= 0) this.kill(i);
+    return hit.length;
+  }
+
   /** Hvor mange sverm-monstre som er innenfor `radius` meter fra (`x`, `z`). */
   countNear(x: number, z: number, radius: number): number {
     let n = 0;
@@ -765,6 +795,8 @@ export class Swarm {
       if (this.slowT[i]! > 0) this.slowT[i] = Math.max(0, this.slowT[i]! - dt);
       if (this.staggerT[i]! > 0) this.staggerT[i] = Math.max(0, this.staggerT[i]! - dt);
       if (this.touchT[i]! > 0) this.touchT[i] = Math.max(0, this.touchT[i]! - dt);
+      const rooted = this.rootT[i]! > 0;
+      if (rooted) this.rootT[i] = Math.max(0, this.rootT[i]! - dt);
       if (this.air[i]) {
         // Kastet opp i lufta: faller, og styrer ikke selv
         this.vy[i]! -= g * dt;
@@ -820,6 +852,13 @@ export class Swarm {
         sz += oz * push;
       });
 
+      // Holdt fast av røtter: står helt stille på bakken (men kan fortsatt bite den som står inntil)
+      if (rooted && !this.air[i]) {
+        vx = 0;
+        vz = 0;
+        sx = 0;
+        sz = 0;
+      }
       let nx = x + vx * dt + Math.max(-0.15, Math.min(0.15, sx));
       let nz = z + vz * dt + Math.max(-0.15, Math.min(0.15, sz));
       // Biter når de er inntil deg, men går ikke inn i deg

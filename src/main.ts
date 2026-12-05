@@ -163,6 +163,9 @@ import { ARCANE_ORBS, orbCount } from './magic/arcaneOrbsMath';
 import { ChainSpark } from './magic/ChainSpark';
 import { ChainSparkCaster } from './magic/chainSparkCast';
 import { CHAIN_SPARK, sparkJumps } from './magic/chainSparkMath';
+import { RootSpikes } from './magic/RootSpikes';
+import { RootSpikesCaster } from './magic/rootSpikesCast';
+import { ROOT_SPIKES } from './magic/rootSpikesMath';
 import { EXP, HEART, MONSTER_EXP } from './game/expMath';
 import { ringSpot, SWARM, waveAt } from './enemies/swarmMath';
 import { Bosses } from './game/Bosses';
@@ -1142,6 +1145,27 @@ async function main(): Promise<void> {
     // Ventetiden starter først når lynet faktisk har noe å slå i
     if (chainCaster.cast(sparkTip.x, sparkTip.y, sparkTip.z, jumps, dmg, blastMods()) > 0) spells.trigger(chainSparkIndex);
   }
+  // Root Spikes (passiv): røtter som bryter opp der monstrene står tettest
+  const rootSpikes = new RootSpikes(dust);
+  gfx.scene.add(rootSpikes.group);
+  rootSpikes.groundAt = (x, z) => forest.terrain.heightAt(x, z);
+  const rootCaster = new RootSpikesCaster(rootSpikes, swarm, monsters);
+  const rootSpikesIndex = SPELLS.findIndex((s) => s.id === 'rootSpikes');
+  rootSpikes.onWarn = (x, y, z) => magicSounds.rootRumble(x, y, z);
+  const rootErupt = rootSpikes.onErupt;
+  rootSpikes.onErupt = (x, y, z, radius) => {
+    rootErupt?.(x, y, z, radius);
+    magicSounds.rootBurst(x, y, z);
+    // Et lite rykk i kameraet når røttene bryter opp nær deg
+    const d = Math.hypot(x - player.feet.x, z - player.feet.z);
+    if (d < 14) rig.shake(0.07 * (1 - d / 14));
+  };
+  function triggerRootSpikes(): void {
+    const radius = ROOT_SPIKES.radius * areaMul(build, 'rootSpikes') * bonus.areaMul;
+    const dmg = ROOT_SPIKES.damage * damageMul(build, 'rootSpikes') * bonus.damageMul * bonus.passiveDamageMul;
+    // Ventetiden starter først når røttene faktisk har noe å bryte opp under
+    if (rootCaster.cast(player.feet.x, player.feet.z, radius, dmg, ROOT_SPIKES.root, blastMods()) > 0) spells.trigger(rootSpikesIndex);
+  }
   onSplitCast = (point, base) => {
     if (bonus.splitCastChance <= 0 || Math.random() >= bonus.splitCastChance) return;
     const a = Math.random() * Math.PI * 2;
@@ -1669,6 +1693,7 @@ async function main(): Promise<void> {
     slimePulseFx.clear();
     arcaneOrbs.clear();
     chainSpark.clear();
+    rootSpikes.clear();
     fireGround.clear();
     stopSolarBeam(true);
     resetGravity();
@@ -1714,6 +1739,7 @@ async function main(): Promise<void> {
     slimePulseFx.clear();
     arcaneOrbs.clear();
     chainSpark.clear();
+    rootSpikes.clear();
     fireGround.clear();
     stopSolarBeam(true);
     resetGravity();
@@ -2457,6 +2483,8 @@ async function main(): Promise<void> {
       }
       // Passiv Chain Spark: lynet slår i fast takt så lenge noe står innen rekkevidde
       if (awake && !health.dead && chainSparkIndex >= 0 && knows(build, 'chainSpark') && spells.ready(chainSparkIndex) && chainCaster.inReach(player.feet.x, player.feet.z)) triggerChainSpark();
+      // Passiv Root Spikes: røttene bryter opp i fast takt så lenge noe står innen rekkevidde
+      if (awake && !health.dead && rootSpikesIndex >= 0 && knows(build, 'rootSpikes') && spells.ready(rootSpikesIndex) && rootCaster.inReach(player.feet.x, player.feet.z)) triggerRootSpikes();
       input.endFrame();
 
       fireball.wind.set(weather.wind.x * WIND.fireball, 0, weather.wind.z * WIND.fireball);
@@ -2672,6 +2700,8 @@ async function main(): Promise<void> {
       orbHitT = Math.max(0, orbHitT - frameDt);
       arcaneOrbs.update(playing ? frameDt : 0, player.feet.x, player.feet.y, player.feet.z, faintT < 0 && !health.dead);
       chainSpark.update(playing ? frameDt : 0);
+      rootSpikes.sun.copy(gfx.sun.position).sub(gfx.sun.target.position).normalize();
+      rootSpikes.update(playing ? frameDt : 0);
       wheel.updateBadge(spells, solarBeam.active && spells.current.id === 'solarBeam' ? solarBeam.remainingFraction : undefined);
       hud.updateQuickSlots(
         {
@@ -2852,7 +2882,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, eclipse, eclipseFx, wheel, picker, health, stamina, silkTrail, slimePulseFx, arcaneOrbs, chainSpark, chainCaster, gravity, gravityFx, gravitySounds, fireGround, hud, hurt, getRagdoll: () => ragdoll, setMood: (seconds: number | null) => (moodPreview = seconds), ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, eclipse, eclipseFx, wheel, picker, health, stamina, silkTrail, slimePulseFx, arcaneOrbs, chainSpark, chainCaster, rootSpikes, rootCaster, gravity, gravityFx, gravitySounds, fireGround, hud, hurt, getRagdoll: () => ragdoll, setMood: (seconds: number | null) => (moodPreview = seconds), ready: true };
 }
 
 main().catch((err) => {

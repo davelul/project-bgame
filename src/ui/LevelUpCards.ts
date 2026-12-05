@@ -27,6 +27,7 @@ const SPELL_TEXT: Record<SpellId, string> = {
   teleport: 'Hold [E] & release: Phase Blink with landing speed boost and imploding rift',
   slimePulse: 'Passive: every few seconds a slimy ring bursts out around you, hurting, pushing and slowing monsters',
   arcaneOrbs: 'Passive: orbs of arcane energy circle you and strike every monster they touch',
+  rootSpikes: 'Passive: every few seconds roots burst from the ground where monsters stand thickest, hurting them and holding them in place',
   chainSpark: 'Passive: every few seconds lightning leaps from your staff to the nearest monster and jumps on through the pack',
   cut: 'Draw a line, and everything it crosses is cut in two',
   meteor: 'Call down a meteor from the sky where you aim',
