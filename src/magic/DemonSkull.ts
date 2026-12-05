@@ -137,8 +137,8 @@ export class DemonSkull {
     h.x += (sx - h.x) * k;
     h.y += (sy - h.y) * k;
     h.z += (sz - h.z) * k;
-    // Den vender samme vei som deg, litt inn mot deg
-    this.yaw += turnTo(this.yaw, facing + 0.22) * (1 - Math.exp(-2.4 * dt));
+    // Den vender samme vei som deg, men vridd inn mot deg så du ser ansiktet fra siden
+    this.yaw += turnTo(this.yaw, facing + DEMON_SKULL.hoverTurn) * (1 - Math.exp(-2.4 * dt));
   }
 
   /**

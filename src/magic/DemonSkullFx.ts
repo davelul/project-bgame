@@ -32,7 +32,7 @@ const C = {
   crimson: new THREE.Color('#ff2a3c'),
   blood: new THREE.Color('#b00a22'),
   ember: new THREE.Color('#ff5a2a'),
-  soul: new THREE.Color('#9af5e2'),
+  soul: new THREE.Color('#7cf0da'),
   soulPale: new THREE.Color('#dcfff6'),
   soulDeep: new THREE.Color('#3fb8a8'),
   smoke: new THREE.Color('#0c070b'),
@@ -437,18 +437,24 @@ function riftMaterial(): THREE.ShaderMaterial {
       void main() {
         vec2 p = (vUv - 0.5) * 2.0;
         float lens = pow(max(0.0, 1.0 - p.y * p.y), 0.7);
-        float wide = uOpen * 0.78 * lens;
+        float wide = uOpen * 0.7 * lens;
+        // Kanten er revet: store hakk som lever sakte, små tagger som står stille
         float jag = (dFbm(vec2(p.y * 3.2, uTime * 0.8)) - 0.5) * 0.3 + (dNoise(vec2(p.y * 13.0, uTime * 1.7)) - 0.5) * 0.1;
-        float d = abs(p.x + jag * (0.25 + 0.5 * uOpen) * lens) - wide - (dNoise(vec2(p.y * 21.0, 3.0 + p.x * 2.0)) - 0.5) * 0.05 * uOpen;
+        float torn = (dFbm(vec2(p.y * 9.0 + sign(p.x) * 7.0, uTime * 0.35)) - 0.5) * 0.3
+          + (dNoise(vec2(p.y * 34.0, 3.0 + sign(p.x) * 5.0)) - 0.5) * 0.1;
+        float d = abs(p.x + jag * (0.25 + 0.5 * uOpen) * lens) - wide - torn * uOpen * lens;
         float there = step(0.0005, uOpen) * step(abs(p.y), 0.995);
         float inside = smoothstep(0.012, -0.012, d) * there;
-        float edge = smoothstep(0.05, 0.0, abs(d)) * there;
-        float glow = exp(-max(d, 0.0) * 9.0) * there * (0.35 + 0.65 * uOpen);
-        // Inni: mørke som virvler, med glør dypt der inne
-        float swirl = dFbm(p * vec2(2.5, 1.4) + vec2(uTime * 0.25, -uTime * 0.5));
-        vec3 deep = vec3(0.025, 0.0, 0.012) + fireRamp(0.34 * smoothstep(0.45, 0.85, swirl)) * 0.6;
-        vec3 col = deep * inside + fireRamp(0.55 + 0.4 * edge) * (edge * 1.1 + glow * 0.45);
-        float a = clamp(inside + edge * 0.6 + glow * 0.3, 0.0, 1.0);
+        float edge = smoothstep(0.035, 0.0, abs(d)) * there;
+        float glow = exp(-max(d, 0.0) * 14.0) * (1.0 - inside) * there * (0.35 + 0.65 * uOpen);
+        // Inni: nesten svart, med tynne årer av glør som driver oppover og lyser mest inn mot kanten
+        vec2 q = p * vec2(3.4, 1.7) + vec2(uTime * 0.2, -uTime * 0.55);
+        float vein = abs(dFbm(q) - 0.5) * 2.0;
+        float veins = smoothstep(0.05, 0.0, vein) * smoothstep(0.3, 0.75, dNoise(q * 0.7 + 4.0));
+        float rim = smoothstep(-0.3, 0.0, d);
+        vec3 deep = vec3(0.01, 0.0, 0.005) + fireRamp(0.3 + 0.2 * rim) * veins * (0.2 + 0.6 * rim) + fireRamp(0.36) * rim * rim * 0.55;
+        vec3 col = deep * inside + fireRamp(0.55 + 0.4 * edge) * (edge * 1.1 + glow * 0.4);
+        float a = clamp(inside + edge * 0.6 + glow * 0.25, 0.0, 1.0);
         if (a < 0.004) discard;
         vec4 o = screenColor(col, 1.0);
         gl_FragColor = vec4(o.rgb, a);
@@ -1137,8 +1143,9 @@ export class DemonSkullFx {
       const z = s.from.z * a + s.via.z * b + to.z * c + Math.cos(s.seed * 2 + s.t * 11) * 0.18 * (1 - e);
       if (dt > 0) {
         // Hodet lyser blekt, og halen blir hengende igjen som blågrønn røyk
-        this.wisps.spawn({ x, y, z, vx: rnd(-0.2, 0.2), vy: rnd(-0.1, 0.4), vz: rnd(-0.2, 0.2), drag: 1, life: 0.34, size: s.size * 0.9, grow: s.size * 0.25, color: C.soulPale, cover: 0.45, glow: 1 });
-        this.wisps.spawn({ x: x + rnd(-0.08, 0.08), y: y + rnd(-0.08, 0.08), z: z + rnd(-0.08, 0.08), vx: rnd(-0.3, 0.3), vy: rnd(0, 0.5), vz: rnd(-0.3, 0.3), drag: 1, life: rnd(0.4, 0.75), size: s.size * 0.7, grow: s.size * 0.2, color: Math.random() < 0.5 ? C.soul : C.soulDeep, cover: 0.5, glow: 1 });
+        this.wisps.spawn({ x, y, z, vx: rnd(-0.2, 0.2), vy: rnd(-0.1, 0.4), vz: rnd(-0.2, 0.2), drag: 1, life: 0.34, size: s.size * 0.9, grow: s.size * 0.25, color: C.soul, cover: 0.45, glow: 1 });
+        this.wisps.spawn({ x, y, z, vx: 0, vy: 0, vz: 0, drag: 1, life: 0.16, size: s.size * 0.4, grow: 0, color: C.soulPale, cover: 0.3, glow: 1 });
+        this.wisps.spawn({ x: x + rnd(-0.08, 0.08), y: y + rnd(-0.08, 0.08), z: z + rnd(-0.08, 0.08), vx: rnd(-0.3, 0.3), vy: rnd(0, 0.5), vz: rnd(-0.3, 0.3), drag: 1, life: rnd(0.4, 0.75), size: s.size * 0.7, grow: s.size * 0.2, color: Math.random() < 0.3 ? C.soul : C.soulDeep, cover: 0.5, glow: 1 });
         if (Math.random() < 0.5) this.glints.spawn({ x, y, z, vx: rnd(-0.6, 0.6), vy: rnd(-0.3, 0.8), vz: rnd(-0.6, 0.6), drag: 1.5, life: rnd(0.25, 0.5), size: rnd(0.04, 0.09), color: pick([C.soul, C.soulPale]) });
       }
       if (k >= 1) {

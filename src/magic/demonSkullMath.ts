@@ -52,16 +52,18 @@ export const DEMON_SKULL = tune('spells', 'DEMON_SKULL', {
   hoverUp: 2.55,
   /** Skallen svever så langt bak deg (m). */
   hoverBack: 0.25,
+  /** Så mye er skallen vridd inn mot deg mens den svever (radianer), så du ser ansiktet og ikke bakhodet. */
+  hoverTurn: 0.95,
   /** Hvor fort skallen tar deg igjen når du løper (høyere = tettere på). */
   follow: 3.2,
   /** Riften åpner seg så høyt over offeret (m). */
   riftUp: 2.3,
   /** Et lite offer: slimklatter, edderkoppunger og små slim. */
-  small: { target: 400, splash: 250, splashRadius: 4, skullSize: 0.5 } as SkullStats,
+  small: { target: 400, splash: 250, splashRadius: 4, skullSize: 0.42 } as SkullStats,
   /** Et middels offer: biller, edderkopper og store slim. */
-  medium: { target: 550, splash: 350, splashRadius: 5, skullSize: 0.66 } as SkullStats,
+  medium: { target: 550, splash: 350, splashRadius: 5, skullSize: 0.54 } as SkullStats,
   /** Et stort offer: troll, Leshy, Glutton og elites. */
-  large: { target: 750, splash: 480, splashRadius: 6, skullSize: 0.9 } as SkullStats,
+  large: { target: 750, splash: 480, splashRadius: 6, skullSize: 0.7 } as SkullStats,
 });
 
 /** Tidslinja for ofringen og angrepet (sekunder). Dette er animasjon, ikke balanse. */

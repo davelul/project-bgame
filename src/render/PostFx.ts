@@ -606,7 +606,9 @@ export class PostFx {
           // Fargene tappes ut av verden, men det blodrøde og sjelenes blågrønne står igjen
           float l4 = dot(col, vec3(0.2126, 0.7152, 0.0722));
           float red = smoothstep(0.08, 0.32, col.r - max(col.g, col.b));
-          float teal = smoothstep(0.06, 0.22, min(col.g, col.b) - col.r) * smoothstep(0.25, 0.6, min(col.g, col.b));
+          // Himmelblått er ikke sjelefarge: grønt må veie minst like tungt som blått
+          float teal = smoothstep(0.06, 0.22, min(col.g, col.b) - col.r) * smoothstep(0.25, 0.6, min(col.g, col.b))
+            * smoothstep(-0.02, 0.06, col.g - col.b * 0.92);
           vec3 grey = vec3(l4) * vec3(0.86, 0.84, 0.92);
           col = mix(col, grey, uDemon.x * (1.0 - max(red, teal)));
           vec2 dv = vUv - 0.5;
