@@ -35,8 +35,11 @@ describe('trylleformler', () => {
     // Gravity Crush er en hovedformel og får fjerde plass i hjulet
     expect(b.select(3)).toBe(true);
     expect(b.current.id).toBe('gravityCrush');
+    // Demon Skull er også en hovedformel, på femte plass
+    expect(b.select(4)).toBe(true);
+    expect(b.current.id).toBe('demonSkull');
     expect(b.select(2)).toBe(true);
-    expect(WHEEL_SPELL_INDICES).toEqual([0, 1, 2, 3]);
+    expect(WHEEL_SPELL_INDICES).toEqual([0, 1, 2, 3, 4]);
     expect(b.selectWheel(0)).toBe(true);
     expect(b.current.id).toBe('force');
   });

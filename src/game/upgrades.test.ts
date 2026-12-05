@@ -275,6 +275,14 @@ describe('valgkortene (Modell 1 + Common/Rare/Epic)', () => {
     expect(upgradeText('chainSpark', 'cooldown', 'common')).toContain('shorter cooldown');
   });
 
+  it('Demon Skull: kortene gir skade, større smell og kortere tid mellom smellene, og den er en hovedformel', () => {
+    expect(SPELL_UPGRADES.demonSkull).toEqual(['damage', 'area', 'cooldown']);
+    expect(isPassive('demonSkull')).toBe(false);
+    expect(upgradeText('demonSkull', 'cooldown', 'common')).toContain('less time between skull explosions');
+    expect(upgradeText('demonSkull', 'area', 'common')).toContain('bigger skull explosions');
+    expect(upgradeText('demonSkull', 'damage', 'common')).toContain('skull explosion damage');
+  });
+
   it('Root Spikes: kortene gir skade, større område og kortere ventetid, og den er passiv', () => {
     expect(SPELL_UPGRADES.rootSpikes).toEqual(['damage', 'area', 'cooldown']);
     expect(isPassive('rootSpikes')).toBe(true);
