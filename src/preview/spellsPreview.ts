@@ -815,7 +815,7 @@ const CAMS: Record<Cam, { label: string; pos: [number, number, number]; target: 
   gravity: { label: 'Gravity Crush', pos: [-0.46, 2.3, 3.52], target: [6.2, 3.0, -7.0], fov: 58 },
   gravityWide: { label: 'Gravity Crush (wide)', pos: [-7.5, 6.5, 8.5], target: [4.8, 2.4, -7.2], fov: 50 },
   skull: { label: 'Demon Skull (in game)', pos: [1.0, 2.9, 5.6], target: [0.2, 1.7, -5.5], fov: 55 },
-  skullFace: { label: 'Demon Skull (face)', pos: [-2.6, 2.3, -4.2], target: [-0.9, 2.45, 0.1], fov: 40 },
+  skullFace: { label: 'Demon Skull (face)', pos: [-0.75, 2.5, -1.15], target: [1.45, 2.5, 0.2], fov: 38 },
   skullWide: { label: 'Demon Skull (wide)', pos: [-11, 7, 6], target: [0.5, 1.2, -7], fov: 48 },
 };
 let cam: Cam = 'side';

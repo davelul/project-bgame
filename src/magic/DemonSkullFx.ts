@@ -23,7 +23,7 @@ import * as THREE from 'three';
 import { glowTexture } from '../player/apprentice/textures';
 import type { DemonSkull } from './DemonSkull';
 import { DEMON_SKULL, SKULL_T, type SkullPose } from './demonSkullMath';
-import { buildSkull, FIRE_RAMP_GLSL, SIGIL_GLSL, SKULL_BROW, SKULL_EYES, SKULL_HINGE, SKULL_MOUTH, SKULL_NECK, SKULL_WIDTH, type SkullModel } from './demonSkullModel';
+import { buildSkull, loadSkull, FIRE_RAMP_GLSL, SIGIL_GLSL, SKULL_BROW, SKULL_EYES, SKULL_HINGE, SKULL_MOUTH, SKULL_NECK, SKULL_WIDTH, type SkullModel } from './demonSkullModel';
 import { Glints } from './paintFx';
 
 const C = {
@@ -808,6 +808,8 @@ export class DemonSkullFx {
 
   constructor(private readonly groundAt: (x: number, z: number) => number) {
     this.group.name = 'demon-skull-fx';
+    // Modellen hentes med en gang, så den er klar lenge før første ofring
+    void loadSkull().catch((e: unknown) => console.warn('Demon Skull: fikk ikke hentet modellen', e));
     this.rig.visible = false;
     this.group.add(this.rig);
     for (const s of [this.markSigil, this.brandSigil, this.gazeSigil, this.ghostSigil, this.roarRing, this.rift]) {
@@ -831,10 +833,11 @@ export class DemonSkullFx {
     for (const b of this.blasts) this.group.add(b.group);
   }
 
-  /** Flatene til skallen lages første gang den trengs (det tar et øyeblikk). */
+  /** Skallen settes sammen første gang den trengs (modellen hentes så snart formelen finnes). */
   warmup(): void {
     if (this.model) return;
     this.model = buildSkull();
+    if (!this.model) return;
     this.rig.add(this.model.root);
     for (let i = 0; i < 2; i++) {
       const m = new THREE.Mesh(QUAD, eyeMaterial(i * 3.7 + 1));
@@ -996,8 +999,10 @@ export class DemonSkullFx {
         // Litt mot kameraet, så flammen slikker over brynet
         e.position.addScaledVector(this.tmp, -0.16 * size);
         e.quaternion.copy(camera.quaternion);
-        const s = size * (0.62 + 0.2 * Math.min(eyeK, 2));
+        const s = size * (0.46 + 0.16 * Math.min(eyeK, 2));
         e.scale.set(s, s * 1.5, 1);
+        // Pupillen står under midten av flammen: løft flammen så pupillen sitter i øyehulen
+        e.position.addScaledVector(this.tmp2.set(0, 1, 0).transformDirection(camera.matrixWorld), s * 0.3);
         const u = (e.material as THREE.ShaderMaterial).uniforms;
         u.uK!.value = eyeK;
         u.uTime!.value = time;

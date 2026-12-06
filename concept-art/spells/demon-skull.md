@@ -13,7 +13,7 @@
 - Skallen er **permanent** når den først er tilkalt.
 - Den sprenger et mål **hvert 10. sekund** («ganske sjeldent i starten»), og smellet skader alle rundt målet. Ventetiden kan kortes ned med oppgraderingskort.
 - **Størrelsen på offeret bestemmer styrken på smellene** (skade og rekkevidde), ikke hvor ofte det smeller.
-- Den ferdige 3D-skallen lages i Meshy fra ark 1. Skallen i koden nå er midlertidig og bygget for hånd i `demonSkullModel.ts`. Når Meshy-filen kommer er det bare flatene i den fila som byttes; kjeven må være en egen del.
+- 3D-skallen er laget av Petter i Meshy fra ark 1 (teksturmodus N1, bare fargekart). `scripts/prepare-demon-skull.mjs` gjør den klar: kjeven skjæres løs i kjeveleddene, modellen forenkles fra 930 000 til 42 000 trekanter, og fargekartet krympes. Resultatet er `public/models/demon-skull.glb` (2 MB). Originalen på 35 MB ligger ikke i repoet.
 
 ## Utseende
 
