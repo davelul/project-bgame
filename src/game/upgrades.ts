@@ -72,6 +72,8 @@ export const SPELL_UPGRADES: Record<SpellId, readonly UpgradeKind[]> = {
   fire: ['damage', 'area', 'count', 'cooldown', 'charge'],
   solarBeam: ['damage', 'area', 'duration', 'cooldown'],
   gravityCrush: ['damage', 'area', 'cooldown'],
+  // Ventetiden gjelder både tiden mellom smellene og tiden før du kan ofre på nytt
+  demonSkull: ['damage', 'area', 'cooldown'],
   shield: ['strength', 'pulse', 'area', 'cooldown'],
   teleport: ['range', 'damage', 'area', 'cooldown', 'charges'],
   slimePulse: ['damage', 'area', 'cooldown'],
@@ -517,7 +519,7 @@ export function upgradeText(id: SpellId, kind: UpgradeKind, rarity: Rarity = 'co
   }
   if (kind === 'charges') return '+1 Blink charge';
   if (kind === 'strength') return `+${pct(v)}% Shield HP`;
-  if (kind === 'damage') return id === 'teleport' ? `+${pct(v)}% rift implosion damage` : `+${pct(v)}% damage`;
+  if (kind === 'damage') return id === 'teleport' ? `+${pct(v)}% rift implosion damage` : id === 'demonSkull' ? `+${pct(v)}% skull explosion damage` : `+${pct(v)}% damage`;
   if (kind === 'area')
     return id === 'shield'
       ? `+${pct(v)}% bigger Shatter Nova`
@@ -527,12 +529,14 @@ export function upgradeText(id: SpellId, kind: UpgradeKind, rarity: Rarity = 'co
           ? `+${pct(v)}% wider & longer beam`
           : id === 'gravityCrush'
             ? `+${pct(v)}% wider zone`
+            : id === 'demonSkull'
+              ? `+${pct(v)}% bigger skull explosions`
             : id === 'arcaneOrbs'
               ? `+${pct(v)}% wider orbit & bigger orbs`
               : id === 'rootSpikes'
                 ? `+${pct(v)}% wider patch of roots`
                 : `+${pct(v)}% bigger blast & AoE`;
-  if (kind === 'cooldown') return `${pct(v)}% shorter cooldown`;
+  if (kind === 'cooldown') return id === 'demonSkull' ? `${pct(v)}% less time between skull explosions` : `${pct(v)}% shorter cooldown`;
   if (kind === 'charge') return `${pct(v)}% faster charge time`;
   if (kind === 'duration') return `Lasts ${pct(v)}% longer`;
   if (kind === 'recharge') return `Recharges ${pct(v)}% faster`;

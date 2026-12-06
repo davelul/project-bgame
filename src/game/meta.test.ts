@@ -163,6 +163,15 @@ describe('oppgraderingstreet (Damage | Survival | Utility)', () => {
     expect(metaBonus(m).spells).toContain('chainSpark');
   });
 
+  it('målet «hold ut i 7 minutter» låser opp Demon Skull', () => {
+    const m = newMeta();
+    expect(metaBonus(m).spells).not.toContain('demonSkull');
+    expect(goalFor('demonSkull')?.id).toBe('survive7');
+    expect(claimGoals(m, { time: 400, level: 3, elites: 0, bosses: [] }).map((g) => g.id)).not.toContain('survive7');
+    expect(claimGoals(m, { time: 420, level: 3, elites: 0, bosses: [] }).map((g) => g.id)).toContain('survive7');
+    expect(metaBonus(m).spells).toContain('demonSkull');
+  });
+
   it('målet «slå en elite» låser opp Root Spikes', () => {
     const m = newMeta();
     expect(metaBonus(m).spells).not.toContain('rootSpikes');

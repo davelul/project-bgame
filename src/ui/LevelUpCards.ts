@@ -23,6 +23,7 @@ const SPELL_TEXT: Record<SpellId, string> = {
   fire: 'A heavy fireball that erupts in a massive explosion and leaves the ground burning',
   solarBeam: 'Hold click to channel and sweep a piercing beam of solar light through enemies',
   gravityCrush: 'Click where the ring glows: every monster inside floats up weightless, then slams into the ground',
+  demonSkull: 'Aim at a monster and click to sacrifice it: a demon skull follows you for the rest of the run and blows up a monster every 10 seconds. A bigger sacrifice makes stronger explosions',
   shield: 'Quick-cast [Q]: Arcane shield with 0.5s Perfect Parry and Shatter Nova blast',
   teleport: 'Hold [E] & release: Phase Blink with landing speed boost and imploding rift',
   slimePulse: 'Passive: every few seconds a slimy ring bursts out around you, hurting, pushing and slowing monsters',

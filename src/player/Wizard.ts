@@ -14,6 +14,7 @@ const CASTS: Record<string, CastKind> = {
   cut: 'cut',
   meteor: 'slam',
   gravityCrush: 'thrust',
+  demonSkull: 'claw',
   void: 'claw',
 };
 

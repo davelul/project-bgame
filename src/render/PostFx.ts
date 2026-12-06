@@ -217,9 +217,26 @@ export class GravityLook {
   }
 }
 
+/**
+ * Demon Skull (se magic/DemonSkull): under ofringen tappes fargene ut av
+ * verden (blodrødt og sjelenes blågrønne beholdes), bildet mørkner et
+ * øyeblikk i hvert smell, og et blodrødt blaff ligger i kantene.
+ */
+export class DemonLook {
+  on = false;
+  /** Fargene tappes ut (0–1). */
+  drain = 0;
+  /** Bildet mørkner (0–1). */
+  dark = 0;
+  /** Blodrødt blaff (0–1). */
+  flash = 0;
+}
+
 export class PostFx {
   /** Gravity Crush, styrt av magien. */
   readonly gravity = new GravityLook();
+  /** Demon Skull, styrt av magien. */
+  readonly demon = new DemonLook();
   /** Dimensjonskuttet, styrt av magien. */
   readonly rift = new RiftLook();
   /** Ultimaten Eclipse, styrt av magien. */
@@ -355,6 +372,8 @@ export class PostFx {
       uniform vec4 uGravA;
       uniform vec4 uGravB;
       uniform vec4 uGravC;
+      // Demon Skull: [farger tappes, mørke, blaff, på]
+      uniform vec4 uDemon;
       varying vec2 vUv;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       float rnoise(vec2 p) {
@@ -583,6 +602,22 @@ export class PostFx {
           float fr = length(fp) / max(uGravA.x, 0.02);
           col += uGravB.y * vec3(0.8, 0.66, 1.0) * (0.08 + 0.36 * exp(-fr * fr * 0.55));
         }
+        if (uDemon.w > 0.5) {
+          // Fargene tappes ut av verden, men det blodrøde og sjelenes blågrønne står igjen
+          float l4 = dot(col, vec3(0.2126, 0.7152, 0.0722));
+          float red = smoothstep(0.08, 0.32, col.r - max(col.g, col.b));
+          // Himmelblått er ikke sjelefarge: grønt må veie minst like tungt som blått
+          float teal = smoothstep(0.06, 0.22, min(col.g, col.b) - col.r) * smoothstep(0.25, 0.6, min(col.g, col.b))
+            * smoothstep(-0.02, 0.06, col.g - col.b * 0.92);
+          vec3 grey = vec3(l4) * vec3(0.86, 0.84, 0.92);
+          col = mix(col, grey, uDemon.x * (1.0 - max(red, teal)));
+          vec2 dv = vUv - 0.5;
+          float rim = smoothstep(0.08, 0.75, dot(dv, dv) * 2.0);
+          col *= 1.0 - uDemon.x * 0.45 * rim;
+          // Smellet: bildet mørkner et blunk, og kantene blør rødt
+          col *= 1.0 - uDemon.y * (0.3 + 0.35 * rim);
+          col += uDemon.z * vec3(0.5, 0.02, 0.05) * (0.06 + 0.5 * rim);
+        }
         // Ørlite støy, så himmelen ikke får striper i de myke overgangene
         col += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
         gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -612,6 +647,7 @@ export class PostFx {
       uGravA: { value: new THREE.Vector4() },
       uGravB: { value: new THREE.Vector4(0, 0, 0, 1) },
       uGravC: { value: new THREE.Vector4() },
+      uDemon: { value: new THREE.Vector4() },
     },
   );
 
@@ -683,7 +719,8 @@ export class PostFx {
     const ecl = this.eclipse;
     // Kuttet tegnes i etterbehandlingen, så den kjøres så lenge det varer, også når den ellers er av
     const grav = this.gravity;
-    if (!this.level.post && !rift.on && !ecl.on && !grav.on) {
+    const demon = this.demon;
+    if (!this.level.post && !rift.on && !ecl.on && !grav.on && !demon.on) {
       r.setRenderTarget(null);
       r.render(scene, camera);
       return;
@@ -761,6 +798,7 @@ export class PostFx {
     (u.uGravA.value as THREE.Vector4).set(grav.widthBase, grav.widthTop, grav.bend, grav.on ? 1 : 0);
     (u.uGravB.value as THREE.Vector4).set(grav.smear, grav.flash, grav.time % 600, grav.flow);
     (u.uGravC.value as THREE.Vector4).set(grav.shock, grav.shockAmount, grav.tilt, 0);
+    (u.uDemon.value as THREE.Vector4).set(demon.drain, demon.dark, demon.flash, demon.on ? 1 : 0);
     this.draw(this.final, null);
     r.autoClear = autoClear;
   }

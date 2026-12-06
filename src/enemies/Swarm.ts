@@ -9,6 +9,7 @@ import { segmentPointDistanceSq } from '../magic/solarBeamMath';
 import { pullAccel, VOID } from '../magic/voidMath';
 import { FIRE_GROUND } from '../magic/fireGroundMath';
 import { floatHeight, inZone } from '../magic/gravityMath';
+import { nearRay } from '../magic/demonSkullMath';
 import { blastDamage, inStroke, MONSTERS, type Vec3 } from './monsterMath';
 import { curve, tube } from '../player/apprentice/build';
 import { solidPaint } from '../world/painted/paint';
@@ -564,6 +565,74 @@ export class Swarm {
     }
     for (const i of hit) if (this.hp[i]! <= 0) this.kill(i);
     return hit.length;
+  }
+
+  /**
+   * Demon Skull peker ut et offer: sverm-monsteret som ligger nærmest
+   * siktelinja fra `pos` langs `dir` (høyst `max` meter ut, og høyst `slack`
+   * meter fra linja, målt til kanten av monsteret). Svarer med nummeret, eller
+   * −1. `out.along` og `out.off` er hvor langt ut og hvor langt til siden det
+   * ligger.
+   */
+  pick(pos: Vec3, dir: Vec3, max: number, slack: number, out: { along: number; off: number }): number {
+    let best = -1;
+    let bestScore = Infinity;
+    const mx = pos.x + dir.x * max * 0.5;
+    const mz = pos.z + dir.z * max * 0.5;
+    const near = { along: 0, off: 0 };
+    this.hash.query(mx, mz, max * 0.5 + slack + 1, (i) => {
+      if (this.slot[i]! < 0) return;
+      const r = this.spec(i).radius * this.size[i]!;
+      if (!nearRay(pos.x, pos.y, pos.z, dir.x, dir.y, dir.z, max, this.px[i]!, this.centreY(i), this.pz[i]!, near)) return;
+      const off = Math.max(0, near.off - r);
+      if (off > slack) return;
+      // Det som ligger nærmest linja vinner; ellers det som er nærmest deg
+      const score = near.along + off * 8;
+      if (score >= bestScore) return;
+      best = i;
+      bestScore = score;
+      out.along = near.along;
+      out.off = off;
+    });
+    return best;
+  }
+
+  /** Der sverm-monster nummer `i` er nå (midten i `at`, størrelsen i `at.w`). False om det er borte. */
+  where(i: number, at: { x: number; y: number; z: number; w: number }): boolean {
+    if (i < 0 || this.slot[i]! < 0) return false;
+    at.x = this.px[i]!;
+    at.y = this.centreY(i);
+    at.z = this.pz[i]!;
+    at.w = this.spec(i).radius * this.size[i]!;
+    return true;
+  }
+
+  /** Hva slags sverm-monster nummer `i` er. */
+  kindOf(i: number): SwarmKind {
+    return SWARM_KIND_LIST[this.kind[i]!]!;
+  }
+
+  /** Holder sverm-monster nummer `i` fast i `seconds` sekunder (offeret til Demon Skull). */
+  hold(i: number, seconds: number): void {
+    if (i >= 0 && this.slot[i]! >= 0) this.rootT[i] = Math.max(this.rootT[i]!, seconds);
+  }
+
+  /**
+   * Demon Skull ofrer sverm-monster nummer `i`: det brenner opp uten å legge
+   * igjen noe (asken tegnes av formelen). Teller som slått, og gir erfaring
+   * som ellers. False om det allerede er borte.
+   */
+  sacrifice(i: number): boolean {
+    if (i < 0 || this.slot[i]! < 0) return false;
+    const kind = SWARM_KIND_LIST[this.kind[i]!]!;
+    const x = this.px[i]!;
+    const y = this.centreY(i);
+    const z = this.pz[i]!;
+    const maxHp = this.hpMax[i]!;
+    this.defeated++;
+    this.release(i);
+    this.onDeath?.(kind, x, y, z, maxHp);
+    return true;
   }
 
   /** Hvor mange sverm-monstre som er innenfor `radius` meter fra (`x`, `z`). */

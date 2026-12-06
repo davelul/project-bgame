@@ -31,6 +31,9 @@ import { ForceBlast } from '../magic/ForceBlast';
 import { SolarBeam } from '../magic/SolarBeam';
 import { AudioEngine } from '../audio/AudioEngine';
 import { GravitySounds } from '../audio/GravitySounds';
+import { DemonSkullSounds } from '../audio/DemonSkullSounds';
+import { DemonSkullSpell } from '../magic/DemonSkullSpell';
+import { blastInterval, type SkullTier } from '../magic/demonSkullMath';
 import { GravityCrush } from '../magic/GravityCrush';
 import { COLUMN_HEIGHT, GravityFx } from '../magic/GravityFx';
 import { GRAVITY, GRAVITY_T } from '../magic/gravityMath';
@@ -419,7 +422,7 @@ function populateZone(packed: boolean): void {
 let gravAim = -1;
 
 // --- Regissøren ---------------------------------------------------------------------
-type Spell = 'force' | 'forcePack' | 'fire' | 'firePack' | 'orbs' | 'spark' | 'roots' | 'fizzle' | 'cutSide' | 'cutDiagonal' | 'cutDown' | 'eclipse' | 'eclipseBreak' | 'solar' | 'gravity' | 'gravityPack';
+type Spell = 'force' | 'forcePack' | 'fire' | 'firePack' | 'orbs' | 'spark' | 'roots' | 'fizzle' | 'cutSide' | 'cutDiagonal' | 'cutDown' | 'eclipse' | 'eclipseBreak' | 'solar' | 'gravity' | 'gravityPack' | 'skull';
 const isGravity = () => spell === 'gravity' || spell === 'gravityPack';
 let spell: Spell = 'force';
 let running = false;
@@ -503,6 +506,89 @@ function spawnClumps(): void {
     }
   });
 }
+// --- Demon Skull: ofre et monster, og skallen sprenger flokken som kommer mot deg ----------
+const demonSounds = new DemonSkullSounds(audioEngine);
+/** Kort: ventetiden mellom smellene ganges med dette (forhåndsvisningen har en knapp for det). */
+let skullFast = true;
+let skullWide = false;
+/** Hvor stort det neste offeret er. */
+let skullNext: SkullTier = 'medium';
+const demon = new DemonSkullSpell(swarm, monsters, demonSounds, {
+  groundAt: () => 0,
+  damageMul: () => 1,
+  areaMul: () => (skullWide ? 1.6 : 1),
+  cooldownMul: () => (skullFast ? 0.45 : 1),
+  mods: () => undefined,
+  shake: (amount) => (skullShake = Math.max(skullShake, amount)),
+});
+scene.add(demon.fx.group);
+demon.fx.sun.copy(sunDirection);
+let skullShake = 0;
+const swarmDied = swarm.onDeath;
+swarm.onDeath = (kind, x, y, z, maxHp) => {
+  swarmDied?.(kind, x, y, z, maxHp);
+  demon.died(x, y, z);
+};
+const bigDied = monsters.onDeath;
+monsters.onDeath = (m, x, y, z) => {
+  bigDied?.(m, x, y, z);
+  demon.died(x, y, z);
+};
+/** Flokken samler seg her, et stykke foran magikeren, så du ser både den og skallen. */
+const LURE = new THREE.Vector3(0.5, 0, -8.5);
+/** Der offeret står, og hvor lenge han har siktet på det (−1 = sikter ikke). */
+const SKULL_AT = new THREE.Vector3(1.2, 0, -9.5);
+let skullAim = -1;
+/** Smell siden forrige ofring (etter noen ofrer han på nytt, så du ser den gamle brenne bort). */
+let skullBlasts = 0;
+const skullFrom = new THREE.Vector3();
+const skullDir = new THREE.Vector3();
+/** Flokken som kommer mot magikeren, i klynger så skallen har noe å velge mellom. */
+function spawnHorde(n: number): void {
+  const kinds = ['slimeling', 'spiderling', 'slimeling', 'beetle'] as const;
+  for (let c = 0; c < n; c++) {
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.6;
+    const d = 9 + Math.random() * 8;
+    const cx = LURE.x + Math.cos(a) * d;
+    const cz = LURE.z + Math.sin(a) * d;
+    const m = 4 + Math.floor(Math.random() * 5);
+    for (let i = 0; i < m; i++) swarm.spawn(kinds[(c + i) % kinds.length]!, cx + (Math.random() - 0.5) * 3.4, 0, cz + (Math.random() - 0.5) * 3.4, 1);
+  }
+}
+/** Setter ut offeret: en slimklatt (lite), en edderkopp (middels) eller et troll (stort). */
+function spawnVictim(): void {
+  const at = SKULL_AT.clone().setY(0.1);
+  if (skullNext === 'large') monsters.spawnTroll(TROLL_SKINS[0]!, at, Math.random);
+  else if (skullNext === 'medium') monsters.spawnSpider(SPIDER_COLORS[0]!, at, Math.random);
+  else swarm.spawn('slimeling', at.x, 0, at.z, 1);
+}
+function directSkull(dt: number, real: number): void {
+  if (spell !== 'skull') return;
+  const skull = demon.skull;
+  if (swarm.countNear(LURE.x, LURE.z, 22) < 26) spawnHorde(3);
+  if (again <= 0 && skullAim < 0 && !skull.busy && (!skull.out || skullBlasts >= 4)) {
+    spawnVictim();
+    skullAim = 0;
+    skullBlasts = 0;
+  }
+  if (skullAim >= 0) {
+    skullAim += dt;
+    // Han sikter på offeret (seglet lyser over det), og så ofrer han det
+    who.model.joints.spine.getWorldPosition(skullFrom);
+    skullFrom.y += 0.4;
+    skullDir.set(SKULL_AT.x, skullNext === 'large' ? 1.6 : 0.45, SKULL_AT.z).sub(skullFrom).normalize();
+    const found = skullAim > 0.25 && demon.aim(skullFrom, skullDir);
+    if (skullAim > 1.1 && found && demon.cast(HOME.x, HOME.z)) {
+      who.cast('claw');
+      skullAim = -1;
+      again = 1;
+    } else if (skullAim > 3) skullAim = -1;
+  }
+  const before = skull.sinceBlast;
+  demon.update(dt, real, true, HOME.x, 0, HOME.z, Math.PI, camera);
+  if (before < 0 && skull.sinceBlast >= 0) skullBlasts++;
+}
+
 const chest = new THREE.Vector3();
 const tip = new THREE.Vector3();
 const palm = new THREE.Vector3();
@@ -626,6 +712,7 @@ function direct(dt: number, real: number): void {
   who.model.joints.spine.getWorldPosition(chest);
   eclipseFx.update(eclipse.phase === 'idle' ? ECLIPSE_T.end + 2 : eclipse.t, dt, camera, chest);
   directGravity(dt, real);
+  directSkull(dt, real);
   who.setLoop(running ? 'run' : 'idle');
 }
 /** Gravity Crush: han sikter (ringen lyser), kaster, og resten går av seg selv. */
@@ -714,7 +801,7 @@ controls.enableDamping = true;
 controls.minDistance = 0.6;
 controls.maxDistance = 40;
 controls.maxPolarAngle = Math.PI * 0.52;
-type Cam = 'game' | 'behind' | 'side' | 'around' | 'wide' | 'close' | 'impact' | 'front' | 'valley' | 'gravity' | 'gravityWide';
+type Cam = 'game' | 'behind' | 'side' | 'around' | 'wide' | 'close' | 'impact' | 'front' | 'valley' | 'gravity' | 'gravityWide' | 'skull' | 'skullFace' | 'skullWide';
 const CAMS: Record<Cam, { label: string; pos: [number, number, number]; target: [number, number, number]; fov?: number }> = {
   behind: { label: 'Behind (in game)', pos: [0.9, 2.5, 4.6], target: [0, 1.5, -4] },
   side: { label: 'Side', pos: [-12, 2.6, -4.8], target: [0, 1.2, -4.9] },
@@ -727,6 +814,9 @@ const CAMS: Record<Cam, { label: string; pos: [number, number, number]; target: 
   valley: { label: 'Valley (wide)', pos: [-46, 14, 10], target: [0, 10, -28] },
   gravity: { label: 'Gravity Crush', pos: [-0.46, 2.3, 3.52], target: [6.2, 3.0, -7.0], fov: 58 },
   gravityWide: { label: 'Gravity Crush (wide)', pos: [-7.5, 6.5, 8.5], target: [4.8, 2.4, -7.2], fov: 50 },
+  skull: { label: 'Demon Skull (in game)', pos: [1.0, 2.9, 5.6], target: [0.2, 1.7, -5.5], fov: 55 },
+  skullFace: { label: 'Demon Skull (face)', pos: [-0.75, 2.5, -1.15], target: [1.45, 2.5, 0.2], fov: 38 },
+  skullWide: { label: 'Demon Skull (wide)', pos: [-11, 7, 6], target: [0.5, 1.2, -7], fov: 48 },
 };
 let cam: Cam = 'side';
 function setCam(c: Cam): void {
@@ -799,8 +889,18 @@ const choose = (name: Spell) => {
   if (grav && cam !== 'gravity' && cam !== 'gravityWide') setCam('gravity');
   if (!grav && (cam === 'gravity' || cam === 'gravityWide')) setCam('side');
   fireGround.clear();
+  // Demon Skull: flokken kommer mot magikeren, sett bak skulderen som i spillet
+  const sk = name === 'skull';
+  const skCam = cam === 'skull' || cam === 'skullFace' || cam === 'skullWide';
+  demon.reset();
+  skullAim = -1;
+  skullBlasts = 0;
+  if (sk && !skCam) setCam('skull');
+  if (!sk && skCam) setCam('side');
+  if (sk) spawnHorde(7);
   // Arcane Orbs: monstrene går mot magikeren (uten å skade ham), så kulene har noe å treffe
-  swarmWorld.playerAlive = name === 'orbs' || name === 'roots';
+  swarmWorld.playerAlive = name === 'orbs' || name === 'roots' || sk;
+  swarmWorld.player = sk ? LURE : HOME;
   if (name === 'orbs') {
     spawnRing(14);
     if (cam !== 'around' && cam !== 'behind') setCam('around');
@@ -814,7 +914,7 @@ const choose = (name: Spell) => {
     spawnClumps();
     rootsT = 0.8;
     if (cam !== 'wide' && cam !== 'around' && cam !== 'behind') setCam('wide');
-  } else if (cam === 'around' || cam === 'wide') setCam('side');
+  } else if (!sk && (cam === 'around' || cam === 'wide')) setCam('side');
   if (name === 'firePack' || name === 'forcePack') {
     spawnPack();
     if (cam !== 'side' && cam !== 'behind') setCam('side');
@@ -838,6 +938,7 @@ const KEYS: [string, Spell, string][] = [
   ['9', 'solar', 'Solar Beam'],
   ['g', 'gravity', 'Gravity Crush'],
   ['h', 'gravityPack', 'Gravity Crush: swarm'],
+  ['k', 'skull', 'Demon Skull'],
 ];
 for (const [key, name, label] of KEYS) {
   const b = button('', () => spell === name, () => choose(name));
@@ -874,6 +975,21 @@ section(
   button('8 jumps', () => sparkCards === 4, () => (sparkCards = 4)),
 );
 section('Root Spikes', button('Wide patch', () => rootsWide, () => (rootsWide = !rootsWide)));
+const resacrifice = (tier: SkullTier) => {
+  skullNext = tier;
+  if (spell === 'skull') {
+    skullBlasts = 99;
+    again = 0;
+  }
+};
+section(
+  'Demon Skull',
+  button('Small sacrifice', () => skullNext === 'small', () => resacrifice('small')),
+  button('Medium sacrifice', () => skullNext === 'medium', () => resacrifice('medium')),
+  button('Large sacrifice', () => skullNext === 'large', () => resacrifice('large')),
+  button(`Blast every ${blastInterval(0.45).toFixed(1)} s (cards)`, () => skullFast, () => (skullFast = !skullFast)),
+  button('Bigger blast (cards)', () => skullWide, () => (skullWide = !skullWide)),
+);
 panel.append(stats);
 const hint = document.createElement('small');
 hint.textContent = 'Drag to look around, scroll to zoom, right-drag to move. The spell is cast again by itself.';
@@ -893,7 +1009,7 @@ window.addEventListener('resize', () => {
 let fixed = 0;
 function step(real: number): void {
   // Verden går sakte mens kuttet henger
-  const dt = real * cutMagic.timeScale * eclipse.timeScale * gravity.timeScale;
+  const dt = real * cutMagic.timeScale * eclipse.timeScale * gravity.timeScale * demon.timeScale;
   paintUniforms.uTime.value += dt;
   (sky.material as THREE.ShaderMaterial).uniforms.uTime!.value += dt;
   direct(dt, real);
@@ -1049,6 +1165,20 @@ function frame(): void {
   if (cutMagic.visible && post.rift.aim(camera, CUT_EYE, cutA, cutB)) cutMagic.apply(post.rift);
   else post.rift.on = false;
   applyGravityLook(real);
+  // Demon Skull: fargene tappes ut under ofringen, og smellene rister og mørkner bildet
+  const dl = post.demon;
+  const ds = demon.fx.screen;
+  dl.on = spell === 'skull' && (ds.drain > 0.002 || ds.dark > 0.002 || ds.flash > 0.002);
+  dl.drain = ds.drain;
+  dl.dark = ds.dark;
+  dl.flash = ds.flash;
+  if (skullShake > 0.001) {
+    const sh = skullShake * skullShake * 0.05;
+    camera.rotateX(sh * Math.sin(clock.elapsedTime * 61));
+    camera.rotateY(sh * Math.sin(clock.elapsedTime * 47 + 1));
+    skullShake *= Math.exp(-real * 7);
+    camera.updateMatrixWorld();
+  }
   audioEngine.updateListener(camera);
   post.render(scene, camera, SUN);
   frames++;
@@ -1068,6 +1198,13 @@ frame();
 (window as unknown as { __preview: unknown }).__preview = {
   camera, controls, scene, renderer, who, monsters, swarm, ready: true,
   rootsAt: () => rootsAt,
+  demon,
+  skull: (tier: SkullTier, fast = true, wide = false) => {
+    skullNext = tier;
+    skullFast = fast;
+    skullWide = wide;
+    refresh();
+  },
   roots: (wide: boolean) => {
     rootsWide = wide;
     refresh();

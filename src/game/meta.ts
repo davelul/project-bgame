@@ -299,7 +299,7 @@ export const GOALS: readonly GoalDef[] = tune('talents', 'GOALS', [
   { id: 'level10', name: 'Reach level 10 in one run', kind: 'level', need: 10, points: 1, unlocks: 'chainSpark' },
   { id: 'elite', name: 'Defeat an elite', kind: 'elites', need: 1, points: 1, unlocks: 'rootSpikes' },
   { id: 'survive5', name: 'Hold out for 5 minutes', kind: 'time', need: 300, points: 1, unlocks: 'gravityCrush' },
-  { id: 'survive7', name: 'Hold out for 7 minutes', kind: 'time', need: 420, points: 1 },
+  { id: 'survive7', name: 'Hold out for 7 minutes', kind: 'time', need: 420, points: 1, unlocks: 'demonSkull' },
   { id: 'survive10', name: 'Hold out for 10 minutes', kind: 'time', need: 600, points: 1 },
   { id: 'boss0', name: `Beat ${BOSSES[0]?.name ?? 'the first boss'}`, kind: 'boss', need: 0, points: 3 },
   { id: 'boss1', name: `Beat ${BOSSES[1]?.name ?? 'the second boss'}`, kind: 'boss', need: 1, points: 3 },

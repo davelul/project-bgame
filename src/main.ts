@@ -33,6 +33,8 @@ import { SolarBeam } from './magic/SolarBeam';
 import { SOLAR_BEAM, solarCooldown } from './magic/solarBeamMath';
 import { SolarBeamSounds } from './audio/SolarBeamSounds';
 import { GravitySounds } from './audio/GravitySounds';
+import { DemonSkullSounds } from './audio/DemonSkullSounds';
+import { DemonSkullSpell } from './magic/DemonSkullSpell';
 import { GravityCrush } from './magic/GravityCrush';
 import { COLUMN_HEIGHT, GravityFx } from './magic/GravityFx';
 import { GRAVITY, GRAVITY_T } from './magic/gravityMath';
@@ -734,6 +736,10 @@ async function main(): Promise<void> {
   let castGravity = (): boolean => false;
   /** Rydder bort Gravity Crush (ny runde, eller runden er over). Settes lenger ned. */
   let resetGravity = (): void => {};
+  /** Ofrer monsteret du sikter på til Demon Skull (settes lenger ned). Gir true om det ble ofret. */
+  let castDemon = (): boolean => false;
+  /** Rydder bort demonskallen (ny runde). Settes lenger ned. */
+  let resetDemon = (): void => {};
   /** Begynner å kanalisere Eclipse (settes lenger ned). */
   let beginEclipse = (): void => {};
 
@@ -815,6 +821,10 @@ async function main(): Promise<void> {
       case 'gravityCrush':
         // Sonen ligger der ringen lyser (se updateGravity)
         cast = castGravity();
+        break;
+      case 'demonSkull':
+        // Monsteret seglet lyser over blir ofret (se updateDemon)
+        cast = castDemon();
         break;
       case 'meteor':
         cast = meteor.call(player.feet);
@@ -1663,6 +1673,7 @@ async function main(): Promise<void> {
     stopEclipse();
     stopSolarBeam(true);
     resetGravity();
+    resetDemon();
     shield.lower(false, true);
     teleportAiming = false;
     teleportCanceled = true;
@@ -1697,6 +1708,7 @@ async function main(): Promise<void> {
     fireGround.clear();
     stopSolarBeam(true);
     resetGravity();
+    resetDemon();
     if (solarIndex >= 0) spells.setCooldown(solarIndex, 0);
     shield.lower(false, true);
     spells.setCooldown(shieldIndex, 0);
@@ -1743,6 +1755,7 @@ async function main(): Promise<void> {
     fireGround.clear();
     stopSolarBeam(true);
     resetGravity();
+    resetDemon();
     if (solarIndex >= 0) spells.setCooldown(solarIndex, 0);
     shield.lower(false, true);
     spells.setCooldown(shieldIndex, 0);
@@ -1870,6 +1883,59 @@ async function main(): Promise<void> {
       }
     } else g.on = false;
     if (playing) loop.timeScale *= gravity.timeScale;
+  }
+  // Demon Skull: seglet lyser over monsteret du sikter på. Klikk, og det ofres: en
+  // demonskalle kommer ut av en rift, følger deg resten av runden og sprenger monstre.
+  const demon = new DemonSkullSpell(swarm, monsters, new DemonSkullSounds(audio), {
+    groundAt: (x, z) => forest.terrain.heightAt(x, z),
+    damageMul: () => damageMul(build, 'demonSkull') * bonus.damageMul,
+    areaMul: () => areaMul(build, 'demonSkull') * bonus.areaMul,
+    cooldownMul: () => cooldownMul(build, 'demonSkull') * bonus.cooldownMul,
+    mods: () => blastMods(),
+    shake: (amount, x, z) => rig.shake(amount * Math.max(0.2, 1 - Math.hypot(x - player.feet.x, z - player.feet.z) / 45)),
+  });
+  gfx.scene.add(demon.fx.group);
+  const demonIndex = SPELLS.findIndex((s) => s.id === 'demonSkull');
+  // Sjelene til de som dør i smellene flyr til skallen
+  const swarmDied = swarm.onDeath;
+  swarm.onDeath = (kind, x, y, z, maxHp) => {
+    swarmDied?.(kind, x, y, z, maxHp);
+    demon.died(x, y, z);
+  };
+  const monsterDied = monsters.onDeath;
+  monsters.onDeath = (m, x, y, z) => {
+    monsterDied?.(m, x, y, z);
+    demon.died(x, y, z);
+  };
+  castDemon = () => !grabbedBy && demon.cast(player.feet.x, player.feet.z);
+  resetDemon = () => {
+    demon.reset();
+    gfx.post.demon.on = false;
+  };
+  const demonFacing = new THREE.Vector3();
+  /**
+   * Hver ramme, med ekte tid (`dt`) og verdens tid (`worldDt`, som bremser et
+   * øyeblikk idet offeret brenner opp): seglet følger siktet, skallen følger
+   * deg, og smellene og sjelene tegnes.
+   */
+  function updateDemon(dt: number, worldDt: number, playing: boolean, show: boolean): void {
+    const canAim = show && playing && faintT < 0 && !wheel.open && !grabbedBy && !eclipse.active && spells.current.id === 'demonSkull' && spells.known[demonIndex] && spells.ready(demonIndex);
+    if (canAim) {
+      setCameraAim();
+      demon.aim(aimFrom, aimDir);
+    } else demon.lower();
+    // Skallen svever til høyre i bildet, så den følger kameraet og ikke kroppen
+    gfx.camera.getWorldDirection(demonFacing);
+    const f = player.feet;
+    demon.fx.sun.copy(gfx.sun.position).sub(gfx.sun.target.position).normalize();
+    demon.update(worldDt, dt, playing, f.x, f.y, f.z, Math.atan2(demonFacing.x, demonFacing.z), gfx.camera);
+    const look = gfx.post.demon;
+    const scr = demon.fx.screen;
+    look.on = show && (scr.drain > 0.002 || scr.dark > 0.002 || scr.flash > 0.002);
+    look.drain = scr.drain;
+    look.dark = scr.dark;
+    look.flash = scr.flash;
+    if (playing) loop.timeScale *= demon.timeScale;
   }
   const worldCutter = new WorldCutter(physics, props, destruction, chunks, forest.trees, forest.rocks, player.collider);
   area.cutter = (centre, radius, rotation) => worldCutter.cut(centre, radius, rotation);
@@ -2672,6 +2738,7 @@ async function main(): Promise<void> {
       cutFx.update(frameDt);
       updateEclipse(realDt, frameDt, playing, drawOk);
       updateGravity(realDt, frameDt, playing, drawOk);
+      updateDemon(realDt, frameDt, playing, drawOk);
       // Ringen som viser hvor meteoren treffer
       const meteorAim = playing && faintT < 0 && !wheel.open && spells.current.id === 'meteor';
       if (meteorAim) setCameraAim();
@@ -2882,7 +2949,7 @@ async function main(): Promise<void> {
   bus.emit('ready', { physicsBodies: physics.bodyCount });
 
   // Gjør tilstanden synlig for automatiske tester.
-  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, eclipse, eclipseFx, wheel, picker, health, stamina, silkTrail, slimePulseFx, arcaneOrbs, chainSpark, chainCaster, rootSpikes, rootCaster, gravity, gravityFx, gravitySounds, fireGround, hud, hurt, getRagdoll: () => ragdoll, setMood: (seconds: number | null) => (moodPreview = seconds), ready: true };
+  (window as unknown as { __game: unknown }).__game = { physics, fps, camera: gfx.camera, forest, player, rig, wizard, state, menus, input, gfx, getSettings: () => settings, audio, ambience, weather, weatherFx, lightning, water, monsters, steps, surfaceUnderPlayer, props, blast, castForceBlast, altCast, sparks, dust, destruction, fireball, wildfire, shield, teleport, area, buildings, chunks, worldCutter, cutMagic, swarm, survival, swarmWorld, orbs, leveling, cards, bosses, damageNumbers, results, getBuild: () => build, getMeta: () => meta, isGrabbed: () => !!grabbedBy, monsterWorld, survivalSpot, meteor, blackHole, spells, selectSpell, eclipse, eclipseFx, wheel, picker, health, stamina, silkTrail, slimePulseFx, arcaneOrbs, chainSpark, chainCaster, rootSpikes, rootCaster, gravity, gravityFx, gravitySounds, demon, fireGround, hud, hurt, getRagdoll: () => ragdoll, setMood: (seconds: number | null) => (moodPreview = seconds), ready: true };
 }
 
 main().catch((err) => {

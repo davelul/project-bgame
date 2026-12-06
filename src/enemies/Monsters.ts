@@ -16,6 +16,7 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Monster, MonsterWorld } from './Monster';
 import { strokeDistance } from '../magic/cutMath';
 import { inZone } from '../magic/gravityMath';
+import { nearRay } from '../magic/demonSkullMath';
 import { segmentPointDistanceSq } from '../magic/solarBeamMath';
 import { Cleaved } from './Cleaved';
 import { blastDamage, inStroke, MONSTERS, pickSpawn, roomFor, splitInto, threatOf, type SlimeSize, type Vec3 } from './monsterMath';
@@ -455,6 +456,50 @@ export class Monsters {
     const isCrit = (mods?.critChance ?? 0) > 0 && Math.random() < mods!.critChance!;
     if (isCrit) dmg *= mods?.critMul ?? 1.75;
     m.damage(dmg, isCrit ? 'crit' : element);
+    return true;
+  }
+
+  /**
+   * Demon Skull peker ut et offer: monsteret som ligger nærmest siktelinja fra
+   * `pos` langs `dir` (høyst `max` meter ut, og høyst `slack` meter fra linja,
+   * målt til kanten av monsteret). Sjefer og eggsekker kan ikke ofres, og
+   * elites bare når `elites` er sann. `out.along` og `out.off` er hvor langt
+   * ut og hvor langt til siden det ligger.
+   */
+  pick(pos: Vec3, dir: Vec3, max: number, slack: number, elites: boolean, out: { along: number; off: number }): Monster | null {
+    let best: Monster | null = null;
+    let bestScore = Infinity;
+    const near = { along: 0, off: 0 };
+    for (const m of this.list) {
+      if (m.dead || m.boss || m instanceof EggSac || m.weightless !== 0 || (m.elite && !elites)) continue;
+      const c = m.centre();
+      if (!nearRay(pos.x, pos.y, pos.z, dir.x, dir.y, dir.z, max, c.x, c.y, c.z, near)) continue;
+      const off = Math.max(0, near.off - m.radius);
+      if (off > slack) continue;
+      const score = near.along + off * 8;
+      if (score >= bestScore) continue;
+      best = m;
+      bestScore = score;
+      out.along = near.along;
+      out.off = off;
+    }
+    return best;
+  }
+
+  /**
+   * Demon Skull ofrer monsteret `m`: det brenner opp uten å legge igjen noe
+   * (asken tegnes av formelen, og et slim deler seg ikke). Teller som slått,
+   * og gir erfaring som ellers. False om det ikke kan ofres.
+   */
+  sacrifice(m: Monster): boolean {
+    if (m.dead || m.boss || !this.list.includes(m)) return false;
+    const c = m.centre();
+    m.dead = true;
+    m.handled = true;
+    this.defeated++;
+    this.onDeath?.(m, c.x, c.y, c.z);
+    if (this.world) m.onRemoved(this.world);
+    this.remove(m);
     return true;
   }
 
